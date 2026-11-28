@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.config import Settings, get_settings
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import get_current_user
+from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.models import User
 from pharmaos_api.security.csrf import enforce_csrf, generate_csrf_token
@@ -150,6 +150,7 @@ async def re_verify(
     request: Request,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
+    _: None = Depends(require_permission("sales.create")),
 ) -> dict[str, object]:
     """Pharmacist password re-verification for major/contraindicated DDI acks (§ 4.5)."""
     enforce_csrf(request)

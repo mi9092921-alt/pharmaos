@@ -125,7 +125,10 @@ def resolve_dataset_dir(configured: str | Path | None) -> str | None:
     for candidate in candidates:
         if (candidate / "manifest.json").is_file():
             return str(candidate.resolve())
-    return str(candidates[0]) if candidates else None
+    # A configured-but-missing artifact is the same operational state as an
+    # unset artifact: the caller must receive an explicit incomplete result,
+    # not a filesystem exception that breaks unrelated sales/test flows.
+    return None
 
 
 def compute_check_hash(

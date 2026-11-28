@@ -26,12 +26,7 @@ from pharmaos_api.models import (
 from pharmaos_api.security.passwords import hash_password
 
 FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
-DATASET_DIR = str(
-    Path(__file__).resolve().parents[3]
-    / "outputs"
-    / "ddi-free-source-20261113"
-    / "normalized-v0.3.0"
-)
+DATASET_DIR = str(Path(__file__).resolve().parent / "fixtures" / "ddi_runtime")
 
 
 async def _seed_user(db_session: AsyncSession, role_code: str) -> tuple[User, str]:

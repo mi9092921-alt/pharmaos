@@ -1,0 +1,6 @@
+{
+  "dataset_id": "pharmaos-ddi-test-fixture",
+  "dataset_version": "test-fixture-1",
+  "release_status": "CLINICALLY_APPROVED",
+  "clinical_approval_required": false
+}

@@ -99,6 +99,14 @@ def test_unknown_identity_is_incomplete_not_safe(tmp_path: Path) -> None:
     assert result["alerts"] == []
 
 
+def test_missing_dataset_is_explicitly_unavailable(tmp_path: Path) -> None:
+    result = ddi_service.check_basket(tmp_path / "missing", ingredient_ids=["ing_a"])
+
+    assert result["check_completed"] is False
+    assert result["status"] == "dataset_unavailable"
+    assert result["unidentified"][0]["kind"] == "dataset"
+
+
 def test_known_basket_without_pair_is_explicitly_complete(tmp_path: Path) -> None:
     result = DdiDataset.load(_make_dataset(tmp_path)).check(ingredient_ids=["ing_a"])
 
