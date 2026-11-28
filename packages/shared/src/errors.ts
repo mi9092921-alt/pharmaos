@@ -53,6 +53,13 @@ export const ERROR_CODES = {
   LICENSE_STATE_ERROR: 'E-LIC-007', // حالة الترخيص غير متاحة مؤقتاً — إعادة محاولة
   LICENSE_KEY_LOST: 'E-LIC-008', // مفتاح الترخيص مفقود من الجهاز — استعادته أو الدعم
   LICENSE_KEYSTORE_UNAVAILABLE: 'E-LIC-009', // مفاتيح أمان الجهاز غير متاحة — استعادتها أولاً
+  DDI_ACK_REQUIRED: 'E-DDI-001', // مطلوب إقرار التداخلات الدوائية قبل إتمام البيع
+  DDI_ACK_MISMATCH: 'E-DDI-002', // تغيّرت السلة بعد الإقرار — أعد فحص التداخلات
+  DDI_PERMISSION_DENIED: 'E-DDI-003', // لا تملك صلاحية إقرار التداخلات الدوائية
+  DDI_CHECK_FAILED: 'E-DDI-004', // تعذر إكمال فحص التداخلات
+  DDI_REAUTH_FAILED: 'E-DDI-005', // فشلت إعادة المصادقة لإقرار التداخل
+  DDI_ACK_INVALID: 'E-DDI-006', // توكن الإقرار غير صالح أو منتهي أو مستخدم
+  DDI_REAUTH_LOCKED: 'E-DDI-007', // تم تجاوز حد محاولات إعادة المصادقة الفاشلة
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

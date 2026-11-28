@@ -61,6 +61,13 @@ class ErrorCode:
     LICENSE_STATE_ERROR = "E-LIC-007"
     LICENSE_KEY_LOST = "E-LIC-008"
     LICENSE_KEYSTORE_UNAVAILABLE = "E-LIC-009"
+    DDI_ACK_REQUIRED = "E-DDI-001"
+    DDI_ACK_MISMATCH = "E-DDI-002"
+    DDI_PERMISSION_DENIED = "E-DDI-003"
+    DDI_CHECK_FAILED = "E-DDI-004"
+    DDI_REAUTH_FAILED = "E-DDI-005"
+    DDI_ACK_INVALID = "E-DDI-006"
+    DDI_REAUTH_LOCKED = "E-DDI-007"
 
 
 # Fallback messages in English (the neutral request-language fallback; the
@@ -112,6 +119,13 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.LICENSE_KEYSTORE_UNAVAILABLE: (
         "Device security keys are unavailable — restore the device keys before activating."
     ),
+    ErrorCode.DDI_ACK_REQUIRED: "Drug interaction acknowledgment is required before sale.",
+    ErrorCode.DDI_ACK_MISMATCH: "Basket changed after acknowledgment — re-check interactions.",
+    ErrorCode.DDI_PERMISSION_DENIED: "Permission denied to acknowledge drug interactions.",
+    ErrorCode.DDI_CHECK_FAILED: "Drug interaction check could not be completed.",
+    ErrorCode.DDI_REAUTH_FAILED: "Pharmacist re-authentication failed.",
+    ErrorCode.DDI_ACK_INVALID: "Interaction acknowledgment token is invalid, expired, or used.",
+    ErrorCode.DDI_REAUTH_LOCKED: "Too many failed re-authentication attempts.",
 }
 
 

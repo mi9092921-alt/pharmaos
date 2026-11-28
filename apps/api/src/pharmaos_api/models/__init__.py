@@ -11,6 +11,15 @@ from pharmaos_api.models.catalog import (
 )
 from pharmaos_api.models.compliance import EReceiptQueue, TtEvent
 from pharmaos_api.models.customer import Customer, LoyaltyTransaction
+from pharmaos_api.models.ddi import (
+    DdiAckToken,
+    DdiAuditLog,
+    DdiDatasetVersion,
+    DdiIngredient,
+    DdiOverrideReason,
+    DdiReview,
+    MedicationIngredient,
+)
 from pharmaos_api.models.finance import Expense, ExpenseCategory
 from pharmaos_api.models.license import LicenseState
 from pharmaos_api.models.operations import (
@@ -47,6 +56,12 @@ __all__ = [
     "Country",
     "Currency",
     "Customer",
+    "DdiAckToken",
+    "DdiAuditLog",
+    "DdiDatasetVersion",
+    "DdiIngredient",
+    "DdiOverrideReason",
+    "DdiReview",
     "EReceiptQueue",
     "Expense",
     "ExpenseCategory",
@@ -60,6 +75,7 @@ __all__ = [
     "MedicationBatch",
     "MedicationPackaging",
     "MedicationPriceHistory",
+    "MedicationIngredient",
     "Notification",
     "PackSerial",
     "Payment",

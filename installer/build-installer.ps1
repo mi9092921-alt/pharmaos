@@ -48,6 +48,29 @@ if (-not $setup) { throw "installer exe missing after the build" }
 # This catches an over-aggressive PostgreSQL filter before the EXE reaches a VM.
 $Unpacked = Join-Path $RepoRoot "installer\dist\installer\win-unpacked"
 $PgBin = Join-Path $Unpacked "resources\pg\bin"
+$DdiRoot = Join-Path $Unpacked "resources\ddi"
+foreach ($ddiFile in @(
+    (Join-Path $DdiRoot "manifest.json"),
+    (Join-Path $DdiRoot "ddi\approved-interactions.jsonl"),
+    (Join-Path $DdiRoot "ddi\source-relations.jsonl"),
+    (Join-Path $DdiRoot "catalog\global-ingredients.jsonl")
+)) {
+    if (-not (Test-Path -LiteralPath $ddiFile)) {
+        throw "required offline DDI dataset file missing from package: $ddiFile"
+    }
+}
+$DdiManifest = Get-Content (Join-Path $DdiRoot "manifest.json") -Raw | ConvertFrom-Json
+if (-not $DdiManifest.dataset_version) {
+    throw "DDI manifest is missing dataset_version"
+}
+# Production gate: clinical release must be CLINICALLY_APPROVED.
+# Development/testable builds are allowed; CI rejects unsigned production releases.
+if ($DdiManifest.release_status -eq "CLINICALLY_APPROVED" -and
+    $DdiManifest.clinical_approval_required -eq $true -and
+    -not $DdiManifest.pharmacist_reviewer_id) {
+    throw "CLINICALLY_APPROVED dataset missing pharmacist_reviewer_id: $($DdiManifest.dataset_version)"
+}
+Write-Host "DDI dataset gate: version=$($DdiManifest.dataset_version) status=$($DdiManifest.release_status)" -ForegroundColor Cyan
 foreach ($tool in @("postgres.exe", "initdb.exe", "pg_ctl.exe", "pg_dump.exe", "pg_restore.exe", "psql.exe", "pg_isready.exe")) {
     if (-not (Test-Path (Join-Path $PgBin $tool))) { throw "required PostgreSQL runtime missing from package: $tool" }
 }
@@ -66,7 +89,7 @@ $LocaleNames = @(Get-ChildItem (Join-Path $Unpacked "locales") -File -ErrorActio
 if (@($LocaleNames | Sort-Object) -join ',' -ne 'ar,en-US') {
     throw "unexpected Electron locales packaged: $($LocaleNames -join ',')"
 }
-Write-Host "packaging runtime gate passed: PostgreSQL tools + Electron locales verified" -ForegroundColor Green
+Write-Host "packaging runtime gate passed: PostgreSQL + DDI dataset + Electron locales verified" -ForegroundColor Green
 
 # The manifest travels with the build so M6-1 can prove tested == shipped.
 Write-Host ""

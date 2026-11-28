@@ -30,7 +30,7 @@ from pharmaos_api.models import (
     MedicationPriceHistory,
     User,
 )
-from pharmaos_api.services import audit_service
+from pharmaos_api.services import audit_service, ddi_service
 
 MAX_PAGE_SIZE = 100
 _TRIGRAM_MIN_RESULTS = 3
@@ -235,6 +235,8 @@ async def create_medication(
     med = Medication(trade_name=values["trade_name"], created_by=actor.id, updated_by=actor.id)
     _apply_fields(med, values)
     session.add(med)
+    await session.flush()
+    await ddi_service.sync_medication_ingredients_from_catalog(session, med, actor_id=actor.id)
     await session.commit()
     await session.refresh(med)
     return med
@@ -245,6 +247,7 @@ async def update_medication(
 ) -> Medication:
     if _apply_fields(med, values):
         med.updated_by = actor.id
+        await ddi_service.sync_medication_ingredients_from_catalog(session, med, actor_id=actor.id)
         await session.commit()
         await session.refresh(med)
     return med

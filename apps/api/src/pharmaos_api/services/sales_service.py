@@ -30,6 +30,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
+from pharmaos_api.config import get_settings as get_app_settings
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.gs1 import Gs1ParseError, parse_gs1
 from pharmaos_api.models import (
@@ -49,6 +50,7 @@ from pharmaos_api.services import (
     catalog_service,
     controlled_substance_service,
     customer_service,
+    ddi_service,
     pack_serial_service,
     payment_service,
     prescription_service,
@@ -259,6 +261,7 @@ async def create_sale(
     serials: list[str] | None = None,
     customer_id: uuid.UUID | None = None,
     redeem_points: int = 0,
+    ddi_ack_token: str | None = None,
 ) -> Invoice:
     """Create a completed sale invoice in ONE transaction (see module docstring).
 
@@ -290,11 +293,15 @@ async def create_sale(
     # sale (status is recomputed once per prescription, after all lines).
     pending_controlled: list[tuple[InvoiceItem, uuid.UUID | None]] = []
     touched_prescriptions: set[uuid.UUID] = set()
+    resolved_basket_items: list[tuple[str, str, Decimal]] = []
 
     for line in lines:
         if line.quantity <= 0:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Quantity must be positive.")
         scan = await _resolve_line(session, line)
+        resolved_basket_items.append(
+            (str(scan.medication_id), str(scan.packaging_id), line.quantity)
+        )
         factor = await catalog_service.smallest_unit_factor(session, scan.medication_id, scan.level)
         needed = (line.quantity * factor).quantize(Decimal("0.001"))
 
@@ -486,6 +493,39 @@ async def create_sale(
         movement.reference_id = invoice.id
     session.add_all(pending_items)
     session.add_all(pending_movements)
+
+    # DDI-M5: recompute authoritative check_hash inside create_sale transaction and
+    # atomically consume the single-use ack token when alerts exist or token is supplied.
+    ddi_med_ids = list(dict.fromkeys(uuid.UUID(m) for m, _, _ in resolved_basket_items))
+    reviewed_mappings = await ddi_service.load_reviewed_medication_ingredients(session, ddi_med_ids)
+    ddi_ingredients: list[str] = []
+    unmapped_meds: list[str] = []
+    for med_uuid in ddi_med_ids:
+        mapped = reviewed_mappings.get(med_uuid)
+        if mapped:
+            ddi_ingredients.extend(mapped)
+        else:
+            unmapped_meds.append(str(med_uuid))
+    ddi_settings = get_app_settings()
+    ddi_result = ddi_service.check_basket(
+        ddi_settings.ddi_dataset_dir or None,
+        medication_ids=unmapped_meds,
+        ingredient_ids=ddi_ingredients,
+        source_medication_ids=[str(m) for m in ddi_med_ids],
+        allow_test_warnings=False,
+        branch_id=branch_id,
+        basket_items=resolved_basket_items,
+    )
+    await ddi_service.verify_and_consume_ack_in_sale(
+        session,
+        raw_token=ddi_ack_token,
+        invoice_id=invoice.id,
+        branch_id=branch_id,
+        cashier_id=cashier.id,
+        computed_check_hash=ddi_result.get("check_hash") or "",
+        alerts=ddi_result.get("alerts") or [],
+        dataset_version=ddi_result.get("dataset_version"),
+    )
 
     # P2-M8 — the controlled-substance register needs the FLUSHED invoice_item
     # ids (server-generated UUIDs), so flush now before writing log rows.

@@ -72,6 +72,7 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   'sales.discount': ['super_admin', 'branch_manager', 'pharmacist'],
   'sales.return': ['super_admin', 'branch_manager', 'pharmacist'],
   'sales.override_price': ['super_admin', 'branch_manager'],
+  'ddi.acknowledge': ['super_admin', 'branch_manager', 'pharmacist'],
 
   // =================== العملاء ===================
   'customers.view': ALL_ROLES,

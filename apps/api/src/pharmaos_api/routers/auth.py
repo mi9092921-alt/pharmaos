@@ -4,6 +4,8 @@ Session model (CLAUDE.md): httpOnly cookies + CSRF token. Tokens are also
 returned in the body for the Electron main process (localhost HTTP).
 """
 
+import uuid
+
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +16,7 @@ from pharmaos_api.deps import get_current_user
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.models import User
 from pharmaos_api.security.csrf import enforce_csrf, generate_csrf_token
-from pharmaos_api.services import auth_service
+from pharmaos_api.services import auth_service, ddi_service
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -129,3 +131,39 @@ async def logout(
 @router.get("/me")
 async def me(current_user: User = Depends(get_current_user)) -> dict[str, object]:
     return success_envelope({"user": _user_payload(current_user)})
+
+
+class ReVerifyRequest(BaseModel):
+    branch_id: uuid.UUID
+    target_username: str | None = Field(default=None, max_length=50)
+    password: str = Field(min_length=1, max_length=128)
+    fingerprint_kind: str = Field(pattern="^(full_check|basket_only)$")
+    fingerprint: str = Field(min_length=64, max_length=64)
+    kind: str = Field(default="alerts_ack", pattern="^(alerts_ack|check_skipped)$")
+    decisions: list[dict[str, object]] = Field(default_factory=list, max_length=200)
+    dataset_version: str | None = None
+
+
+@router.post("/re-verify")
+async def re_verify(
+    body: ReVerifyRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, object]:
+    """Pharmacist password re-verification for major/contraindicated DDI acks (§ 4.5)."""
+    enforce_csrf(request)
+    ack = await ddi_service.reverify_and_issue_ack(
+        session,
+        branch_id=body.branch_id,
+        requester=current_user,
+        target_username=body.target_username,
+        password=body.password,
+        fingerprint_kind=body.fingerprint_kind,
+        fingerprint=body.fingerprint,
+        kind=body.kind,
+        decisions=body.decisions,
+        dataset_version=body.dataset_version,
+    )
+    await session.commit()
+    return success_envelope(ack)

@@ -237,6 +237,7 @@ export class Orchestrator {
         [],
         this.p.dataDir,
         path.join(this.p.logsDir, 'api.log'),
+        env,
       );
       this.procs.push({ name: 'api', child: api, pid: api.pid });
 

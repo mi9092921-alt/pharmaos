@@ -15,20 +15,21 @@ import uuid
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.config import get_settings as get_app_settings
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import get_current_user, require_permission
+from pharmaos_api.deps import get_current_user, require_permission, user_has_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
-from pharmaos_api.models import InvoiceItem, User
+from pharmaos_api.models import InvoiceItem, Medication, User
 from pharmaos_api.printing.escpos import send_raw
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import (
     catalog_service,
     customer_service,
+    ddi_service,
     inventory_service,
     receipt_service,
     sales_service,
@@ -122,6 +123,198 @@ class SaleIn(BaseModel):
     customer_id: uuid.UUID | None = None
     # P2-M5 (review C3): loyalty points to redeem as a discount (needs customer_id).
     redeem_points: int = Field(default=0, ge=0, le=10_000_000)
+    # DDI-M5: single-use acknowledgment token bound to check_hash.
+    ddi_ack_token: str | None = Field(default=None, max_length=128)
+
+
+class DdiBasketItemIn(BaseModel):
+    medication_id: str
+    packaging_id: str
+    quantity: Decimal = Field(gt=0, le=Decimal("100000"))
+
+
+class DdiCheckIn(BaseModel):
+    """Basket identifiers for the local offline DDI pre-check."""
+
+    branch_id: uuid.UUID | None = None
+    basket_items: list[DdiBasketItemIn] = Field(default_factory=list, max_length=200)
+    medication_ids: list[str] = Field(default_factory=list, max_length=200)
+    ingredient_ids: list[str] = Field(default_factory=list, max_length=200)
+
+    @model_validator(mode="after")
+    def require_basket(self) -> "DdiCheckIn":
+        if not self.medication_ids and not self.ingredient_ids and not self.basket_items:
+            raise ValueError(
+                "At least one medication_id, ingredient_id, or basket_item is required."
+            )
+        return self
+
+
+class DdiAckIn(BaseModel):
+    branch_id: uuid.UUID
+    fingerprint_kind: str = Field(pattern="^(full_check|basket_only)$")
+    fingerprint: str = Field(min_length=64, max_length=64)
+    kind: str = Field(pattern="^(alerts_ack|check_skipped)$")
+    highest_severity: str | None = None
+    decisions: list[dict[str, object]] = Field(default_factory=list, max_length=200)
+    dataset_version: str | None = None
+
+
+@router.post("/ddi-check")
+async def check_drug_interactions(
+    body: DdiCheckIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+    _: None = Depends(require_permission("sales.create")),
+) -> dict[str, object]:
+    """Run the local offline DDI check before completing a basket.
+
+    Only approved interactions can populate ``alerts``. Candidate evidence is
+    returned separately as ``review_required`` and never becomes a clinical
+    warning. Unknown mappings are incomplete, not a negative result.
+    """
+    enforce_csrf(request)
+    settings = get_app_settings()
+    raw_med_ids = body.medication_ids or [item.medication_id for item in body.basket_items]
+    database_medication_ids: list[uuid.UUID] = []
+    fixture_medication_ids: list[str] = []
+    for medication_id_text in raw_med_ids:
+        try:
+            database_medication_ids.append(uuid.UUID(medication_id_text))
+        except ValueError:
+            fixture_medication_ids.append(medication_id_text)
+    reviewed_mappings = await ddi_service.load_reviewed_medication_ingredients(
+        session, database_medication_ids
+    )
+    mapped_medication_ids = set(reviewed_mappings)
+    ingredient_ids = list(body.ingredient_ids)
+    unresolved_database_mappings: list[str] = []
+    for medication_uuid in database_medication_ids:
+        mapped = reviewed_mappings.get(medication_uuid)
+        if mapped:
+            ingredient_ids.extend(mapped)
+        else:
+            unresolved_database_mappings.append(str(medication_uuid))
+
+    # Acceptance mode can bridge a POS medication to an ingredient using only
+    # an exact local catalog name. This is deliberately not a production
+    # clinical mapping: it never creates a DB approval row, never uses fuzzy
+    # matching, and the sale endpoint remains independent/non-blocking.
+    test_resolved_medication_ids: list[str] = []
+    if settings.ddi_test_mode and database_medication_ids:
+        unresolved_ids = [
+            medication_uuid
+            for medication_uuid in database_medication_ids
+            if medication_uuid not in mapped_medication_ids
+        ]
+        if unresolved_ids:
+            medications = list(
+                (
+                    await session.execute(
+                        select(Medication).where(
+                            Medication.id.in_(unresolved_ids),
+                            Medication.is_deleted.is_(False),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for medication in medications:
+                names = [
+                    value
+                    for value in (
+                        medication.scientific_name,
+                        medication.trade_name,
+                        medication.trade_name_ar,
+                    )
+                    if isinstance(value, str) and value.strip()
+                ]
+                resolved = ddi_service.resolve_ingredient_names(
+                    settings.ddi_dataset_dir or None, names
+                )
+                if resolved:
+                    ingredient_ids.extend(resolved)
+                    medication_id_text = str(medication.id)
+                    test_resolved_medication_ids.append(medication_id_text)
+                    unresolved_database_mappings = [
+                        value
+                        for value in unresolved_database_mappings
+                        if value != medication_id_text
+                    ]
+    result = ddi_service.check_basket(
+        settings.ddi_dataset_dir or None,
+        medication_ids=[*fixture_medication_ids, *unresolved_database_mappings],
+        ingredient_ids=ingredient_ids,
+        source_medication_ids=raw_med_ids,
+        allow_test_warnings=settings.ddi_test_mode,
+        branch_id=body.branch_id,
+        basket_items=[
+            (item.medication_id, item.packaging_id, item.quantity) for item in body.basket_items
+        ],
+    )
+    result["mapped_medication_ids"] = [
+        str(medication_id) for medication_id in sorted(mapped_medication_ids)
+    ]
+    result["test_resolved_medication_ids"] = test_resolved_medication_ids
+    if result.get("alerts"):
+        await ddi_service.record_ddi_audit(
+            session,
+            event_type="DDI_ALERTS_SHOWN",
+            branch_id=body.branch_id,
+            actor_id=current_user.id,
+            fingerprint=result.get("check_hash"),
+            dataset_version=result.get("dataset_version"),
+            payload={
+                "alerts_count": len(result["alerts"]),
+                "highest_severity": ddi_service.highest_severity(result["alerts"]),
+            },
+        )
+        await session.commit()
+    return success_envelope(result)
+
+
+@router.get("/ddi-override-reasons")
+async def get_ddi_override_reasons(
+    session: AsyncSession = Depends(get_session),
+    _: None = Depends(require_permission("sales.create")),
+) -> dict[str, object]:
+    """List active coded override reasons for the POS DDI confirmation modal."""
+    reasons = await ddi_service.list_override_reasons(session)
+    return success_envelope({"reasons": reasons})
+
+
+@router.post("/ddi-ack")
+async def acknowledge_ddi_fast(
+    body: DdiAckIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+    _: None = Depends(require_permission("sales.create")),
+) -> dict[str, object]:
+    """Fast acknowledgment path for moderate/minor alerts or check_skipped (§ 4.5)."""
+    enforce_csrf(request)
+    has_ack = await user_has_permission(session, current_user, "ddi.acknowledge")
+    if body.kind == "alerts_ack" and ddi_service.requires_reauth(
+        body.highest_severity, has_ack_permission=has_ack
+    ):
+        raise ApiError(ErrorCode.DDI_PERMISSION_DENIED, 403)
+    if body.kind == "alerts_ack" and not has_ack:
+        raise ApiError(ErrorCode.DDI_PERMISSION_DENIED, 403)
+    ack = await ddi_service.issue_ack_token(
+        session,
+        branch_id=body.branch_id,
+        session_user_id=current_user.id,
+        issued_by=current_user.id,
+        fingerprint_kind=body.fingerprint_kind,
+        fingerprint=body.fingerprint,
+        kind=body.kind,
+        decisions=body.decisions,
+        dataset_version=body.dataset_version,
+    )
+    await session.commit()
+    return success_envelope(ack)
 
 
 @router.post("/sale")
@@ -153,6 +346,7 @@ async def create_sale(
         serials=body.serials,
         customer_id=body.customer_id,
         redeem_points=body.redeem_points,
+        ddi_ack_token=body.ddi_ack_token,
     )
     items = (
         (await session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == invoice.id)))

@@ -21,6 +21,8 @@ export interface DevicePaths {
   webRoot: string;
   webServerJs: string;
   nodeExe: string;
+  /** Bundled offline DDI dataset release. */
+  ddiDir: string;
   /** Device data root (pgdata/backups/logs/.env live under it). */
   dataDir: string;
   pgData: string;
@@ -45,6 +47,7 @@ export function devicePaths(): DevicePaths {
     webRoot: path.join(resourcesDir, 'web'),
     webServerJs: path.join(resourcesDir, 'web', 'apps', 'web', 'server.js'),
     nodeExe: path.join(resourcesDir, 'web', 'node.exe'),
+    ddiDir: path.join(resourcesDir, 'ddi'),
     dataDir,
     pgData: path.join(dataDir, 'pgdata'),
     logsDir: path.join(dataDir, 'logs'),
@@ -61,5 +64,10 @@ export function childEnv(p: DevicePaths): NodeJS.ProcessEnv {
     // production ignores user DATABASE_URL/PHARMAOS_* overrides inside the
     // API (decision 3) - the launcher still pins them for the child trees.
     PHARMAOS_DATA_DIR: p.dataDir,
+    // The current offline acceptance build ships the testable DDI release.
+    // It is warning-only and never blocks sale; clinical production releases
+    // must replace it with a reviewed release and set this to false.
+    DDI_DATASET_DIR: p.ddiDir,
+    DDI_TEST_MODE: process.env.DDI_TEST_MODE ?? 'false',
   };
 }

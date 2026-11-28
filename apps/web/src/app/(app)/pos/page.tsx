@@ -17,10 +17,14 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 
+import { DdiConfirmModal } from '@/components/ddi-confirm-modal';
+
 import {
   ApiRequestError,
+  checkPosDrugInteractions,
   createPosSale,
   type CustomerSummary,
+  type DdiCheckResult,
   getCurrentCashSession,
   getInvoiceReceipt,
   getMedication,
@@ -127,6 +131,19 @@ export default function PosPage() {
   const [done, setDone] = useState<DoneInfo | null>(null);
   const [printState, setPrintState] = useState<PrintState>('idle');
   const [receiptData, setReceiptData] = useState<InvoiceReceipt | null>(null);
+  const [ddiResult, setDdiResult] = useState<DdiCheckResult | null>(null);
+  const [ddiChecking, setDdiChecking] = useState(false);
+  const [ddiModalOpen, setDdiModalOpen] = useState(false);
+  const [ddiAckToken, setDdiAckToken] = useState<string | null>(null);
+
+  const ddiBasketKey = cart
+    .map((line) => `${line.medicationId}:${line.packagingId}:${line.qty}`)
+    .join('|');
+  useEffect(() => {
+    setDdiResult(null);
+    setDdiAckToken(null);
+    setDdiModalOpen(false);
+  }, [ddiBasketKey]);
 
   const branchesQuery = useQuery({ queryKey: ['inv-branches'], queryFn: listInventoryBranches });
   const branches = branchesQuery.data ?? [];
@@ -361,7 +378,33 @@ export default function PosPage() {
   const effectiveRedeem = Math.max(0, Math.min(redeemPoints, maxRedeem));
   const netTotal = clientTotal - effectiveRedeem;
 
-  const openPay = () => {
+  const runDdiCheck = async (opts: { openModalIfAlerts?: boolean } = {}) => {
+    if (cart.length === 0 || ddiChecking) return null;
+    setDdiChecking(true);
+    try {
+      const result = await checkPosDrugInteractions({
+        branch_id: branchId || undefined,
+        basket_items: cart.map((line) => ({
+          medication_id: line.medicationId,
+          packaging_id: line.packagingId,
+          quantity: String(Number(line.qty) || 0),
+        })),
+        medication_ids: cart.map((line) => line.medicationId),
+      });
+      setDdiResult(result);
+      if (opts.openModalIfAlerts !== false && result.alerts.length > 0) {
+        setDdiModalOpen(true);
+      }
+      return result;
+    } catch (e) {
+      toast.error(t(`errors.${errCode(e)}`));
+      return null;
+    } finally {
+      setDdiChecking(false);
+    }
+  };
+
+  const openPay = async () => {
     if (cart.length === 0) return;
     if (hasInvalidQty) {
       toast.error(t('pos.invalid_qty'));
@@ -370,6 +413,13 @@ export default function PosPage() {
     if (hasUnlinkedRx) {
       toast.error(t('pos.rx_missing_hint'));
       return;
+    }
+    if (!ddiAckToken) {
+      const checkRes = ddiResult ?? (await runDdiCheck({ openModalIfAlerts: false }));
+      if (checkRes && checkRes.alerts.length > 0) {
+        setDdiModalOpen(true);
+        return;
+      }
     }
     setPayOpen(true);
   };
@@ -384,6 +434,9 @@ export default function PosPage() {
     setSerialScan('');
     setPrintState('idle');
     setReceiptData(null);
+    setDdiResult(null);
+    setDdiAckToken(null);
+    setDdiModalOpen(false);
     setScanVal('');
     setResults(null);
     focusScan();
@@ -461,7 +514,7 @@ export default function PosPage() {
         }
         return;
       }
-      if (payOpen || rxPickerFor !== null) return;
+      if (payOpen || ddiModalOpen || rxPickerFor !== null) return;
 
       if (e.key === 'F2') {
         e.preventDefault();
@@ -878,11 +931,83 @@ export default function PosPage() {
           </Button>
         </div>
       </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
+        <div className="text-xs text-slate-500">{t('pos.ddi_hint')}</div>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={cart.length === 0 || ddiChecking}
+          onClick={() => void runDdiCheck()}
+        >
+          {ddiChecking ? t('pos.ddi_checking') : t('pos.ddi_check')}
+        </Button>
+      </div>
+      {ddiResult && (
+        <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-slate-800">{t('pos.ddi_status')}</span>
+            <Badge
+              tone={
+                ddiResult.status === 'completed_no_approved_interactions' ? 'success' : 'warning'
+              }
+            >
+              {t(
+                (
+                  {
+                    dataset_unavailable: 'pos.ddi_dataset_unavailable',
+                    check_failed_or_incomplete: 'pos.ddi_incomplete',
+                    review_required: 'pos.ddi_review_required',
+                    interaction_warning: 'pos.ddi_test_warning',
+                    completed_no_approved_interactions: 'pos.ddi_no_approved',
+                  } as Record<string, string>
+                )[ddiResult.status] ?? 'pos.ddi_unknown',
+              )}
+            </Badge>
+          </div>
+          <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-500">
+            <span>
+              {t('pos.ddi_alerts')}: {ddiResult.alerts.length}
+            </span>
+            <span>
+              {t('pos.ddi_test_warnings')}:{' '}
+              {ddiResult.test_warnings.length + ddiResult.source_warnings.length}
+            </span>
+            <span>
+              {t('pos.ddi_review')}: {ddiResult.review_required.length}
+            </span>
+            <span>
+              {t('pos.ddi_unidentified')}: {ddiResult.unidentified.length}
+            </span>
+            {ddiAckToken && <Badge tone="success">{t('pos.ddi_acked_badge')}</Badge>}
+            {ddiResult.alerts.length > 0 && (
+              <Button size="sm" variant="outline" onClick={() => setDdiModalOpen(true)}>
+                {t('pos.ddi_view_details')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
 
       {hasUnlinkedRx && (
         <p className="text-center text-xs text-danger">{t('pos.rx_missing_hint')}</p>
       )}
       <p className="text-center text-xs text-slate-400">{t('pos.shortcuts')}</p>
+
+      {ddiModalOpen && ddiResult && (
+        <DdiConfirmModal
+          branchId={branchId}
+          result={ddiResult}
+          onCancel={() => {
+            setDdiModalOpen(false);
+            focusScan();
+          }}
+          onAcknowledged={(token) => {
+            setDdiAckToken(token);
+            setDdiModalOpen(false);
+            setPayOpen(true);
+          }}
+        />
+      )}
 
       {payOpen && (
         <PaymentModal
@@ -893,6 +1018,7 @@ export default function PosPage() {
           serials={posSerials}
           currency={currency}
           customerId={customer?.id ?? null}
+          ddiAckToken={ddiAckToken}
           onClose={() => {
             setPayOpen(false);
             focusScan();
@@ -1252,6 +1378,7 @@ function PaymentModal({
   serials,
   currency,
   customerId,
+  ddiAckToken,
   onClose,
   onDone,
 }: {
@@ -1262,6 +1389,7 @@ function PaymentModal({
   serials: string[];
   currency: string;
   customerId: string | null;
+  ddiAckToken: string | null;
   onClose: () => void;
   onDone: (info: DoneInfo) => void;
 }) {
@@ -1287,6 +1415,8 @@ function PaymentModal({
         ...(customerId && redeemPoints > 0 ? { redeem_points: redeemPoints } : {}),
         // M3 (C2) — scanned 2D pack serials for track & trace.
         ...(serials.length > 0 ? { serials } : {}),
+        // DDI-M5 — single-use acknowledgment token bound to check_hash.
+        ...(ddiAckToken ? { ddi_ack_token: ddiAckToken } : {}),
       }),
     onSuccess: (result: PosSaleResult) => {
       // Server change_amount is authoritative (M10); fall back to local math.

@@ -150,6 +150,13 @@ class Settings(BaseSettings):
     # network-backed folder). It is deliberately a path, not a secret.
     backup_secondary_path: Path | None = None
 
+    # Local offline DDI package. Empty means the API reports the check as
+    # unavailable/incomplete; it never falls back to a network lookup.
+    ddi_dataset_dir: str = ""
+    # Development-only technical trial mode. It can show source-backed
+    # warning-only records, but can never block a sale or activate production.
+    ddi_test_mode: bool = False
+
     @property
     def resolved_database_url(self) -> str:
         """The URL the runtime actually connects with.

@@ -743,6 +743,125 @@ export function posScan(code: string, branchId?: string) {
   return apiFetch<PosScan>(`/api/v1/pos/scan?${params.toString()}`);
 }
 
+export interface DdiInteractionAlert {
+  interaction_id: string | null;
+  ingredient_a: string;
+  ingredient_b: string;
+  severity: string | null;
+  clinical_effect: string | null;
+  mechanism: string | null;
+  management: string | null;
+  evidence_type: string | null;
+  source_document_id: string | null;
+  source_section: string | null;
+  clinical_review_status?: string | null;
+  runtime_action?: string | null;
+  evidence_count?: number | null;
+  source_document_ids?: string[];
+  source_urls?: string[];
+  evidence_excerpt?: string | null;
+}
+
+export interface DdiUnidentifiedItem {
+  kind: 'dataset' | 'medication' | 'ingredient' | string;
+  id: string;
+  reason: string;
+}
+
+export interface DdiCheckResult {
+  check_completed: boolean;
+  status:
+    | 'dataset_unavailable'
+    | 'check_failed_or_incomplete'
+    | 'review_required'
+    | 'interaction_warning'
+    | 'completed_no_approved_interactions'
+    | string;
+  has_interactions: boolean;
+  has_warnings: boolean;
+  all_ingredients_identified: boolean;
+  medication_ids: string[];
+  mapped_medication_ids?: string[];
+  ingredient_ids: string[];
+  unidentified: DdiUnidentifiedItem[];
+  identified_no_pairs_in_dataset: boolean;
+  alerts: DdiInteractionAlert[];
+  test_warnings: DdiInteractionAlert[];
+  source_warnings: DdiInteractionAlert[];
+  review_required: DdiInteractionAlert[];
+  dataset_id: string | null;
+  dataset_version: string | null;
+  dataset_scope: 'basket_only' | string;
+  check_hash: string | null;
+}
+
+export interface DdiOverrideReason {
+  code: string;
+  label_ar: string;
+  label_en: string;
+  applies_to: 'major' | 'contraindicated' | 'all' | string;
+}
+
+export interface DdiAckResponse {
+  token: string;
+  expires_at: string;
+  review_id: string;
+}
+
+export interface DdiBasketItemInput {
+  medication_id: string;
+  packaging_id: string;
+  quantity: string;
+}
+
+/** Offline DDI pre-check. Candidates are returned separately from clinical alerts. */
+export function checkPosDrugInteractions(input: {
+  branch_id?: string;
+  basket_items?: DdiBasketItemInput[];
+  medication_ids?: string[];
+  ingredient_ids?: string[];
+}) {
+  return apiFetch<DdiCheckResult>('/api/v1/pos/ddi-check', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function listDdiOverrideReasons() {
+  return apiFetch<{ reasons: DdiOverrideReason[] }>('/api/v1/pos/ddi-override-reasons');
+}
+
+export function acknowledgeDdiFast(input: {
+  branch_id: string;
+  fingerprint_kind: 'full_check' | 'basket_only';
+  fingerprint: string;
+  kind: 'alerts_ack' | 'check_skipped';
+  highest_severity?: string | null;
+  decisions: Array<Record<string, unknown>>;
+  dataset_version?: string | null;
+}) {
+  return apiFetch<DdiAckResponse>('/api/v1/pos/ddi-ack', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function reverifyDdiAck(input: {
+  branch_id: string;
+  target_username?: string;
+  password: string;
+  fingerprint_kind: 'full_check' | 'basket_only';
+  fingerprint: string;
+  kind?: 'alerts_ack' | 'check_skipped';
+  decisions: Array<Record<string, unknown>>;
+  dataset_version?: string | null;
+}) {
+  return apiFetch<DdiAckResponse>('/api/v1/auth/re-verify', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
 export interface PosSaleLine {
   medication_id: string;
   packaging_id: string;
@@ -786,6 +905,8 @@ export function createPosSale(input: {
   redeem_points?: number;
   // P2-M3 (review C2): 2D pack serials scanned for tracked meds at dispense.
   serials?: string[];
+  // DDI-M5: single-use acknowledgment token bound to check_hash.
+  ddi_ack_token?: string;
 }) {
   return apiFetch<PosSaleResult>('/api/v1/pos/sale', {
     method: 'POST',
