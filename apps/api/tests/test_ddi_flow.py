@@ -374,9 +374,7 @@ async def test_ddi_high_severity_requires_reauth_and_writes_audit(
     audit_events = {
         row.event_type
         for row in (
-            await db_session.execute(
-                select(DdiAuditLog).where(DdiAuditLog.branch_id == branch.id)
-            )
+            await db_session.execute(select(DdiAuditLog).where(DdiAuditLog.branch_id == branch.id))
         )
         .scalars()
         .all()

@@ -121,9 +121,7 @@ def resolve_dataset_dir(configured: str | Path | None) -> str | None:
         candidates.append(Path(env_value).expanduser())
     if getattr(sys, "frozen", False):
         candidates.append(Path(sys.executable).resolve().parent.parent / "ddi")
-    candidates.append(
-        Path.cwd() / "outputs" / "ddi-free-source-20261113" / "normalized-v0.3.0"
-    )
+    candidates.append(Path.cwd() / "outputs" / "ddi-free-source-20261113" / "normalized-v0.3.0")
     for candidate in candidates:
         if (candidate / "manifest.json").is_file():
             return str(candidate.resolve())
@@ -146,9 +144,7 @@ def compute_check_hash(
             {
                 "medication_id": str(med_id).strip().lower(),
                 "packaging_id": str(pkg_id).strip().lower(),
-                "quantity": str(Decimal(str(qty)).normalize())
-                if str(qty).strip()
-                else "0",
+                "quantity": str(Decimal(str(qty)).normalize()) if str(qty).strip() else "0",
             }
             for med_id, pkg_id, qty in basket_items
         ),
@@ -165,9 +161,9 @@ def compute_check_hash(
         "dataset_version": dataset_version,
     }
     return hashlib.sha256(
-        json.dumps(
-            input_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
+        json.dumps(input_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+            "utf-8"
+        )
     ).hexdigest()
 
 
@@ -260,9 +256,7 @@ class DdiDataset:
                 test_warning_pairs[pair] = record
 
         source_warning_pairs: dict[tuple[str, str], dict[str, Any]] = {}
-        for record in _read_jsonl(
-            dataset_root / "ddi" / "source-relations.jsonl", required=False
-        ):
+        for record in _read_jsonl(dataset_root / "ddi" / "source-relations.jsonl", required=False):
             first = record.get("ingredient_a")
             second = record.get("ingredient_b")
             if not isinstance(first, str) or not isinstance(second, str) or first == second:
@@ -370,19 +364,27 @@ class DdiDataset:
             self._interaction_payload(self.approved_pairs[pair], pair)
             for pair in sorted(basket_pairs & self.approved_pairs.keys())
         ]
-        test_warnings = [
-            self._interaction_payload(self.test_warning_pairs[pair], pair)
-            for pair in sorted(basket_pairs & self.test_warning_pairs.keys())
-        ] if allow_test_warnings else []
-        source_warnings = [
-            self._interaction_payload(self.source_warning_pairs[pair], pair)
-            for pair in sorted(
-                basket_pairs
-                & self.source_warning_pairs.keys()
-                - self.test_warning_pairs.keys()
-                - self.approved_pairs.keys()
-            )
-        ] if allow_test_warnings else []
+        test_warnings = (
+            [
+                self._interaction_payload(self.test_warning_pairs[pair], pair)
+                for pair in sorted(basket_pairs & self.test_warning_pairs.keys())
+            ]
+            if allow_test_warnings
+            else []
+        )
+        source_warnings = (
+            [
+                self._interaction_payload(self.source_warning_pairs[pair], pair)
+                for pair in sorted(
+                    basket_pairs
+                    & self.source_warning_pairs.keys()
+                    - self.test_warning_pairs.keys()
+                    - self.approved_pairs.keys()
+                )
+            ]
+            if allow_test_warnings
+            else []
+        )
         review_required = [
             self._interaction_payload(record, pair)
             for pair in sorted(basket_pairs & self.candidate_pairs.keys())
@@ -496,9 +498,7 @@ def check_basket(
     )
 
 
-def resolve_ingredient_names(
-    dataset_dir: str | Path | None, names: Iterable[str]
-) -> list[str]:
+def resolve_ingredient_names(dataset_dir: str | Path | None, names: Iterable[str]) -> list[str]:
     """Resolve exact local ingredient names for development identity bridging."""
 
     resolved_dataset_dir = resolve_dataset_dir(dataset_dir)
@@ -515,16 +515,18 @@ async def load_reviewed_medication_ingredients(
     ids = tuple(dict.fromkeys(medication_ids))
     if not ids:
         return {}
-    stmt = select(
-        MedicationIngredient.medication_id,
-        MedicationIngredient.ingredient_id,
-    ).join(
-        DdiIngredient, DdiIngredient.ingredient_id == MedicationIngredient.ingredient_id
-    ).where(
-        MedicationIngredient.medication_id.in_(ids),
-        MedicationIngredient.is_deleted.is_(False),
-        MedicationIngredient.mapping_status == "reviewed",
-        DdiIngredient.is_deleted.is_(False),
+    stmt = (
+        select(
+            MedicationIngredient.medication_id,
+            MedicationIngredient.ingredient_id,
+        )
+        .join(DdiIngredient, DdiIngredient.ingredient_id == MedicationIngredient.ingredient_id)
+        .where(
+            MedicationIngredient.medication_id.in_(ids),
+            MedicationIngredient.is_deleted.is_(False),
+            MedicationIngredient.mapping_status == "reviewed",
+            DdiIngredient.is_deleted.is_(False),
+        )
     )
     result: dict[uuid.UUID, list[str]] = {}
     for medication_id, ingredient_id in (await session.execute(stmt)).all():
@@ -875,11 +877,15 @@ async def verify_and_consume_ack_in_sale(
         RETURNING id, kind, fingerprint_kind, fingerprint, session_user_id, decisions
     """)
     row = (
-        await session.execute(
-            consume_stmt,
-            {"token_hash": token_hash, "invoice_id": invoice_id},
+        (
+            await session.execute(
+                consume_stmt,
+                {"token_hash": token_hash, "invoice_id": invoice_id},
+            )
         )
-    ).mappings().first()
+        .mappings()
+        .first()
+    )
 
     if row is None:
         await record_ddi_audit(
@@ -1011,4 +1017,3 @@ async def sync_medication_ingredients_from_catalog(
     )
     await session.execute(stmt)
     return valid_ids
-

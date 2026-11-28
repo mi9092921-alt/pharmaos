@@ -49,17 +49,19 @@ def _make_dataset(
     )
     _write_jsonl(
         root / "ddi" / "approved-interactions.jsonl",
-        approved_rows
-        if approved_rows is not None
-        else [
-            {
-                "interaction_id": "test_a_b",
-                "ingredient_a": "ing_a",
-                "ingredient_b": "ing_b",
-                "clinical_review_status": "test_authorized_warning_only",
-                "runtime_action": "warn_only_no_block",
-            }
-        ],
+        (
+            approved_rows
+            if approved_rows is not None
+            else [
+                {
+                    "interaction_id": "test_a_b",
+                    "ingredient_a": "ing_a",
+                    "ingredient_b": "ing_b",
+                    "clinical_review_status": "test_authorized_warning_only",
+                    "runtime_action": "warn_only_no_block",
+                }
+            ]
+        ),
     )
     _write_jsonl(
         root / "ddi" / "candidates" / "candidate-interactions.jsonl",
@@ -88,9 +90,7 @@ def test_unreviewed_candidate_is_not_an_alert(tmp_path: Path) -> None:
 
 
 def test_unknown_identity_is_incomplete_not_safe(tmp_path: Path) -> None:
-    result = DdiDataset.load(_make_dataset(tmp_path)).check(
-        ingredient_ids=["ing_unknown"]
-    )
+    result = DdiDataset.load(_make_dataset(tmp_path)).check(ingredient_ids=["ing_unknown"])
 
     assert result["check_completed"] is False
     assert result["status"] == "check_failed_or_incomplete"
@@ -100,9 +100,7 @@ def test_unknown_identity_is_incomplete_not_safe(tmp_path: Path) -> None:
 
 
 def test_known_basket_without_pair_is_explicitly_complete(tmp_path: Path) -> None:
-    result = DdiDataset.load(_make_dataset(tmp_path)).check(
-        ingredient_ids=["ing_a"]
-    )
+    result = DdiDataset.load(_make_dataset(tmp_path)).check(ingredient_ids=["ing_a"])
 
     assert result["check_completed"] is True
     assert result["status"] == "completed_no_approved_interactions"
@@ -239,6 +237,9 @@ def test_catalog_ingredient_extraction_covers_brands_and_salbutamol() -> None:
     assert ddi_service.extract_reviewed_ingredient_ids_for_medication(
         trade_name="Augmentin 625", scientific_name="Amoxicillin + Clavulanic Acid"
     ) == ["ing_rxcui_723"]
-    assert ddi_service.extract_reviewed_ingredient_ids_for_medication(
-        trade_name="Panadol Extra", scientific_name="Paracetamol"
-    ) == []
+    assert (
+        ddi_service.extract_reviewed_ingredient_ids_for_medication(
+            trade_name="Panadol Extra", scientific_name="Paracetamol"
+        )
+        == []
+    )
