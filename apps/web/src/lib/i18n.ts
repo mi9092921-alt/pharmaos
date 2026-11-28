@@ -551,6 +551,16 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'catalog.export_no_branch': 'أنشئ فرعًا أولًا لتفعيل التصدير بالكميات',
     // أسباب رفض صفوف الاستيراد + طريقة الإصلاح
     'catalog.reject.empty_name': 'اسم فارغ — اكتب trade_name_en',
+    'catalog.reject.trade_name_too_long': 'الاسم التجاري أطول من 255 حرفًا — قصّره قبل الاستيراد',
+    'catalog.reject.trade_name_ar_too_long':
+      'الاسم التجاري العربي أطول من 255 حرفًا — قصّره قبل الاستيراد',
+    'catalog.reject.scientific_name_too_long':
+      'المادة الفعالة أطول من 255 حرفًا — قصّرها قبل الاستيراد',
+    'catalog.reject.manufacturer_too_long': 'اسم الشركة أطول من 255 حرفًا — قصّره قبل الاستيراد',
+    'catalog.reject.drug_class_too_long': 'التصنيف الدوائي أطول من 100 حرف — قصّره قبل الاستيراد',
+    'catalog.reject.route_too_long': 'طريقة الإعطاء أطول من 50 حرفًا — قصّرها قبل الاستيراد',
+    'catalog.reject.gtin_too_long': 'GTIN أطول من 14 رقمًا — صحّحه قبل الاستيراد',
+    'catalog.reject.batch_number_too_long': 'رقم التشغيلة أطول من 50 حرفًا — قصّره قبل الاستيراد',
     'catalog.reject.bad_price': 'سعر غير صالح — اكتب رقمًا مثل 25.50',
     'catalog.reject.bad_purchase_price': 'سعر شراء غير صالح — اكتب رقمًا أو اتركه فارغًا',
     'catalog.reject.ambiguous_name': 'الاسم يطابق أكثر من دواء — عدّل الاسم أو استخدم gtin',
@@ -1773,6 +1783,20 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'catalog.export_no_branch': 'Create a branch to enable quantity export',
     // Import row-rejection reasons + how to fix
     'catalog.reject.empty_name': 'Empty name — fill trade_name_en',
+    'catalog.reject.trade_name_too_long':
+      'Trade name exceeds 255 characters — shorten it before importing',
+    'catalog.reject.trade_name_ar_too_long':
+      'Arabic trade name exceeds 255 characters — shorten it before importing',
+    'catalog.reject.scientific_name_too_long':
+      'Active ingredient exceeds 255 characters — shorten it before importing',
+    'catalog.reject.manufacturer_too_long':
+      'Manufacturer exceeds 255 characters — shorten it before importing',
+    'catalog.reject.drug_class_too_long':
+      'Drug class exceeds 100 characters — shorten it before importing',
+    'catalog.reject.route_too_long': 'Route exceeds 50 characters — shorten it before importing',
+    'catalog.reject.gtin_too_long': 'GTIN exceeds 14 digits — correct it before importing',
+    'catalog.reject.batch_number_too_long':
+      'Batch number exceeds 50 characters — shorten it before importing',
     'catalog.reject.bad_price': 'Invalid price — use a number like 25.50',
     'catalog.reject.bad_purchase_price': 'Invalid purchase price — use a number or leave empty',
     'catalog.reject.ambiguous_name': 'Name matches more than one medication — rename or use gtin',

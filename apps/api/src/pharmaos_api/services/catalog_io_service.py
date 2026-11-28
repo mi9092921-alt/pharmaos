@@ -85,6 +85,19 @@ CATALOG_IMPORT_MAX_ROWS = 30_000
 _BATCH = 1000
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
+# Keep the import contract aligned with the medication table. These values
+# must be validated before matching/inserting; truncating a match key can
+# create a different medication and can make the insert result impossible to
+# map back to the source row.
+_IMPORT_FIELD_LIMITS = (
+    ("trade_name_ar", 255, "trade_name_ar_too_long"),
+    ("scientific_name", 255, "scientific_name_too_long"),
+    ("manufacturer", 255, "manufacturer_too_long"),
+    ("drug_class", 100, "drug_class_too_long"),
+    ("route", 50, "route_too_long"),
+    ("gtin", 14, "gtin_too_long"),
+)
+
 _PRICE_2 = Decimal("0.01")
 _QTY_3 = Decimal("0.001")
 
@@ -231,8 +244,7 @@ def build_import_template_xlsx() -> bytes:
     doc.append(
         [
             "1",
-            "اكتب كل دواء في صف واحد ولا تغيّر أسماء الأعمدة الإنجليزية"
-            " في الصف الأول ولا تحذفها.",
+            "اكتب كل دواء في صف واحد ولا تغيّر أسماء الأعمدة الإنجليزية في الصف الأول ولا تحذفها.",
         ]
     )
     doc.append(
@@ -452,9 +464,27 @@ async def import_catalog(
             parsed.append(entry)
             continue
         entry["name"] = name
+        if len(name) > 255:
+            entry["reason"] = "trade_name_too_long"
+            parsed.append(entry)
+            continue
         name_key = name.casefold()
         name_ar = (raw.get("trade_name_ar") or "").strip()
         gtin = (raw.get("gtin") or "").strip()
+
+        over_limit = next(
+            (
+                reason
+                for field, limit, reason in _IMPORT_FIELD_LIMITS
+                if len((name_ar if field == "trade_name_ar" else raw.get(field) or "").strip())
+                > limit
+            ),
+            None,
+        )
+        if over_limit is not None:
+            entry["reason"] = over_limit
+            parsed.append(entry)
+            continue
 
         file_branch = (raw.get("branch") or "").strip()
         if file_branch and file_branch.casefold() != branch_key:
@@ -494,6 +524,10 @@ async def import_catalog(
                 entry["reason"] = "missing_batch_number"
                 parsed.append(entry)
                 continue
+            if len(batch_number) > 50:
+                entry["reason"] = "batch_number_too_long"
+                parsed.append(entry)
+                continue
             expiry_raw = (raw.get("expiry_date") or "").strip()
             expiry = _parse_date(expiry_raw) if expiry_raw else None
             if expiry is None:
@@ -521,18 +555,18 @@ async def import_catalog(
             seen_batches.add(batch_key)
             batch = {
                 "quantity": quantity,
-                "batch_number": batch_number[:50],
+                "batch_number": batch_number,
                 "expiry_date": expiry,
                 "purchase_price": purchase_price,
             }
 
         fields = {
-            "trade_name_ar": name_ar[:255] or None,
-            "scientific_name": (raw.get("scientific_name") or "").strip()[:255] or None,
-            "manufacturer": (raw.get("manufacturer") or "").strip()[:255] or None,
-            "drug_class": (raw.get("drug_class") or "").strip()[:100] or None,
-            "route": (raw.get("route") or "").strip()[:50] or None,
-            "gtin": gtin[:14] or None,
+            "trade_name_ar": name_ar or None,
+            "scientific_name": (raw.get("scientific_name") or "").strip() or None,
+            "manufacturer": (raw.get("manufacturer") or "").strip() or None,
+            "drug_class": (raw.get("drug_class") or "").strip() or None,
+            "route": (raw.get("route") or "").strip() or None,
+            "gtin": gtin or None,
         }
         entry["ok"] = True
         entry["med_id"] = med_id
@@ -620,7 +654,7 @@ async def import_catalog(
                 insert(Medication).returning(Medication.id, Medication.trade_name),
                 [
                     {
-                        "trade_name": p["name"][:255],
+                        "trade_name": p["name"],
                         **p["fields"],
                         "created_by": actor.id,
                         "updated_by": actor.id,

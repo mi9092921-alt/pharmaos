@@ -429,6 +429,33 @@ async def test_import_rejects_bad_rows_with_reasons(admin, branch):
     assert dup_rows == [11]
 
 
+async def test_import_rejects_long_trade_names_without_unexpected_error(admin, branch, db_session):
+    """Names beyond the medication column limit are row validation errors.
+
+    This guards the regression where the insert truncated the name to 255
+    characters but the in-memory lookup still used the full key, producing a
+    server-side KeyError for a bulk file.
+    """
+    client, csrf = admin
+    long_names = [f"Long import {i} " + ("x" * 260) for i in range(31)]
+    payload = _xlsx([_row(name) for name in long_names])
+    before = await _med_count(db_session)
+
+    preview_resp = await _post_import(client, csrf, branch.id, payload)
+    assert preview_resp.status_code == 200, preview_resp.text
+    preview = preview_resp.json()["data"]
+    assert preview["total"] == 31
+    assert len(preview["rejected"]) == 31
+    assert {row["reason"] for row in preview["rejected"]} == {"trade_name_too_long"}
+
+    execute_resp = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert execute_resp.status_code == 200, execute_resp.text
+    execute = execute_resp.json()["data"]
+    assert execute["aborted"] is True
+    assert len(execute["rejected"]) == 31
+    assert await _med_count(db_session) == before
+
+
 async def test_import_ambiguous_name_rejected(admin, branch, db_session: AsyncSession):
     client, csrf = admin
     shared = f"Ambig {uuid.uuid4().hex[:6]}"
