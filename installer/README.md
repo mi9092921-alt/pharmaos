@@ -49,6 +49,19 @@ C:\ProgramData\PharmaOS\              البيانات (مالكها المست�
 powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 ```
 
+قبل البناء يجب توفير artifact إصدار DDI المعتمد. لا يعتمد البناء طويل الأجل
+على وجود `outputs` محليًا؛ استخدم متغير البيئة `DDI_DATASET_DIR` للإشارة إلى
+مجلد artifact المفكوك، وستتحقق مرحلة التحضير من الإصدار والاعتماد و`SHA-256`
+وتنسخ الملفات التشغيلية فقط إلى `installer\dist\ddi`:
+
+```powershell
+$env:DDI_DATASET_DIR = "D:\artifacts\ddi\0.5.0-approved"
+powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
+```
+
+يجب أن يكون المجلد مطابقًا لـ`installer/ddi-runtime-release.json`، ولا يجوز
+وضع الأدلة الخام أو طابور المراجعة داخل المثبّت.
+
 الخطوات: تنزيل الثنائيات المثبتة (+SHA256 → `runtime-manifest.json`) → فحص VC++
 empirically (**النتيجة الحالية: لا حاجة لأي VC++ Redistributable — CRT ثابت في
 ثنائيات EDB**) → PyInstaller onedir → Next standalone + node.exe → NSIS

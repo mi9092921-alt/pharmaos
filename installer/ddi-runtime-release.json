@@ -1,0 +1,11 @@
+{
+  "dataset_id": "pharmaos-free-source-ddi-organized",
+  "dataset_version": "0.5.0-approved",
+  "release_status": "CLINICALLY_APPROVED",
+  "required_runtime_files": [
+    "manifest.json",
+    "catalog/global-ingredients.jsonl",
+    "ddi/approved-interactions.jsonl",
+    "ddi/source-relations.jsonl"
+  ]
+}

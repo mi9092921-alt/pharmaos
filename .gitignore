@@ -78,3 +78,7 @@ installer/.venv-build/
 # Outputs
 /outputs
 
+# Local DDI/pytest scratch directories and uncommitted dependency locks
+.pytest-tmp-*/
+apps/api/uv.lock
+

@@ -30,6 +30,19 @@ foreach ($step in $steps) {
     if ($LASTEXITCODE -ne 0) { throw "$step failed with $LASTEXITCODE" }
 }
 
+$DdiSource = if ($env:DDI_DATASET_DIR) {
+    (Resolve-Path -LiteralPath $env:DDI_DATASET_DIR).Path
+} else {
+    Join-Path $RepoRoot "outputs\ddi-free-source-20261113\normalized-v0.3.0"
+}
+$DdiDestination = Join-Path $RepoRoot "installer\dist\ddi"
+Write-Host "==== prepare DDI runtime artifact ====" -ForegroundColor Cyan
+& python (Join-Path $RepoRoot "tools\prepare_ddi_runtime.py") `
+    --source $DdiSource `
+    --destination $DdiDestination `
+    --spec (Join-Path $RepoRoot "installer\ddi-runtime-release.json")
+if ($LASTEXITCODE -ne 0) { throw "DDI runtime artifact preparation failed with $LASTEXITCODE" }
+
 Write-Host ""
 Write-Host "==== electron-builder (NSIS) ====" -ForegroundColor Cyan
 Push-Location (Join-Path $RepoRoot "apps\desktop")

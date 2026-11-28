@@ -31,12 +31,8 @@ extraResources:
       - '**/*'
       - '!web.log'
   # Offline DDI release: no network lookup is used by the POS runtime.
-  - from: ../../outputs/ddi-free-source-20261113/normalized-v0.3.0
+  - from: ../../installer/dist/ddi
     to: ddi
-    filter:
-      - '**/*'
-      - '!evidence/openfda-label-interactions-full-20261113.jsonl.gz'
-      - '!evidence/openfda-label-interactions-current-through-20261114.jsonl.gz'
   - from: ../../installer/vendor/pg
     to: pg
     filter:
