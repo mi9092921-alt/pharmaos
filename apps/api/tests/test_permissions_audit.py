@@ -23,7 +23,6 @@ PUBLIC_ALLOWLIST = {
     ("GET", "/api/v1/license/status"),  # activation screen HWID, pre-session
     ("POST", "/api/v1/license/activate"),  # fresh device activates before login
     ("GET", "/api/v1/system/setup-status"),  # first-run bootstrap (owner creation)
-    ("POST", "/api/v1/system/setup-complete"),  # first-run bootstrap
 }
 
 # Authenticated operations on the CALLER'S OWN session — no object permission.

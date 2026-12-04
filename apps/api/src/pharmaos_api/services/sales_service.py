@@ -20,12 +20,13 @@ P2-M8 — prescriptions + controlled substances (same one transaction):
   controlled_substance_log row per batch slice, regardless of Rx linkage
 """
 
-import datetime as dt
+import hashlib
+import json
 import uuid
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,6 +58,7 @@ from pharmaos_api.services import (
     tax_service,
 )
 from pharmaos_api.services.compliance import ereceipt_service
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,48 @@ class SaleLine:
     medication_id: uuid.UUID | None = None
     packaging_id: uuid.UUID | None = None
     prescription_item_id: uuid.UUID | None = None
+
+
+def _sale_fingerprint(
+    *,
+    branch_id: uuid.UUID,
+    lines: list[SaleLine],
+    payment_method: str,
+    tendered: Decimal | None,
+    serials: list[str] | None,
+    customer_id: uuid.UUID | None,
+    redeem_points: int,
+    ddi_ack_token: str | None,
+) -> str:
+    """Canonical request identity used to make idempotency keys safe to reuse.
+
+    The fingerprint intentionally covers every client-controlled sale input. A
+    retry with the same key but a different basket/payment/customer is a conflict,
+    not an invitation to return an unrelated invoice.
+    """
+    payload = {
+        "branch_id": str(branch_id),
+        "lines": [
+            {
+                "quantity": str(line.quantity),
+                "barcode": line.barcode,
+                "medication_id": str(line.medication_id) if line.medication_id else None,
+                "packaging_id": str(line.packaging_id) if line.packaging_id else None,
+                "prescription_item_id": (
+                    str(line.prescription_item_id) if line.prescription_item_id else None
+                ),
+            }
+            for line in lines
+        ],
+        "payment_method": payment_method,
+        "tendered": str(tendered) if tendered is not None else None,
+        "serials": serials,
+        "customer_id": str(customer_id) if customer_id else None,
+        "redeem_points": redeem_points,
+        "ddi_ack_token": ddi_ack_token,
+    }
+    encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _scan_result(medication: Medication, packaging: MedicationPackaging) -> ScanResult:
@@ -241,13 +285,59 @@ async def _next_invoice_number(session: AsyncSession, branch_id: uuid.UUID) -> s
     The UNIQUE(branch_id, invoice_number) constraint is the correctness
     backstop; on a rare collision the client re-submits the sale.
     """
-    today = dt.date.today().strftime("%Y%m%d")
+    today = pharmacy_today().strftime("%Y%m%d")
     prefix = f"INV-{today}-"
+    # Serialize concurrent sales of this branch+day so the count+1 below can
+    # neither collide nor leave gaps: the lock releases with the transaction,
+    # and a rolled-back sale never advanced the count it observed.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+        {"lock_key": f"invnum:{branch_id}:{today}"},
+    )
     stmt = select(func.count(Invoice.id)).where(
         Invoice.branch_id == branch_id, Invoice.invoice_number.like(prefix + "%")
     )
     count = (await session.execute(stmt)).scalar_one()
     return f"{prefix}{count + 1:04d}"
+
+
+def allocate_line_slices(
+    *,
+    line_quantity: Decimal,
+    line_total: Decimal,
+    line_vat: Decimal,
+    slice_quantities: list[Decimal],
+) -> list[tuple[Decimal, Decimal, Decimal]]:
+    """Split ONE sale line across FEFO batch slices -> (display_qty, total, vat).
+
+    The line's total and VAT are authoritative: every slice is rounded to the
+    cent (display qty to 3 dp) proportionally, and the LAST slice takes the
+    exact remainder, so the slices always sum to the line total, the line VAT
+    and the line quantity - independent per-slice rounding can never drift a
+    piaster (e.g. 24.99 x 3 = 74.97 over 15/15 units, or VAT 0.01 off).
+    """
+    needed = sum(slice_quantities, Decimal(0))
+    out: list[tuple[Decimal, Decimal, Decimal]] = []
+    alloc_q = Decimal("0.000")
+    alloc_t = Decimal("0.00")
+    alloc_v = Decimal("0.00")
+    last = len(slice_quantities) - 1
+    for i, q in enumerate(slice_quantities):
+        if i == last:
+            # Explicit 3 dp: the DB column rounds anyway, so make the rounding visible.
+            disp = (line_quantity - alloc_q).quantize(Decimal("0.001"))
+            tot, vat = line_total - alloc_t, line_vat - alloc_v
+        else:
+            disp = (line_quantity * q / needed).quantize(Decimal("0.001"))
+            tot = (line_total * q / needed).quantize(Decimal("0.01"))
+            vat = (line_vat * q / needed).quantize(Decimal("0.01"))
+            # A slice's VAT can never exceed its own total.
+            vat = min(vat, tot)
+        alloc_q += disp
+        alloc_t += tot
+        alloc_v += vat
+        out.append((disp, tot, vat))
+    return out
 
 
 async def create_sale(
@@ -262,6 +352,7 @@ async def create_sale(
     customer_id: uuid.UUID | None = None,
     redeem_points: int = 0,
     ddi_ack_token: str | None = None,
+    idempotency_key: str | None = None,
 ) -> Invoice:
     """Create a completed sale invoice in ONE transaction (see module docstring).
 
@@ -273,6 +364,49 @@ async def create_sale(
     if not lines:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Empty sale.")
 
+    fingerprint = _sale_fingerprint(
+        branch_id=branch_id,
+        lines=lines,
+        payment_method=payment_method,
+        tendered=tendered,
+        serials=serials,
+        customer_id=customer_id,
+        redeem_points=redeem_points,
+        ddi_ack_token=ddi_ack_token,
+    )
+    if idempotency_key is not None:
+        # F-004: a retried request returns the original invoice (no second sale, no
+        # second stock deduction). The advisory lock serialises two concurrent retries.
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+            {"k": f"idem:{branch_id}:{idempotency_key}"},
+        )
+        existing_rows = (
+            await session.execute(
+                select(Invoice)
+                .where(
+                    Invoice.branch_id == branch_id,
+                    Invoice.idempotency_key == idempotency_key,
+                )
+                .order_by(Invoice.created_at)
+            )
+        ).scalars().all()
+        if len(existing_rows) > 1:
+            raise ApiError(
+                ErrorCode.SYNC_CONFLICT,
+                409,
+                message="Idempotency key is ambiguous; contact support before retrying.",
+            )
+        if existing_rows:
+            existing = existing_rows[0]
+            if existing.idempotency_fingerprint != fingerprint:
+                raise ApiError(
+                    ErrorCode.SYNC_CONFLICT,
+                    409,
+                    message="Idempotency key was already used for a different sale.",
+                )
+            return existing
+
     branch = await session.get(Branch, branch_id)
     if branch is None or branch.is_deleted or not branch.is_active:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown branch.")
@@ -281,7 +415,7 @@ async def create_sale(
     # pharmacy's clock must not sell, even while UTC is still on that date
     # (Egypt is UTC+2/+3 — a UTC date check would allow post-expiry sales
     # for a few hours after midnight).
-    today = dt.date.today()
+    today = pharmacy_today()
     # P2-M6 — the branch's VAT profile (via its country); None => 0% VAT.
     tax_profile = await tax_service.resolve_for_branch(session, branch_id)
     gross_total = Decimal("0.00")
@@ -314,6 +448,8 @@ async def create_sale(
             rx_item = await prescription_service.get_item_for_update(
                 session, line.prescription_item_id
             )
+            if rx_item.branch_id != branch_id:  # F-001: no cross-branch prescriptions
+                raise ApiError(ErrorCode.PRESCRIPTION_INVALID, 422)
             if rx_item.medication_id != scan.medication_id:
                 raise ApiError(
                     ErrorCode.PRESCRIPTION_INVALID,
@@ -363,7 +499,11 @@ async def create_sale(
         line_total = (line.quantity * scan.selling_price).quantize(Decimal("0.01"))
         gross_total += line_total
         line_rate = tax_service.rate_for(tax_profile, is_medicine=scan.is_medicine)
+        _, line_vat = tax_service.split_inclusive(line_total, line_rate)
+        # FEFO pass: decide each batch slice first so the money can be allocated
+        # across ALL slices at once (line total and line VAT are authoritative).
         remaining = needed
+        picked: list[tuple[MedicationBatch, Decimal]] = []
         for batch in batches:
             if remaining <= 0:
                 break
@@ -372,12 +512,17 @@ async def create_sale(
             if batch.quantity == 0:
                 batch.status = "depleted"
             remaining -= slice_qty
-
-            # Display quantity proportional to the slice (exact when one batch covers it).
-            slice_display = (line.quantity * slice_qty / needed).quantize(Decimal("0.001"))
-            slice_total = (line_total * slice_qty / needed).quantize(Decimal("0.01"))
-            _, slice_vat = tax_service.split_inclusive(slice_total, line_rate)
-            tax_total += slice_vat
+            picked.append((batch, slice_qty))
+        allocations = allocate_line_slices(
+            line_quantity=line.quantity,
+            line_total=line_total,
+            line_vat=line_vat,
+            slice_quantities=[q for _, q in picked],
+        )
+        tax_total += line_vat
+        for (batch, slice_qty), (slice_display, slice_total, slice_vat) in zip(
+            picked, allocations, strict=True
+        ):
             pending_items.append(
                 InvoiceItem(
                     branch_id=branch_id,
@@ -424,7 +569,7 @@ async def create_sale(
     net_subtotal = (gross_total - tax_total).quantize(Decimal("0.01"))
 
     # P2-M5 (review C3) — loyalty redemption applied as a flat discount off the
-    # VAT-inclusive gross (1 pt = 1 currency unit). Requires a customer; cannot
+    # VAT-inclusive gross (10 pts = 1 currency unit). Requires a customer; cannot
     # exceed the sale. The points are consumed after the invoice flushes (below),
     # atomically with the sale. Per-line VAT snapshots are unchanged (the discount
     # is a loyalty rebate, not a change to the taxable base).
@@ -434,7 +579,7 @@ async def create_sale(
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED, 422, message="Redemption requires a customer."
             )
-        discount_amount = Decimal(redeem_points).quantize(Decimal("0.01"))
+        discount_amount = customer_service.discount_for_points(redeem_points)
         if discount_amount > gross_total:
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED, 422, message="Redemption exceeds the sale total."
@@ -474,6 +619,8 @@ async def create_sale(
         tendered_amount=tendered_amount,
         change_amount=change_amount,
         created_by=cashier.id,
+        idempotency_key=idempotency_key,
+        idempotency_fingerprint=fingerprint if idempotency_key is not None else None,
     )
     session.add(invoice)
     try:

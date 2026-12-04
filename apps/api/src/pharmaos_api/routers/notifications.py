@@ -17,6 +17,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.branch_access import request_scope
 from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import success_envelope
@@ -57,12 +58,15 @@ async def unread_count(
     branch_id: uuid.UUID | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
     user: User = Depends(get_current_user),
+    scope: frozenset[uuid.UUID] | None = Depends(request_scope),
     _: None = _notifications_view,
 ) -> dict[str, object]:
     """Unread in_app count — one branch, or an all-branch rollup when
     branch_id is omitted (the topbar bell watches every branch, mirroring the
     alert banner's M8 rollup)."""
-    data = await svc.unread_count(session, branch_id=branch_id, user_id=user.id)
+    data = await svc.unread_count(
+        session, branch_id=branch_id, user_id=user.id, allowed_branch_ids=scope
+    )
     return success_envelope(data)
 
 

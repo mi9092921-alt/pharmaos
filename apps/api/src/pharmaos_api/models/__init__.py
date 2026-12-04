@@ -10,7 +10,7 @@ from pharmaos_api.models.catalog import (
     MedicationPriceHistory,
 )
 from pharmaos_api.models.compliance import EReceiptQueue, TtEvent
-from pharmaos_api.models.customer import Customer, LoyaltyTransaction
+from pharmaos_api.models.customer import Customer, CustomerBranch, LoyaltyTransaction
 from pharmaos_api.models.ddi import (
     DdiAckToken,
     DdiAuditLog,
@@ -44,7 +44,7 @@ from pharmaos_api.models.purchasing import PurchaseItem, PurchaseOrder, Supplier
 from pharmaos_api.models.rbac import Permission, Role, RolePermission
 from pharmaos_api.models.reference import Country, Currency, TaxProfile
 from pharmaos_api.models.settings import Settings
-from pharmaos_api.models.user import User
+from pharmaos_api.models.user import User, UserBranch
 
 __all__ = [
     "Alert",
@@ -56,6 +56,7 @@ __all__ = [
     "Country",
     "Currency",
     "Customer",
+    "CustomerBranch",
     "DdiAckToken",
     "DdiAuditLog",
     "DdiDatasetVersion",
@@ -98,4 +99,5 @@ __all__ = [
     "TaxProfile",
     "TtEvent",
     "User",
+    "UserBranch",
 ]

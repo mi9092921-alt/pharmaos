@@ -17,6 +17,7 @@ import datetime as dt
 import io
 import re
 import uuid
+from collections.abc import Collection
 from decimal import Decimal
 from typing import Any, cast
 
@@ -35,6 +36,12 @@ from pharmaos_api.models import (
 )
 from pharmaos_api.services import audit_service, catalog_service, pack_serial_service
 from pharmaos_api.services.csv_safe import csv_safe
+from pharmaos_api.services.reporting_service import CSV_MAX_ROWS, MAX_REPORT_RANGE_DAYS
+from pharmaos_api.timeutil import pharmacy_today
+
+# Unit (smallest-unit) purchase price keeps 4 decimals (column NUMERIC(14,4)): a 25.00
+# box of 14 strips costs 1.7857 per strip, not 1.79.
+PURCHASE_PRICE_QUANT = Decimal("0.0001")
 
 _BATCH_STATUSES = {"active", "quarantined", "expired", "recalled", "depleted"}
 # Statuses whose stock is held OUT of sale but still on the shelf (capital locked
@@ -135,7 +142,7 @@ async def receive_batch(
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Quantity must be positive.")
     if purchase_price < 0:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Negative price.")
-    if expiry_date <= dt.date.today():
+    if expiry_date <= pharmacy_today():
         raise ApiError(ErrorCode.BATCH_EXPIRED, 422, message="Cannot receive expired stock.")
 
     # M11 hardening: validate references EXPLICITLY — an unknown id must be a
@@ -281,7 +288,7 @@ async def receive_stock(
             )
         factor = await catalog_service.smallest_unit_factor(session, medication_id, pkg.level)
         quantity = (quantity * factor).quantize(Decimal("0.001"))
-        purchase_price = (purchase_price / factor).quantize(Decimal("0.01"))
+        purchase_price = (purchase_price / factor).quantize(PURCHASE_PRICE_QUANT)
     batch = await receive_batch(
         session,
         actor=actor,
@@ -328,7 +335,7 @@ async def _apply_batch_adjustment(
     new_quantity = old_quantity + quantity_delta
     if batch.status == "active" and new_quantity == 0:
         batch.status = "depleted"
-    elif batch.status == "depleted" and new_quantity > 0 and batch.expiry_date >= dt.date.today():
+    elif batch.status == "depleted" and new_quantity > 0 and batch.expiry_date >= pharmacy_today():
         batch.status = "active"
     batch.quantity = new_quantity
     batch.updated_by = actor.id
@@ -1130,7 +1137,7 @@ async def expiry_alerts(session: AsyncSession, *, branch_id: uuid.UUID) -> dict[
     count — quarantined/expired stock is not a near-expiry SELLABLE-stock concern
     and appears in batch_status_report instead. Value = remaining quantity x unit
     purchase price. Every Decimal is stringified (JSON envelope has no Decimal)."""
-    today = dt.date.today()
+    today = pharmacy_today()
     cutoff = today + dt.timedelta(days=EXPIRY_WARNING_DAYS)
     rows = (await session.execute(text("""
                 SELECT b.id, b.medication_id, m.trade_name, m.trade_name_ar,
@@ -1270,6 +1277,12 @@ def _validate_range(date_from: dt.date, date_to: dt.date) -> None:
         raise ApiError(
             ErrorCode.VALIDATION_FAILED, 422, message="date_from must be on or before date_to."
         )
+    if (date_to - date_from).days >= MAX_REPORT_RANGE_DAYS:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message=f"Date range is too long (maximum {MAX_REPORT_RANGE_DAYS} days).",
+        )
 
 
 async def stock_level_report(
@@ -1346,7 +1359,7 @@ def _csv_safe(value: str | None) -> str:
 async def stock_level_report_csv(
     session: AsyncSession, *, branch_id: uuid.UUID, low_stock_only: bool = False
 ) -> str:
-    """The full stock-level list (every matching SKU, no pagination — export
+    """The stock-level list (matching SKUs up to CSV_MAX_ROWS — export
     is an occasional admin action per CLAUDE.md's `reports.export` rate limit,
     not a hot path) as a spreadsheet-ready CSV. Mirrors list_inventory's
     WHERE-fragment convention rather than paging through it in a loop."""
@@ -1362,6 +1375,7 @@ async def stock_level_report_csv(
                 FROM branch_inventory bi JOIN medications m ON m.id = bi.medication_id
                 WHERE {where_sql}
                 ORDER BY m.trade_name
+                LIMIT {CSV_MAX_ROWS}
                 """).bindparams(b=branch_id))).all()  # noqa: S608 (fragments are constant)
 
     buf = io.StringIO()
@@ -1469,7 +1483,8 @@ async def movement_report(
     (branch_id, movement_type, created_at) — same half-open local-day window
     convention as reporting_service.sales_report (P3-M1).
 
-    Slow movers are medications CURRENTLY IN STOCK at this branch
+    Fast/slow volume is NET sold units (sale_out minus return_in). Slow movers are
+    medications CURRENTLY IN STOCK at this branch
     (branch_inventory row with cached_quantity > 0), ranked by their LOWEST
     sale_out volume in the range (zero first) — a stagnant-shelf-space signal,
     distinct from items simply never stocked here at all.
@@ -1507,9 +1522,10 @@ async def movement_report(
                 JOIN medication_batches b ON b.id = sm.batch_id
                 JOIN medications m ON m.id = b.medication_id
                 WHERE sm.branch_id = :b AND NOT sm.is_deleted AND NOT b.is_deleted
-                  AND sm.movement_type = 'sale_out'
+                  AND sm.movement_type IN ('sale_out', 'return_in')
                   AND sm.created_at >= :f AND sm.created_at < :t_excl
                 GROUP BY b.medication_id, m.trade_name, m.trade_name_ar
+                HAVING SUM(-sm.quantity_delta) > 0
                 ORDER BY qty_sold DESC
                 LIMIT :lim
                 """).bindparams(**p, lim=mover_limit))).all()
@@ -1527,7 +1543,7 @@ async def movement_report(
     # volume in the range (0 if none sold at all).
     slow_rows = (await session.execute(text("""
                 SELECT bi.medication_id, m.trade_name, m.trade_name_ar, bi.cached_quantity,
-                       COALESCE(sold.qty_sold, 0) AS qty_sold
+                       GREATEST(COALESCE(sold.qty_sold, 0), 0) AS qty_sold
                 FROM branch_inventory bi
                 JOIN medications m ON m.id = bi.medication_id
                 LEFT JOIN (
@@ -1535,11 +1551,12 @@ async def movement_report(
                     FROM stock_movements sm
                     JOIN medication_batches b ON b.id = sm.batch_id
                     WHERE sm.branch_id = :b AND NOT sm.is_deleted AND NOT b.is_deleted
-                      AND sm.movement_type = 'sale_out'
+                      AND sm.movement_type IN ('sale_out', 'return_in')
                       AND sm.created_at >= :f AND sm.created_at < :t_excl
                     GROUP BY b.medication_id
                 ) sold ON sold.medication_id = bi.medication_id
-                WHERE bi.branch_id = :b AND NOT bi.is_deleted AND bi.cached_quantity > 0
+                WHERE bi.branch_id = :b AND NOT bi.is_deleted AND NOT m.is_deleted
+                  AND bi.cached_quantity > 0
                 ORDER BY qty_sold ASC, bi.cached_quantity DESC
                 LIMIT :lim
                 """).bindparams(**p, lim=mover_limit))).all()
@@ -1732,7 +1749,9 @@ async def create_supplier(session: AsyncSession, *, actor: User, name: str) -> d
 # --------------------------- expiry sweep (M11) ---------------------------
 
 
-async def expiry_sweep(session: AsyncSession) -> dict[str, int]:
+async def expiry_sweep(
+    session: AsyncSession, *, allowed_branch_ids: Collection[uuid.UUID] | None = None
+) -> dict[str, int]:
     """Mark past-expiry ACTIVE batches as 'expired' and remove their quantity
     from the derived cache — expired stock must never look sellable on any
     screen. Runs at boot and via the CLI (cron-able on the device).
@@ -1742,7 +1761,7 @@ async def expiry_sweep(session: AsyncSession) -> dict[str, int]:
     as quarantine). The sale path already refuses expired batches by date; the
     sweep aligns statuses and the cache with that reality.
     """
-    today = dt.date.today()
+    today = pharmacy_today()
     batches = list(
         (
             await session.execute(
@@ -1751,6 +1770,12 @@ async def expiry_sweep(session: AsyncSession) -> dict[str, int]:
                     MedicationBatch.is_deleted.is_(False),
                     MedicationBatch.status == "active",
                     MedicationBatch.expiry_date < today,
+                    # F-001: a non-global caller sweeps only its member branches.
+                    *(
+                        [MedicationBatch.branch_id.in_(list(allowed_branch_ids))]
+                        if allowed_branch_ids is not None
+                        else []
+                    ),
                 )
                 .with_for_update()
             )

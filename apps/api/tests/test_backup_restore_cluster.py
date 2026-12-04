@@ -269,6 +269,7 @@ async def _count_all(dsn: str) -> dict[str, int]:
 def test_restore_preserves_all_record_counts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from pharmaos_api.config import get_settings
     from pharmaos_api.services.backup_service import (
         _init_staging,
         _pg_ctl,
@@ -302,8 +303,6 @@ def test_restore_preserves_all_record_counts(
         # engine — point the cached engine/settings at THIS throwaway cluster
         # for the duration (monkeypatch restores everything at teardown).
         import pharmaos_api.db as db_mod
-        from pharmaos_api.config import get_settings
-
         monkeypatch.setenv("DATABASE_URL", _dsn("pharmaos"))
         monkeypatch.setattr(db_mod, "_engine", None)
         monkeypatch.setattr(db_mod, "_session_factory", None)

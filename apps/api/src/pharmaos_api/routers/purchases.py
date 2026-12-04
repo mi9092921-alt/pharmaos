@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.branch_access import request_scope
 from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import success_envelope
@@ -125,7 +126,8 @@ class PurchaseLineIn(BaseModel):
     medication_id: uuid.UUID
     packaging_id: uuid.UUID
     qty_ordered: Decimal = Field(gt=0, le=_MAX)
-    unit_cost: Decimal = Field(ge=0, le=_MAX)
+    # 4 dp (cost of one smallest unit); more precision is REJECTED, never rounded.
+    unit_cost: Decimal = Field(ge=0, le=_MAX, decimal_places=4)
 
 
 class PurchaseOrderCreateIn(BaseModel):
@@ -163,10 +165,17 @@ async def list_orders(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=posvc.MAX_PAGE_SIZE),
     session: AsyncSession = Depends(get_session),
+    scope: frozenset[uuid.UUID] | None = Depends(request_scope),
     _: None = _view,
 ) -> dict[str, object]:
     rows, total = await posvc.list_purchase_orders(
-        session, branch_id=branch_id, status=status, supplier_id=supplier_id, skip=skip, limit=limit
+        session,
+        branch_id=branch_id,
+        status=status,
+        supplier_id=supplier_id,
+        skip=skip,
+        limit=limit,
+        allowed_branch_ids=scope,
     )
     return success_envelope(
         rows, meta={"page": skip // limit + 1, "total": total, "per_page": limit}

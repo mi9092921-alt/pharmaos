@@ -125,6 +125,8 @@ class SaleIn(BaseModel):
     redeem_points: int = Field(default=0, ge=0, le=10_000_000)
     # DDI-M5: single-use acknowledgment token bound to check_hash.
     ddi_ack_token: str | None = Field(default=None, max_length=128)
+    # F-004: client-generated retry key; a repeat returns the original invoice.
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=80)
 
 
 class DdiBasketItemIn(BaseModel):
@@ -327,6 +329,12 @@ async def create_sale(
 ) -> dict[str, object]:
     """Complete a sale: FEFO batch deduction + movements + invoice, atomically."""
     enforce_csrf(request)
+    # F-004: the body field is length-validated by SaleIn; the header is not, so apply
+    # the same 8..80 rule here (an over-long key would hit VARCHAR(80) as a DB error).
+    raw_idem_key = body.idempotency_key or request.headers.get("idempotency-key")
+    idem_key = raw_idem_key.strip() if raw_idem_key is not None else None
+    if idem_key is not None and not 8 <= len(idem_key) <= 80:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Invalid Idempotency-Key.")
     invoice = await sales_service.create_sale(
         session,
         branch_id=body.branch_id,
@@ -347,6 +355,7 @@ async def create_sale(
         customer_id=body.customer_id,
         redeem_points=body.redeem_points,
         ddi_ack_token=body.ddi_ack_token,
+        idempotency_key=idem_key,
     )
     items = (
         (await session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == invoice.id)))

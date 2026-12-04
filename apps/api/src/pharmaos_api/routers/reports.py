@@ -48,7 +48,7 @@ _reports_inventory = Depends(require_permission("reports.inventory"))
 _reports_financial = Depends(require_permission("reports.financial"))
 _reports_export = Depends(require_permission("reports.export"))
 
-_GRANULARITY_PATTERN = "^(day|month|year)$"
+_GRANULARITY_PATTERN = "^(day|week|month|year)$"
 
 
 @router.get("/reports/sales")
@@ -181,6 +181,7 @@ async def customer_analytics_report(
     date_from: dt.date = Query(),
     date_to: dt.date = Query(),
     top_limit: int = Query(default=10, ge=1, le=50),
+    skip: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _: None = _reports_sales,
 ) -> dict[str, object]:
@@ -190,6 +191,7 @@ async def customer_analytics_report(
         date_from=date_from,
         date_to=date_to,
         top_limit=top_limit,
+        skip=skip,
     )
     return success_envelope(data)
 

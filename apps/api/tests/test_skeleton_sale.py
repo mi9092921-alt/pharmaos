@@ -407,3 +407,35 @@ async def test_fractional_box_sale_fractional_tablets(
         )
     ).scalar_one()
     assert batch.quantity == Decimal("962.500")
+
+
+async def test_split_slices_sum_exactly_to_line_total(
+    db_session: AsyncSession, branch: Branch, cashier: User
+) -> None:
+    """24.99 x 3 strips split 15/15 across two batches: independent per-slice
+    rounding gave 37.48 + 37.48 = 74.96 against a 74.97 invoice total."""
+    barcode, _uid = await _make_medication(
+        db_session, branch, batches=[("B-near", 15, 30), ("B-far", 100, 365)]
+    )
+    await db_session.execute(
+        text(
+            "UPDATE medication_packaging SET selling_price = 24.99 "
+            "WHERE name_ar = 'شريط' AND medication_id = "
+            "(SELECT medication_id FROM medication_barcodes WHERE barcode = :b)"
+        ).bindparams(b=barcode)
+    )
+    invoice = await sales_service.create_sale(
+        db_session,
+        branch_id=branch.id,
+        lines=[SaleLine(barcode=barcode, quantity=Decimal(3))],
+        cashier=cashier,
+    )
+    items = (
+        (await db_session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == invoice.id)))
+        .scalars()
+        .all()
+    )
+    assert len(items) == 2
+    assert sum(i.line_total for i in items) == Decimal("74.97")
+    assert sum(i.quantity for i in items) == Decimal("3.000")
+    assert invoice.subtotal + invoice.tax_amount == Decimal("74.97")

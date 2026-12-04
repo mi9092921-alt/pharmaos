@@ -151,3 +151,82 @@ async def client() -> AsyncIterator[object]:
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
         yield c
+
+
+# ---------------------------------------------------------------------------
+# F-001 branch isolation — test-suite compatibility shim.
+#
+# The production rule is: super_admin is global, every other user needs an explicit
+# `user_branches` row. The pre-F-001 suite creates users and branches directly in the
+# DB without memberships. These QA-database-only triggers grant every user
+# membership of every live branch (the pre-F-001 behaviour), so the legacy tests keep
+# testing what they test. tests/test_branch_isolation.py uses the `strict_branches`
+# fixture, which DISABLES the triggers to exercise the real rule. They are created
+# only in the `_qa_` test database (guarded at the top of this file).
+# ---------------------------------------------------------------------------
+_QA_SHIM_SQL = """
+CREATE OR REPLACE FUNCTION qa_grant_user_branches() RETURNS trigger AS $f$
+BEGIN
+    IF TG_TABLE_NAME = 'users' THEN
+        INSERT INTO user_branches (user_id, branch_id)
+        SELECT NEW.id, b.id FROM branches b WHERE NOT b.is_deleted
+        ON CONFLICT (user_id, branch_id) DO NOTHING;
+    ELSIF TG_TABLE_NAME = 'customers' THEN
+        INSERT INTO customer_branches (customer_id, branch_id)
+        SELECT NEW.id, b.id FROM branches b WHERE NOT b.is_deleted AND b.is_active
+        ON CONFLICT (customer_id, branch_id) DO NOTHING;
+    ELSE
+        INSERT INTO user_branches (user_id, branch_id)
+        SELECT u.id, NEW.id FROM users u WHERE NOT u.is_deleted
+        ON CONFLICT (user_id, branch_id) DO NOTHING;
+    END IF;
+    RETURN NEW;
+END $f$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_qa_users_grant ON users;
+CREATE TRIGGER trg_qa_users_grant AFTER INSERT ON users
+    FOR EACH ROW EXECUTE FUNCTION qa_grant_user_branches();
+DROP TRIGGER IF EXISTS trg_qa_branches_grant ON branches;
+CREATE TRIGGER trg_qa_branches_grant AFTER INSERT ON branches
+    FOR EACH ROW EXECUTE FUNCTION qa_grant_user_branches();
+DROP TRIGGER IF EXISTS trg_qa_customers_grant ON customers;
+CREATE TRIGGER trg_qa_customers_grant AFTER INSERT ON customers
+    FOR EACH ROW EXECUTE FUNCTION qa_grant_user_branches();
+"""
+
+
+def _run_sql(sql: str) -> None:
+    import asyncio
+
+    import asyncpg
+
+    async def _go() -> None:
+        conn = await asyncpg.connect(_TEST_DB)
+        try:
+            await conn.execute(sql)
+        finally:
+            await conn.close()
+
+    asyncio.run(_go())
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _qa_branch_membership_shim() -> None:
+    _run_sql(_QA_SHIM_SQL)
+
+
+@pytest.fixture
+def strict_branches() -> Iterator[None]:
+    """Disable the compatibility shim: memberships are exactly what a test inserts."""
+    _run_sql(
+        "ALTER TABLE users DISABLE TRIGGER trg_qa_users_grant;"
+        "ALTER TABLE branches DISABLE TRIGGER trg_qa_branches_grant;"
+        "ALTER TABLE customers DISABLE TRIGGER trg_qa_customers_grant;"
+    )
+    try:
+        yield
+    finally:
+        _run_sql(
+            "ALTER TABLE users ENABLE TRIGGER trg_qa_users_grant;"
+            "ALTER TABLE branches ENABLE TRIGGER trg_qa_branches_grant;"
+            "ALTER TABLE customers ENABLE TRIGGER trg_qa_customers_grant;"
+        )

@@ -38,6 +38,8 @@ class AuditAction:
     USER_CREATED = "user.created"
     USER_ROLE_CHANGED = "user.role_changed"
     USER_DEACTIVATED = "user.deactivated"
+    USER_BRANCHES_CHANGED = "user.branches_changed"
+    CUSTOMER_BRANCHES_CHANGED = "customer.branches_changed"
     SETTINGS_CHANGED = "settings.changed"
     BACKUP_CREATED = "backup.created"
     BACKUP_RESTORED = "backup.restored"

@@ -29,6 +29,24 @@ class Customer(MandatoryColumnsMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("TRUE"))
 
 
+class CustomerBranch(MandatoryColumnsMixin, Base):
+    """Branch scope for customer PII and loyalty operations.
+
+    Customers may be shared deliberately, but only among branches that have an
+    explicit membership row.  This keeps the customer master usable without
+    making every customer globally readable by every branch user.
+    """
+
+    __tablename__ = "customer_branches"
+
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False
+    )
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("branches.id"), nullable=False
+    )
+
+
 class LoyaltyTransaction(MandatoryColumnsMixin, Base):
     __tablename__ = "loyalty_transactions"
 

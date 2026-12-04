@@ -11,23 +11,35 @@ CLAUDE.md rules:
 
 import logging
 import uuid
+from collections.abc import Collection
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
-from pharmaos_api.models import Customer, Invoice, LoyaltyTransaction, User
+from pharmaos_api.models import Branch, Customer, CustomerBranch, Invoice, LoyaltyTransaction, User
 from pharmaos_api.security.crypto import DecryptionError, decrypt_field, encrypt_field
+from pharmaos_api.services import audit_service
 
 logger = logging.getLogger(__name__)
 
 MAX_PAGE_SIZE = 100
 NATIONAL_ID_CONTEXT = "customers.national_id"
 INSURANCE_CONTEXT = "customers.insurance_number"
-# Minimal loyalty scheme: 1 point per whole currency unit of the invoice total.
+# Minimal loyalty scheme. EARN: 1 point per whole currency unit of the invoice total.
 LOYALTY_POINTS_PER_UNIT = 1
+# REDEEM: this many points are worth 1 currency unit of discount (10 pts = 1 EGP).
+# Deliberately separate from the earn rate above.
+LOYALTY_POINTS_PER_CURRENCY = 10
+
+
+def discount_for_points(points: int) -> Decimal:
+    """Currency value of redeeming `points` (points / LOYALTY_POINTS_PER_CURRENCY)."""
+    return (Decimal(points) / Decimal(LOYALTY_POINTS_PER_CURRENCY)).quantize(Decimal("0.01"))
 
 
 def points_for_amount(total: Decimal) -> int:
@@ -105,6 +117,7 @@ async def create_customer(
     national_id: str | None = None,
     insurance_number: str | None = None,
     notes: str | None = None,
+    branch_ids: Collection[uuid.UUID] | None = None,
 ) -> Customer:
     clean_name = name.strip()
     if not clean_name:
@@ -118,6 +131,22 @@ async def create_customer(
         created_by=actor.id,
     )
     session.add(customer)
+    await session.flush()
+    if branch_ids:
+        await session.execute(
+            pg_insert(CustomerBranch)
+            .values(
+                [
+                    {
+                        "customer_id": customer.id,
+                        "branch_id": branch_id,
+                        "created_by": actor.id,
+                    }
+                    for branch_id in branch_ids
+                ]
+            )
+            .on_conflict_do_nothing(index_elements=["customer_id", "branch_id"])
+        )
     await session.commit()
     await session.refresh(customer)
     return customer
@@ -170,10 +199,24 @@ async def list_customers(
     active_only: bool = False,
     skip: int = 0,
     limit: int = 50,
+    allowed_branch_ids: Collection[uuid.UUID] | None = None,
 ) -> tuple[list[dict[str, object]], int]:
     """Customers with Arabic-name (trigram/ILIKE) + phone search; no PII."""
     capped = min(max(limit, 1), MAX_PAGE_SIZE)
     conditions: list[Any] = [Customer.is_deleted.is_(False)]
+    if allowed_branch_ids is not None:
+        branch_ids = list(allowed_branch_ids)
+        if branch_ids:
+            conditions.append(
+                Customer.id.in_(
+                    select(CustomerBranch.customer_id).where(
+                        CustomerBranch.branch_id.in_(branch_ids),
+                        CustomerBranch.is_deleted.is_(False),
+                    )
+                )
+            )
+        else:
+            conditions.append(text("FALSE"))
     if active_only:
         conditions.append(Customer.is_active.is_(True))
     if search and search.strip():
@@ -199,6 +242,70 @@ async def list_customers(
         .all()
     )
     return [summary(c) for c in rows], int(total)
+
+
+async def get_customer_branch_ids(
+    session: AsyncSession, customer_id: uuid.UUID
+) -> list[uuid.UUID]:
+    rows = (
+        await session.execute(
+            select(CustomerBranch.branch_id).where(
+                CustomerBranch.customer_id == customer_id,
+                CustomerBranch.is_deleted.is_(False),
+            )
+        )
+    ).scalars()
+    return sorted(rows, key=str)
+
+
+async def set_customer_branches(
+    session: AsyncSession,
+    *,
+    actor: User,
+    customer: Customer,
+    branch_ids: list[uuid.UUID],
+) -> list[uuid.UUID]:
+    """Replace customer visibility memberships; super_admin-only at the router."""
+    wanted = set(branch_ids)
+    existing_branches = set(
+        (
+            await session.execute(
+                select(Branch.id).where(
+                    Branch.id.in_(wanted),
+                    Branch.is_deleted.is_(False),
+                    Branch.is_active.is_(True),
+                )
+            )
+        ).scalars()
+    )
+    if existing_branches != wanted:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown or inactive branch.")
+
+    rows = list(
+        (
+            await session.execute(
+                select(CustomerBranch).where(CustomerBranch.customer_id == customer.id)
+            )
+        ).scalars()
+    )
+    seen = {row.branch_id for row in rows}
+    for row in rows:
+        row.is_deleted = row.branch_id not in wanted
+        row.updated_by = actor.id
+    for branch_id in wanted - seen:
+        session.add(
+            CustomerBranch(customer_id=customer.id, branch_id=branch_id, created_by=actor.id)
+        )
+    await audit_service.record(
+        session,
+        AuditAction.CUSTOMER_BRANCHES_CHANGED,
+        actor=actor,
+        entity_type="customer",
+        entity_id=customer.id,
+        metadata={"branches": [str(branch_id) for branch_id in sorted(wanted, key=str)]},
+    )
+    await session.commit()
+    return sorted(wanted, key=str)
 
 
 # ------------------------------- loyalty --------------------------------
@@ -283,8 +390,8 @@ async def redeem_for_sale(
 ) -> None:
     """Redeem loyalty points as a sale discount — NO commit (runs inside the sale
     transaction, so the redemption and the invoice persist or roll back together).
-    Rejects an unknown/inactive customer or an insufficient balance (1 pt = 1
-    currency unit; the caller has already turned `points` into the discount)."""
+    Rejects an unknown/inactive customer or an insufficient balance (the caller
+    has already turned `points` into the discount via discount_for_points)."""
     if points <= 0:
         return
     customer = (
@@ -426,15 +533,28 @@ async def list_loyalty(
 
 
 async def customer_history(
-    session: AsyncSession, *, customer_id: uuid.UUID, limit: int = 20
+    session: AsyncSession,
+    *,
+    customer_id: uuid.UUID,
+    limit: int = 20,
+    allowed_branch_ids: Collection[uuid.UUID] | None = None,
 ) -> list[dict[str, object]]:
-    """Recent invoices for a customer (purchase-history foundation)."""
+    """Recent invoices for a customer (purchase-history foundation); a non-global
+    caller (F-001) sees only invoices of its member branches."""
     capped = min(max(limit, 1), MAX_PAGE_SIZE)
     rows = (
         (
             await session.execute(
                 select(Invoice)
-                .where(Invoice.customer_id == customer_id, Invoice.is_deleted.is_(False))
+                .where(
+                    Invoice.customer_id == customer_id,
+                    Invoice.is_deleted.is_(False),
+                    *(
+                        [Invoice.branch_id.in_(list(allowed_branch_ids))]
+                        if allowed_branch_ids is not None
+                        else []
+                    ),
+                )
                 .order_by(Invoice.created_at.desc())
                 .limit(capped)
             )

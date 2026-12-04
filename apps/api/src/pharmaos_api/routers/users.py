@@ -35,6 +35,13 @@ class CreateUserIn(BaseModel):
     password: str = _PASSWORD
     role_code: str = Field(min_length=1, max_length=50)
     phone: str | None = Field(default=None, max_length=32)
+    # F-001: branches the user may work in (omitted = the single branch on a
+    # one-branch install, otherwise none until assigned; super_admin is global).
+    branch_ids: list[uuid.UUID] | None = Field(default=None, max_length=100)
+
+
+class SetBranchesIn(BaseModel):
+    branch_ids: list[uuid.UUID] = Field(max_length=100)
 
 
 class UpdateProfileIn(BaseModel):
@@ -99,8 +106,35 @@ async def create_user(
         password=body.password,
         role_code=body.role_code,
         phone=body.phone,
+        branch_ids=body.branch_ids,
     )
     return success_envelope(_serialize(user))
+
+
+@router.get("/{user_id}/branches")
+async def get_user_branches(
+    user_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    _: None = _guard,
+) -> dict[str, object]:
+    user = await svc.get_user(session, user_id)
+    ids = await svc.get_user_branch_ids(session, user.id)
+    return success_envelope({"branch_ids": [str(b) for b in ids]})
+
+
+@router.put("/{user_id}/branches")
+async def set_user_branches(
+    user_id: uuid.UUID,
+    body: SetBranchesIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
+    _: None = _guard,
+) -> dict[str, object]:
+    enforce_csrf(request)
+    user = await svc.get_user(session, user_id)
+    ids = await svc.set_user_branches(session, actor=actor, user=user, branch_ids=body.branch_ids)
+    return success_envelope({"branch_ids": [str(b) for b in ids]})
 
 
 @router.get("/{user_id}")

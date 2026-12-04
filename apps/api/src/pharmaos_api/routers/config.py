@@ -11,9 +11,10 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.branch_access import is_global, request_scope
 from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission
-from pharmaos_api.errors import success_envelope
+from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.models import Branch, Settings, TaxProfile, User
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import config_service as svc
@@ -109,6 +110,8 @@ async def create_branch(
     _: None = _edit,
 ) -> dict[str, object]:
     enforce_csrf(request)
+    if not is_global(actor):  # F-001: opening a new branch is an owner-level action
+        raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
     branch = await svc.create_branch(
         session,
         actor=actor,
@@ -121,9 +124,13 @@ async def create_branch(
 
 @router.get("/branches")
 async def list_branches(
-    session: AsyncSession = Depends(get_session), _: None = _view
+    session: AsyncSession = Depends(get_session),
+    scope: frozenset[uuid.UUID] | None = Depends(request_scope),
+    _: None = _view,
 ) -> dict[str, object]:
     branches = await svc.list_branches(session)
+    if scope is not None:  # F-001: members see only their own branches
+        branches = [b for b in branches if b.id in scope]
     return success_envelope([_branch(b) for b in branches])
 
 

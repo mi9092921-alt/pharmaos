@@ -129,8 +129,17 @@ async def logout(
 
 
 @router.get("/me")
-async def me(current_user: User = Depends(get_current_user)) -> dict[str, object]:
-    return success_envelope({"user": _user_payload(current_user)})
+async def me(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, object]:
+    from pharmaos_api.branch_access import accessible_branch_ids
+
+    allowed = await accessible_branch_ids(session, current_user)
+    payload = _user_payload(current_user)
+    # F-001: null = every branch (super_admin); otherwise the member branch ids.
+    payload["branch_ids"] = None if allowed is None else sorted(str(b) for b in allowed)
+    return success_envelope({"user": payload})
 
 
 class ReVerifyRequest(BaseModel):

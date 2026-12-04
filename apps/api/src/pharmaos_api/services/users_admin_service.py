@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
-from pharmaos_api.models import Role, User
+from pharmaos_api.models import Branch, Role, User, UserBranch
 from pharmaos_api.security.passwords import hash_password, validate_password_policy
 from pharmaos_api.services import audit_service
 from pharmaos_api.services.user_service import encrypt_phone
@@ -77,6 +77,71 @@ async def get_user(session: AsyncSession, user_id: uuid.UUID) -> User:
     return user
 
 
+async def _live_branch_ids(session: AsyncSession) -> list[uuid.UUID]:
+    return list(
+        (await session.execute(select(Branch.id).where(Branch.is_deleted.is_(False)))).scalars()
+    )
+
+
+async def _replace_memberships(
+    session: AsyncSession, *, actor: User, user_id: uuid.UUID, branch_ids: list[uuid.UUID]
+) -> list[uuid.UUID]:
+    """Make the user's live memberships EXACTLY `branch_ids` (soft-delete the rest,
+    revive or insert the wanted ones). Unknown/deleted branch ids -> 422."""
+    wanted = set(branch_ids)
+    live = set(await _live_branch_ids(session))
+    if not wanted <= live:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown branch.")
+    rows = (
+        (await session.execute(select(UserBranch).where(UserBranch.user_id == user_id)))
+        .scalars()
+        .all()
+    )
+    seen: set[uuid.UUID] = set()
+    for row in rows:
+        seen.add(row.branch_id)
+        should = row.branch_id in wanted
+        if row.is_deleted == should:  # flip only when state differs
+            row.is_deleted = not should
+            row.updated_by = actor.id
+    for bid in wanted - seen:
+        session.add(UserBranch(user_id=user_id, branch_id=bid, created_by=actor.id))
+    await session.flush()
+    return sorted(wanted, key=str)
+
+
+async def get_user_branch_ids(session: AsyncSession, user_id: uuid.UUID) -> list[uuid.UUID]:
+    rows = (
+        await session.execute(
+            select(UserBranch.branch_id).where(
+                UserBranch.user_id == user_id, UserBranch.is_deleted.is_(False)
+            )
+        )
+    ).scalars()
+    return sorted(rows, key=str)
+
+
+async def set_user_branches(
+    session: AsyncSession, *, actor: User, user: User, branch_ids: list[uuid.UUID]
+) -> list[uuid.UUID]:
+    """Replace a user's branch memberships (audited) and invalidate their sessions."""
+    result = await _replace_memberships(
+        session, actor=actor, user_id=user.id, branch_ids=branch_ids
+    )
+    user.token_version = user.token_version + 1
+    user.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.USER_BRANCHES_CHANGED,
+        actor=actor,
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"branches": [str(b) for b in result]},
+    )
+    await session.commit()
+    return result
+
+
 async def create_user(
     session: AsyncSession,
     *,
@@ -86,6 +151,7 @@ async def create_user(
     password: str,
     role_code: str,
     phone: str | None = None,
+    branch_ids: list[uuid.UUID] | None = None,
 ) -> User:
     violations = validate_password_policy(password)
     if violations:
@@ -112,6 +178,14 @@ async def create_user(
     )
     session.add(user)
     await session.flush()
+
+    # F-001: branch membership. Omitted -> the single live branch when there is
+    # exactly one (single-pharmacy install); otherwise NO branch until the owner
+    # assigns one (fail closed). super_admin is global and needs no membership.
+    if branch_ids is None:
+        live = await _live_branch_ids(session)
+        branch_ids = live if len(live) == 1 else []
+    await _replace_memberships(session, actor=actor, user_id=user.id, branch_ids=branch_ids)
 
     await audit_service.record(
         session,

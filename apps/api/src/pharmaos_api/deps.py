@@ -32,10 +32,14 @@ def _extract_access_token(request: Request) -> str:
 
 
 async def get_current_user(request: Request, session: AsyncSession = Depends(get_session)) -> User:
+    cached = getattr(request.state, "current_user", None)
+    if cached is not None:
+        return cached  # type: ignore[no-any-return]
     payload = decode_token(_extract_access_token(request), expected_type="access")
     user = await get_active_user_by_id(session, uuid.UUID(payload["sub"]))
     if user is None or payload.get("token_version") != user.token_version:
         raise ApiError(ErrorCode.UNAUTHORIZED, 401)
+    request.state.current_user = user
     return user
 
 

@@ -18,6 +18,7 @@ import uuid
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.branch_access import request_scope
 from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import success_envelope
@@ -52,11 +53,13 @@ async def list_alerts(
 async def alert_summary(
     branch_id: uuid.UUID | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
+    scope: frozenset[uuid.UUID] | None = Depends(request_scope),
     _: None = _alerts_view,
 ) -> dict[str, object]:
-    """Live severity counts — one branch, or a rollup across ALL branches when
-    branch_id is omitted (P3-M8: the dashboard banner watches every branch)."""
-    data = await svc.alert_summary(session, branch_id=branch_id)
+    """Live severity counts — one branch, or a rollup across ALL branches (the
+    caller's member branches unless super_admin) when branch_id is omitted
+    (P3-M8: the dashboard banner watches every branch)."""
+    data = await svc.alert_summary(session, branch_id=branch_id, allowed_branch_ids=scope)
     return success_envelope(data)
 
 
@@ -65,12 +68,13 @@ async def evaluate_alerts(
     request: Request,
     branch_id: uuid.UUID | None = Query(default=None),
     session: AsyncSession = Depends(get_session),
+    scope: frozenset[uuid.UUID] | None = Depends(request_scope),
     _manage: None = _alerts_manage,
 ) -> dict[str, object]:
     """Run ALERT_RULES evaluation idempotently — one branch or all (D6)."""
     enforce_csrf(request)
     if branch_id is None:
-        return success_envelope(await svc.evaluate_all(session))
+        return success_envelope(await svc.evaluate_all(session, allowed_branch_ids=scope))
     return success_envelope(await svc.evaluate_branch(session, branch_id))
 
 

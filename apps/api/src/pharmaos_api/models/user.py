@@ -39,3 +39,17 @@ class User(MandatoryColumnsMixin, Base):
     )
 
     role: Mapped[Role | None] = relationship(Role, foreign_keys=[role_id], lazy="joined")
+
+
+class UserBranch(MandatoryColumnsMixin, Base):
+    """F-001: explicit user -> branch membership (non-super_admin users only reach
+    branches they belong to; see pharmaos_api.branch_access)."""
+
+    __tablename__ = "user_branches"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("branches.id"), nullable=False
+    )

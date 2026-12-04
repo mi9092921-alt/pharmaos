@@ -26,6 +26,8 @@ from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import audit_service
 from pharmaos_api.services import catalog_io_service as catalog_io
 from pharmaos_api.services import catalog_service as svc
+from pharmaos_api.timeutil import pharmacy_today
+from pharmaos_api.uploads import read_capped
 
 router = APIRouter(prefix="/api/v1", tags=["catalog"])
 
@@ -115,7 +117,7 @@ class PackagingLevelBody(BaseModel):
     unit_id: uuid.UUID
     name_ar: str = Field(min_length=1, max_length=50)
     qty_in_parent: Decimal | None = Field(default=None, gt=0)
-    selling_price: Decimal = Field(ge=0)
+    selling_price: Decimal = Field(ge=0, le=Decimal("1000000"))
     is_sellable: bool = True
     is_default_sale: bool = False
 
@@ -385,7 +387,7 @@ async def export_catalog(
     branch becomes a row (the quantities). Filenames stay ASCII: branch names
     are Arabic and must not travel in a Content-Disposition header."""
     payload, row_count = await catalog_io.export_catalog_xlsx(session, branch_id=branch_id)
-    filename = f"catalog_{dt.date.today().strftime('%Y%m%d')}"
+    filename = f"catalog_{pharmacy_today().strftime('%Y%m%d')}"
     if branch_id is not None:
         filename += f"_{branch_id.hex[:8]}"
     filename += ".xlsx"
@@ -431,9 +433,7 @@ async def import_catalog(
     exact then exact-name-or-create (never fuzzy). Caps: 10MB, 30k rows.
     catalog.import + CSRF."""
     enforce_csrf(request)
-    raw = await file.read()
-    if len(raw) > catalog_io.CATALOG_IMPORT_MAX_BYTES:
-        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="File too large.")
+    raw = await read_capped(request, file, catalog_io.CATALOG_IMPORT_MAX_BYTES)
     suffix = (file.filename or "").rsplit(".", 1)[-1].lower()
     try:
         if suffix in {"xlsx", "xlsm"}:

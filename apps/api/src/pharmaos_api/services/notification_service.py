@@ -24,6 +24,7 @@ import dataclasses
 import datetime as dt
 import json
 import uuid
+from collections.abc import Collection
 from typing import Protocol
 
 from sqlalchemy import text
@@ -332,13 +333,26 @@ async def list_notifications(
 
 
 async def unread_count(
-    session: AsyncSession, *, user_id: uuid.UUID, branch_id: uuid.UUID | None = None
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    branch_id: uuid.UUID | None = None,
+    allowed_branch_ids: Collection[uuid.UUID] | None = None,
 ) -> dict[str, object]:
     """The bell's data source: unread in_app rows visible to the viewer — one
     branch, or rolled up across ALL branches when branch_id is omitted (the
     same P3-M8 rationale as the alert banner's rollup: a second branch's
     unread notification must not hide behind a first-branch-only query)."""
-    if branch_id is None:
+    if branch_id is None and allowed_branch_ids is not None:
+        # F-001: a non-global caller's roll-up covers ONLY its member branches.
+        count = (await session.execute(text("""
+                    SELECT COUNT(*) FROM notifications n
+                    WHERE NOT n.is_deleted
+                      AND n.branch_id = ANY(:ids)
+                      AND (n.user_id = :u OR n.user_id IS NULL)
+                      AND n.read_at IS NULL AND n.channel = 'in_app'
+                    """).bindparams(u=user_id, ids=list(allowed_branch_ids)))).scalar_one()
+    elif branch_id is None:
         count = (await session.execute(text("""
                     SELECT COUNT(*) FROM notifications n
                     WHERE NOT n.is_deleted

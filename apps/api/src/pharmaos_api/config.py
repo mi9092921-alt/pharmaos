@@ -21,6 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote
 
+from pydantic import model_validator
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -31,6 +32,9 @@ from pydantic_settings import (
 # Dev/CI fallback when nothing else is configured (docker-compose parity).
 _DEV_DATABASE_URL = "postgresql://pharmaos:pharmaos@localhost:5432/pharmaos"
 _PRODUCTION_DATA_DIR_NAME = "PharmaOS"
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 class ConfigError(RuntimeError):
@@ -202,6 +206,22 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.pharmaos_env == "production"
+
+    @model_validator(mode="after")
+    def _refuse_insecure_cookies_when_exposed(self) -> "Settings":
+        """F-009: a production API reachable beyond loopback must serve session
+        cookies as Secure. The on-device build (127.0.0.1, plain HTTP) is the
+        only place cookie_secure=False is legitimate."""
+        if (
+            self.pharmaos_env == "production"
+            and not self.cookie_secure
+            and self.api_host.strip().lower() not in _LOOPBACK_HOSTS
+        ):
+            raise ConfigError(
+                f"COOKIE_SECURE must be true in production when API_HOST ({self.api_host!r}) "
+                "is not a loopback address (the session would travel over plain HTTP)."
+            )
+        return self
 
     @classmethod
     def settings_customise_sources(

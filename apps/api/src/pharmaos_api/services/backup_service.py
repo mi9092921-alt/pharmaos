@@ -59,7 +59,7 @@ STATUS_FILENAME = "backup_status.json"
 BACKUP_FORMAT = "pharmaos.backup.v1"
 # Newest schema this runtime understands (keep in lockstep with migrations —
 # a backup from a NEWER device must be rejected, not half-restored).
-SUPPORTED_SCHEMA_VERSION = "20261128000700"
+SUPPORTED_SCHEMA_VERSION = "20261204000500"
 # PG 17 per docs/versions.md — pg_restore/dump are major-locked.
 EXPECTED_PG_MAJOR = 17
 LIVE_PORT = 5433
@@ -558,6 +558,36 @@ def _pg_ctl_start(pgdata: Path, logfile: Path) -> None:
         timeout=120,
     )
     if result.returncode != 0:
+        # PostgreSQL 17's Windows pg_ctl can fail to create its restricted
+        # token in some packaged/user-session environments (Win32 error 87),
+        # even though postgres.exe can start the already-initialized cluster.
+        # Keep pg_ctl as the primary path, but provide a bounded fallback so
+        # backup restore is usable on the actual Windows device. Shutdown is
+        # still performed through pg_ctl, using the normal postmaster.pid.
+        if os.name == "nt":
+            postgres = pg_bin.resolve("postgres")
+            creationflags = (
+                getattr(subprocess, "DETACHED_PROCESS", 0)
+                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            )
+            with logfile.open("ab") as log_handle:
+                process = subprocess.Popen(  # noqa: S603
+                    [str(postgres), "-D", str(pgdata)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=log_handle,
+                    stderr=subprocess.STDOUT,
+                    close_fds=True,
+                    creationflags=creationflags,
+                )
+            time.sleep(0.25)
+            if process.poll() is None:
+                logger.warning(
+                    "pg_ctl start failed (rc=%s); started postgres.exe directly "
+                    "for cluster %s",
+                    result.returncode,
+                    pgdata,
+                )
+                return
         details = ""
         if logfile.is_file():
             try:

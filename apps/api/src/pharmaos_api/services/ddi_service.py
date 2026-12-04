@@ -113,12 +113,15 @@ def resolve_dataset_dir(configured: str | Path | None) -> str | None:
     environment variable.
     """
 
+    # An explicit path is authoritative. Silently falling back to a different
+    # dataset when that path is missing can make the pharmacist believe the
+    # configured release is active while the engine is using another artifact.
+    explicit = configured or os.environ.get("DDI_DATASET_DIR")
+    if explicit:
+        candidate = Path(explicit).expanduser()
+        return str(candidate.resolve()) if (candidate / "manifest.json").is_file() else None
+
     candidates: list[Path] = []
-    if configured:
-        candidates.append(Path(configured).expanduser())
-    env_value = os.environ.get("DDI_DATASET_DIR")
-    if env_value:
-        candidates.append(Path(env_value).expanduser())
     if getattr(sys, "frozen", False):
         candidates.append(Path(sys.executable).resolve().parent.parent / "ddi")
     candidates.append(Path.cwd() / "outputs" / "ddi-free-source-20261113" / "normalized-v0.3.0")

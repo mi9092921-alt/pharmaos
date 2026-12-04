@@ -92,5 +92,5 @@ class PurchaseItem(MandatoryColumnsMixin, Base):
     qty_received: Mapped[Decimal] = mapped_column(
         Numeric(12, 3), nullable=False, server_default=text("0")
     )
-    unit_cost: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)

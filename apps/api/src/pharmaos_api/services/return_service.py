@@ -9,12 +9,11 @@ the ORIGINAL price and VAT rate, reverses the loyalty points earned on the sale
 Everything happens in ONE transaction.
 """
 
-import datetime as dt
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
@@ -39,6 +38,7 @@ from pharmaos_api.services import (
     payment_service,
     tax_service,
 )
+from pharmaos_api.timeutil import pharmacy_today
 
 _CENTS = Decimal("0.01")
 _QTY = Decimal("0.001")
@@ -64,9 +64,22 @@ class _Computed:
     tax_rate: Decimal
 
 
+def _paid_ratio(invoice: Invoice) -> Decimal:
+    """Fraction of the (pre-discount) line prices the customer actually paid:
+    total / (total + loyalty discount). 1 when the invoice has no discount."""
+    gross = invoice.total + invoice.discount_amount
+    if invoice.discount_amount > 0 and gross > 0:
+        return invoice.total / gross
+    return Decimal(1)
+
+
 async def _next_return_number(session: AsyncSession, branch_id: uuid.UUID) -> str:
-    today = dt.date.today().strftime("%Y%m%d")
+    today = pharmacy_today().strftime("%Y%m%d")
     prefix = f"RET-{today}-"
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+        {"lock_key": f"retnum:{branch_id}:{today}"},
+    )
     count = (
         await session.execute(
             select(func.count(Return.id)).where(
@@ -169,6 +182,9 @@ async def get_returnable(session: AsyncSession, invoice_id: uuid.UUID) -> dict[s
         "invoice_type": invoice.invoice_type,
         "status": invoice.status,
         "currency_code": invoice.currency_code,
+        # Fraction of each line's price actually paid after a loyalty redemption
+        # discount (1 when none) — lets the UI preview the refund.
+        "paid_ratio": str(_paid_ratio(invoice).quantize(Decimal("0.000001"))),
         "lines": lines,
     }
 
@@ -191,6 +207,13 @@ async def create_return(
     invoice = (
         await session.execute(
             select(Invoice).where(Invoice.id == original_invoice_id, Invoice.is_deleted.is_(False))
+            # Serialize concurrent returns of the SAME invoice: the already-returned
+            # quantities and the cumulative refund cap below are read after this lock,
+            # so a double-submit waits and then sees the first return's rows.
+            # Lock order: invoice row first, stock rows after. The sale path locks
+            # batches and then inserts a NEW invoice, never an existing one, so the
+            # two paths cannot wait on each other.
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if invoice is None:
@@ -206,6 +229,9 @@ async def create_return(
     subtotal = Decimal("0.00")
     tax_total = Decimal("0.00")
     total = Decimal("0.00")
+    # A loyalty redemption discount is spread pro rata over the invoice's lines, so a
+    # return refunds what was actually PAID (never more than the customer paid).
+    paid_ratio = _paid_ratio(invoice)
     for line in lines:
         if line.quantity <= 0:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Quantity must be positive.")
@@ -227,7 +253,7 @@ async def create_return(
             )
         ratio = line.quantity / item.quantity
         qty_smallest = (item.qty_smallest * ratio).quantize(_QTY)
-        line_total = (item.unit_price * line.quantity).quantize(_CENTS)
+        line_total = (item.unit_price * line.quantity * paid_ratio).quantize(_CENTS)
         _, tax = tax_service.split_inclusive(line_total, item.tax_rate)
         computed.append(
             _Computed(
@@ -241,6 +267,23 @@ async def create_return(
         )
         total += line_total
         tax_total += tax
+    if invoice.discount_amount > 0:
+        # Pro-rata rounding can leave the cumulative refund a cent or two above what
+        # was paid; trim the last line so refunds never exceed the invoice total.
+        prior = (
+            await session.execute(
+                select(func.coalesce(func.sum(Return.total), 0)).where(
+                    Return.original_invoice_id == invoice.id, Return.is_deleted.is_(False)
+                )
+            )
+        ).scalar_one()
+        excess = total + Decimal(prior) - invoice.total
+        if excess > 0:
+            last = computed[-1]
+            last.line_total = max(last.line_total - excess, Decimal("0.00"))
+            _, last.tax = tax_service.split_inclusive(last.line_total, last.tax_rate)
+            total = sum((c.line_total for c in computed), Decimal("0.00"))
+            tax_total = sum((c.tax for c in computed), Decimal("0.00"))
     subtotal = (total - tax_total).quantize(_CENTS)
 
     open_session = await cashier_service.get_open_session(

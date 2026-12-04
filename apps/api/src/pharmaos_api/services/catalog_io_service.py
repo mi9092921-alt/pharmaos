@@ -51,6 +51,7 @@ from pharmaos_api.models import (
     User,
 )
 from pharmaos_api.services import audit_service, inventory_service, seed_service
+from pharmaos_api.timeutil import pharmacy_today
 
 # The single source of truth for the file format — the template, the export and
 # the import parser all read this tuple (CLAUDE.md documents the same list).
@@ -322,12 +323,24 @@ def build_import_template_xlsx() -> bytes:
 # ------------------------------------------------------------------ import --
 
 
-def _parse_price(raw: str) -> Decimal | None:
+_PRICE_4 = Decimal("0.0001")
+MAX_IMPORT_PRICE = Decimal("1000000")
+
+
+def _parse_price(raw: str, *, places: int = 2) -> Decimal | None:
+    """Parse an import price. REJECTS (None) a negative or non-finite value, a value
+    above MAX_IMPORT_PRICE, and one with more than `places` decimals - the import
+    never silently rounds money. Selling prices use 2 places; the purchase price
+    (cost of the smallest unit) uses 4."""
     try:
-        price = Decimal(raw).quantize(_PRICE_2)
+        value = Decimal(raw)
     except InvalidOperation:
         return None
-    return price if price >= 0 else None
+    if not value.is_finite() or value < 0 or value > MAX_IMPORT_PRICE:
+        return None
+    quant = _PRICE_4 if places == 4 else _PRICE_2
+    price = value.quantize(quant)
+    return price if price == value else None
 
 
 def _parse_date(raw: str) -> dt.date | None:
@@ -451,7 +464,7 @@ async def import_catalog(
         med_rows, barcode_rows, l1_rows
     )
 
-    today = dt.date.today()
+    today = pharmacy_today()
     parsed: list[dict[str, Any]] = []
     seen_batches: set[tuple[Any, str]] = set()
     for i, raw in enumerate(rows):
@@ -541,7 +554,7 @@ async def import_catalog(
             purchase_price = Decimal("0.00")
             pp_raw = (raw.get("purchase_price") or "").strip()
             if pp_raw:
-                parsed_pp = _parse_price(pp_raw)
+                parsed_pp = _parse_price(pp_raw, places=4)
                 if parsed_pp is None:
                     entry["reason"] = "bad_purchase_price"
                     parsed.append(entry)

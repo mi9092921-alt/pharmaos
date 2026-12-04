@@ -7,16 +7,19 @@
 
 import asyncio
 import contextlib
+import datetime as dt
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import cast
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from pharmaos_api.branch_access import branch_scope_guard
+from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import ApiError, ErrorCode, error_envelope, success_envelope
 from pharmaos_api.middleware import (
     LicenseGateMiddleware,
@@ -24,6 +27,7 @@ from pharmaos_api.middleware import (
     MaintenanceGateMiddleware,
     SecurityHeadersMiddleware,
 )
+from pharmaos_api.models import User
 from pharmaos_api.routers import (
     alerts,
     auth,
@@ -176,6 +180,7 @@ async def _boot_license_evaluation() -> None:
     from pharmaos_api.licensing.hwid import compute_hwid
     from pharmaos_api.licensing.state import evaluate_license
     from pharmaos_api.licensing.vendor_key import vendor_public_key
+    from pharmaos_api.security.keystore import KeystoreUnavailableError
 
     # HWID is a recovery identifier, not a database-dependent value. Compute it
     # before opening the DB so a missing keystore never hides the device code
@@ -205,6 +210,18 @@ async def _boot_license_evaluation() -> None:
             public_key=public_key,
             external_providers=default_providers(),
             hwid=machine_hwid,
+        )
+    except KeystoreUnavailableError:
+        # The OS keystore itself failed to answer (read error, fail-closed in
+        # production): the same device-keystore recovery diagnostic as a missing
+        # DB_PASSWORD, not the generic license-evaluation one.
+        logger.exception("boot license evaluation blocked: device keystore unavailable")
+        runtime.set_state(
+            runtime.LicenseRuntimeState(
+                status=runtime.STATUS_ERROR,
+                hwid=machine_hwid,
+                diagnostic=runtime.DIAGNOSTIC_DEVICE_KEYSTORE,
+            )
         )
     except ConfigError as exc:
         # A provisioned device with a missing DB_PASSWORD is a device-keystore
@@ -299,6 +316,8 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
         # self-describing for anything else reading 127.0.0.1).
         openapi_url=None,
         lifespan=_lifespan,
+        # F-001: ONE central branch/entity authorization check before every handler.
+        dependencies=[Depends(branch_scope_guard)],
     )
     app.state.license_scheduler = license_scheduler
 
@@ -378,9 +397,13 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
             content=error_envelope("E-SYS-001", "Unexpected error."),
         )
 
-    @app.api_route("/api/v1/health", methods=["GET", "HEAD"])
+    @app.get("/api/v1/health", operation_id="health_api_v1_health_get")
     async def health() -> dict[str, object]:
         return success_envelope({"status": "ok"})
+
+    @app.head("/api/v1/health", include_in_schema=False)
+    async def health_head() -> Response:
+        return Response(status_code=200)
 
     @app.get("/api/v1/system/setup-status")
     async def system_setup_status() -> dict[str, object]:
@@ -408,7 +431,14 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
         )
 
     @app.post("/api/v1/system/setup-complete", response_model=None)
-    async def system_setup_complete() -> dict[str, object] | JSONResponse:
+    async def system_setup_complete(
+        actor: User = Depends(get_current_user),
+        _: None = Depends(require_permission("settings.users")),
+    ) -> dict[str, object] | JSONResponse:
+        """F-010: finishing first-run setup needs the OWNER's session (settings.users =
+        super_admin). Anonymous callers get 401: the desktop shell already falls back to
+        the OS-level `pharmaos-api setup-complete` CLI when this returns non-2xx.
+        The actor is logged and recorded in installation_state."""
         from pharmaos_api.db import get_session_factory
         from pharmaos_api.security import keystore
         from pharmaos_api.services import installation_state
@@ -423,10 +453,18 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
             )
 
         async with get_session_factory()() as session:
+            if await installation_state.is_setup_complete(session):
+                return success_envelope({"status": "complete", "already_complete": True})
             await installation_state.set_values(
                 session,
-                {"setup_complete": "1", "last_completed_step": "complete"},
+                {
+                    "setup_complete": "1",
+                    "last_completed_step": "complete",
+                    "setup_completed_by": actor.username,
+                    "setup_completed_at": dt.datetime.now(dt.UTC).isoformat(),
+                },
             )
+        logger.info("first-run setup completed by owner session user=%s", actor.username)
         return success_envelope({"status": "complete"})
 
     return app

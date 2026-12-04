@@ -111,8 +111,13 @@ def get_secret(name: str) -> str | None:
         value = _keyring_read(name)
         if value is not None:
             return value
-    except KeyringError:
+    except KeyringError as exc:
         logger.warning("OS keyring unavailable while reading %s", name)
+        if get_settings().is_production:
+            # A failed READ is not "no such secret": returning None here would
+            # let callers treat a transient keyring error as a missing key
+            # (license key_lost, first-run key generation). Fail closed.
+            raise KeystoreUnavailableError(f"keystore read failed for {name}") from exc
     if get_settings().is_production:
         return None
     return _dev_get(name)
@@ -338,9 +343,12 @@ def set_clock_hmac_key(key: bytes) -> None:
 def device_secret_health() -> dict[str, bool]:
     """Return presence-only health for the device keystore.
 
-    The result is intentionally boolean-only. It is used for diagnostics and
-    upgrade preflight; secret values and exception details never leave this
-    module.
+    The result is intentionally boolean-only: secret values never leave this
+    module. A secret that is simply absent reports False. In production a
+    FAILED keyring read is NOT "absent": get_secret fails closed and this raises
+    KeystoreUnavailableError (message names the secret, never its value) so that
+    diagnostics and upgrade preflight cannot report a broken keystore as healthy
+    or as merely unprovisioned. Callers map it to DIAGNOSTIC_DEVICE_KEYSTORE.
     """
 
     return {name: bool(get_secret(name)) for name in DEVICE_SECRET_NAMES}

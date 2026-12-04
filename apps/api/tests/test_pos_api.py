@@ -293,10 +293,21 @@ async def test_pos_name_search_finds_catalog_item_without_stock(
     """POS search starts from the catalog, so zero-stock items remain selectable."""
     await _login(client, await _seed_role_user(db_session, "cashier"))
     ids = await _make_pos_med(db_session)
+    # Deterministic: every _make_pos_med shares one Arabic name, and the QA database
+    # accumulates them across runs while /pos/search is capped (LIMIT 50, ordered by
+    # trade name) - a bare "نقطة" search could push THIS row off the page. Give the
+    # row a unique Arabic name and search for exactly that.
+    tag = uuid.uuid4().hex[:10]
+    await db_session.execute(
+        text("UPDATE medications SET trade_name_ar = :n WHERE id = CAST(:i AS uuid)").bindparams(
+            n=f"دواء نقطة {tag}", i=ids["med_id"]
+        )
+    )
+    await db_session.commit()
 
     response = await client.get(
         "/api/v1/pos/search",
-        params={"branch_id": str(branch.id), "search": "نقطة"},
+        params={"branch_id": str(branch.id), "search": f"نقطة {tag}"},
     )
     assert response.status_code == 200, response.text
     row = next(item for item in response.json()["data"] if item["medication_id"] == ids["med_id"])

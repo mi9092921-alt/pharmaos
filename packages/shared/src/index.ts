@@ -11,3 +11,4 @@ export {
   type SystemRoleCode,
 } from './permissions';
 export { ERROR_CODES, type ApiResponse, type ErrorCode } from './errors';
+export { LOYALTY_POINTS_PER_CURRENCY } from './loyalty';

@@ -21,10 +21,11 @@ receive = purchases.receive.
 
 import datetime as dt
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +39,7 @@ from pharmaos_api.models import (
     User,
 )
 from pharmaos_api.services import catalog_service, inventory_service
+from pharmaos_api.timeutil import pharmacy_today
 
 MAX_PAGE_SIZE = 100
 _OPEN_FOR_RECEIVE = {"approved", "partially_received"}
@@ -149,8 +151,12 @@ async def get_purchase_order(session: AsyncSession, po_id: uuid.UUID) -> Purchas
 async def _next_po_number(session: AsyncSession, branch_id: uuid.UUID) -> str:
     """PO-YYYYMMDD-NNNN per branch per (local) day; UNIQUE(branch_id, po_number)
     is the correctness backstop (mirrors the invoice-numbering convention)."""
-    today = dt.date.today().strftime("%Y%m%d")
+    today = pharmacy_today().strftime("%Y%m%d")
     prefix = f"PO-{today}-"
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+        {"lock_key": f"ponum:{branch_id}:{today}"},
+    )
     count = (
         await session.execute(
             select(func.count(PurchaseOrder.id)).where(
@@ -207,7 +213,11 @@ async def create_purchase_order(
         # batches (batches are the smallest-unit ledger — CLAUDE.md).
         await catalog_service.smallest_unit_factor(session, line.medication_id, pkg.level)
 
-    subtotal = sum((line.qty_ordered * line.unit_cost for line in lines), Decimal("0"))
+    # unit_cost keeps 4 dp; money TOTALS round once, per line, to the cent.
+    subtotal = sum(
+        ((line.qty_ordered * line.unit_cost).quantize(Decimal("0.01")) for line in lines),
+        Decimal("0.00"),
+    )
     po = PurchaseOrder(
         branch_id=branch_id,
         supplier_id=supplier_id,
@@ -239,7 +249,7 @@ async def create_purchase_order(
                 qty_ordered=line.qty_ordered,
                 qty_received=Decimal("0"),
                 unit_cost=line.unit_cost,
-                line_total=line.qty_ordered * line.unit_cost,
+                line_total=(line.qty_ordered * line.unit_cost).quantize(Decimal("0.01")),
                 created_by=actor.id,
             )
         )
@@ -256,11 +266,14 @@ async def list_purchase_orders(
     supplier_id: uuid.UUID | None = None,
     skip: int = 0,
     limit: int = 50,
+    allowed_branch_ids: Collection[uuid.UUID] | None = None,
 ) -> tuple[list[dict[str, object]], int]:
     capped = min(max(limit, 1), MAX_PAGE_SIZE)
     conditions: list[ColumnElement[bool]] = [PurchaseOrder.is_deleted.is_(False)]
     if branch_id is not None:
         conditions.append(PurchaseOrder.branch_id == branch_id)
+    elif allowed_branch_ids is not None:  # F-001: non-global caller, roll-up
+        conditions.append(PurchaseOrder.branch_id.in_(list(allowed_branch_ids)))
     if status is not None:
         conditions.append(PurchaseOrder.status == status)
     if supplier_id is not None:
@@ -371,7 +384,9 @@ async def receive(
             batch_number=line.batch_number,
             expiry_date=line.expiry_date,
             quantity=(line.quantity * factor).quantize(Decimal("0.001")),
-            purchase_price=(item.unit_cost / factor).quantize(Decimal("0.01")),
+            purchase_price=(item.unit_cost / factor).quantize(
+                inventory_service.PURCHASE_PRICE_QUANT
+            ),
             supplier_id=po.supplier_id,
             reference_type="purchase_order",
             reference_id=po.id,

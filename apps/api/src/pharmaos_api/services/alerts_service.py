@@ -37,6 +37,7 @@ import json
 import logging
 import os
 import uuid
+from collections.abc import Collection
 from pathlib import Path
 
 from sqlalchemy import text
@@ -625,13 +626,18 @@ async def evaluate_branch(session: AsyncSession, branch_id: uuid.UUID) -> dict[s
     }
 
 
-async def evaluate_all(session: AsyncSession) -> dict[str, object]:
-    """Evaluate every ACTIVE branch (boot / CLI entry point)."""
+async def evaluate_all(
+    session: AsyncSession, *, allowed_branch_ids: Collection[uuid.UUID] | None = None
+) -> dict[str, object]:
+    """Evaluate every ACTIVE branch (boot / CLI entry point); a non-global caller
+    (F-001) evaluates only its member branches."""
     branches = (
         (await session.execute(text("SELECT id FROM branches WHERE NOT is_deleted")))
         .scalars()
         .all()
     )
+    if allowed_branch_ids is not None:
+        branches = [b for b in branches if b in allowed_branch_ids]
     results = [await evaluate_branch(session, b) for b in branches]
     return {"branches": len(results), "results": results}
 
@@ -688,14 +694,25 @@ async def list_alerts(
 
 
 async def alert_summary(
-    session: AsyncSession, *, branch_id: uuid.UUID | None = None
+    session: AsyncSession,
+    *,
+    branch_id: uuid.UUID | None = None,
+    allowed_branch_ids: Collection[uuid.UUID] | None = None,
 ) -> dict[str, object]:
     """Live-alert counts by severity — the dashboard banner's data source.
 
     ``branch_id=None`` rolls up across ALL branches (P3-M8 polish): the banner
     must never hide a second branch's emergency behind a first-branch-only
     query. With a branch_id the response stays exactly the M6 shape."""
-    if branch_id is None:
+    if branch_id is None and allowed_branch_ids is not None:
+        # F-001: a non-global caller's roll-up covers ONLY its member branches.
+        rows = (await session.execute(text("""
+                    SELECT severity, COUNT(*) FROM alerts
+                    WHERE NOT is_deleted AND status <> 'resolved'
+                      AND branch_id = ANY(:ids)
+                    GROUP BY severity
+                    """).bindparams(ids=list(allowed_branch_ids)))).all()
+    elif branch_id is None:
         rows = (await session.execute(text("""
                     SELECT severity, COUNT(*) FROM alerts
                     WHERE NOT is_deleted AND status <> 'resolved'

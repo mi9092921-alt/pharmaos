@@ -25,7 +25,7 @@ class MedicationBatch(MandatoryColumnsMixin, Base):
     quantity: Mapped[Decimal] = mapped_column(
         Numeric(12, 3), nullable=False, server_default=text("0")
     )
-    purchase_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    purchase_price: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     supplier_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'active'"))
     received_at: Mapped[dt.datetime] = mapped_column(
@@ -113,6 +113,9 @@ class Invoice(MandatoryColumnsMixin, Base):
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("customers.id"), nullable=True
     )
+    # F-004 — client retry key (unique per branch+cashier when set).
+    idempotency_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    idempotency_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class InvoiceItem(MandatoryColumnsMixin, Base):

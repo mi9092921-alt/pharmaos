@@ -42,7 +42,47 @@ from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.services.csv_safe import csv_safe
 
 _ZERO = Decimal("0.00")
-_GRANULARITIES = frozenset({"day", "month", "year"})
+_GRANULARITIES = frozenset({"day", "week", "month", "year"})
+# Longest date range a report accepts (~3 years). A single pharmacy never needs more
+# in one call, and it bounds the trend rows and the work a request can trigger.
+# Shared with the inventory movement / expiry-waste reports.
+MAX_REPORT_RANGE_DAYS = 1100
+# Hard cap on rows in a CSV export (top rows by spend / value are kept).
+CSV_MAX_ROWS = 10_000
+
+
+def _paid_ratio(alias: str = "") -> str:
+    """SQL fraction of an invoice that was actually PAID after the loyalty discount.
+
+    invoices.subtotal / tax_amount / line totals are recorded BEFORE the loyalty
+    redemption discount (sales_service: total = gross - discount_amount), so any
+    revenue figure built from them is scaled by total / (total + discount) — the
+    discount is spread pro rata over every line (and its VAT) instead of being
+    ignored. 1 when there is no discount."""
+    a = f"{alias}." if alias else ""
+    return (
+        f"(CASE WHEN {a}total + {a}discount_amount > 0 "
+        f"THEN {a}total / ({a}total + {a}discount_amount) ELSE 1 END)"
+    )
+
+
+def _bucket_ts(column: str, gran: str) -> str:
+    """SQL bucket (a local DATE) of a timestamptz column. `gran` is whitelisted by
+    _validate, never user text. Weeks start on SATURDAY (Egypt): shifting by two
+    days makes date_trunc's Monday start land on Saturday."""
+    if gran == "week":
+        return f"(date_trunc('week', {column} + interval '2 days') - interval '2 days')::date"
+    return f"date_trunc('{gran}', {column})::date"
+
+
+def _bucket_date(column: str, gran: str) -> str:
+    """Same as _bucket_ts for a plain DATE column (expense_date)."""
+    if gran == "week":
+        return (
+            f"(date_trunc('week', {column}::timestamp + interval '2 days') "
+            f"- interval '2 days')::date"
+        )
+    return f"date_trunc('{gran}', {column})::date"
 
 
 def _q2(value: object) -> Decimal:
@@ -57,6 +97,12 @@ def _validate(date_from: dt.date, date_to: dt.date, granularity: str) -> str:
     if date_from > date_to:
         raise ApiError(
             ErrorCode.VALIDATION_FAILED, 422, message="date_from must be on or before date_to."
+        )
+    if (date_to - date_from).days >= MAX_REPORT_RANGE_DAYS:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message=f"Date range is too long (maximum {MAX_REPORT_RANGE_DAYS} days).",
         )
     if granularity not in _GRANULARITIES:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown granularity.")
@@ -82,6 +128,9 @@ async def sales_report(
     (a plain range on created_at, served by idx_invoices_branch_created).
     """
     gran = _validate(date_from, date_to, granularity)
+    # SQL fragments built once from the whitelisted granularity (constants, not input).
+    bucket_created = _bucket_ts("created_at", gran)
+    paid_i = _paid_ratio("i")
     # Half-open local-day window: [date_from 00:00, (date_to + 1) 00:00). Bounds
     # are bound as dates (asyncpg -> DATE); compared to created_at (timestamptz)
     # they resolve at local midnight, keeping the range index-friendly.
@@ -141,8 +190,8 @@ async def sales_report(
 
     # 3) Time trend, bucketed by the requested granularity. date_trunc takes the
     # unit as a bound TEXT param (whitelisted above) — no SQL interpolation.
-    trend_rows = (await session.execute(text("""
-                SELECT date_trunc(:g, created_at)::date AS bucket,
+    trend_rows = (await session.execute(text(f"""
+                SELECT {bucket_created} AS bucket,
                        COUNT(*)                AS n,
                        COALESCE(SUM(total), 0) AS total
                 FROM invoices
@@ -150,7 +199,7 @@ async def sales_report(
                   AND created_at >= :f AND created_at < :t_excl
                 GROUP BY bucket
                 ORDER BY bucket
-                """).bindparams(**p, g=gran))).all()
+                """).bindparams(**p))).all()  # noqa: S608 (gran is whitelisted)
     trend = [
         {"bucket": r[0].isoformat(), "count": int(r[1]), "total": str(_q2(r[2]))}
         for r in trend_rows
@@ -159,10 +208,10 @@ async def sales_report(
     # 4) Top items by revenue over the range (join items -> invoices for the filter).
     top_items: list[dict[str, object]] = []
     if top_limit > 0:
-        top_rows = (await session.execute(text("""
+        top_rows = (await session.execute(text(f"""
                     SELECT ii.medication_id, m.trade_name, m.trade_name_ar,
                            COALESCE(SUM(ii.qty_smallest), 0) AS qty,
-                           COALESCE(SUM(ii.line_total), 0)   AS revenue
+                           COALESCE(SUM(ii.line_total * {paid_i}), 0) AS revenue
                     FROM invoice_items ii
                     JOIN invoices i   ON i.id = ii.invoice_id
                     JOIN medications m ON m.id = ii.medication_id
@@ -171,7 +220,7 @@ async def sales_report(
                     GROUP BY ii.medication_id, m.trade_name, m.trade_name_ar
                     ORDER BY revenue DESC, qty DESC
                     LIMIT :lim
-                    """).bindparams(**p, lim=top_limit))).all()
+                    """).bindparams(**p, lim=top_limit))).all()  # noqa: S608 (constant fragment)
         top_items = [
             {
                 "medication_id": str(r[0]),
@@ -190,6 +239,9 @@ async def sales_report(
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
         "granularity": gran,
+        # Every money figure here is VAT-INCLUSIVE and AFTER the loyalty discount
+        # (top_items revenue included, so the items reconcile with gross_sales).
+        "basis": "vat_inclusive",
         "summary": {
             "gross_sales": str(_q2(gross)),
             "subtotal": str(_q2(subtotal_total)),
@@ -228,7 +280,9 @@ async def profit_loss_report(
     """A branch's profit & loss over an inclusive local-day range.
 
     P&L chain (per the approved D3 basis): net revenue = Σ invoices.subtotal
-    (net of VAT) − Σ returns.subtotal (credit notes); COGS = Σ
+    (net of VAT) scaled by the paid ratio total/(total+discount) so the loyalty
+    redemption discount reduces revenue pro rata − Σ returns.subtotal (credit
+    notes, which already carry the discounted refund); COGS = Σ
     invoice_items.qty_smallest × batch.purchase_price − the same product over
     return_items; gross profit = net revenue − net COGS; operating profit =
     gross profit − expenses (by expense_date, a local DATE — no time-of-day
@@ -240,6 +294,13 @@ async def profit_loss_report(
     inside the same < 3s budget as the daily sales report.
     """
     gran = _validate(date_from, date_to, granularity)
+    # SQL fragments built once from the whitelisted granularity (constants, not input).
+    bucket_created = _bucket_ts("created_at", gran)
+    bucket_i_created = _bucket_ts("i.created_at", gran)
+    bucket_r_created = _bucket_ts("r.created_at", gran)
+    bucket_expense = _bucket_date("expense_date", gran)
+    paid = _paid_ratio()
+    paid_i = _paid_ratio("i")
     p: dict[str, object] = {
         "b": branch_id,
         "f": date_from,
@@ -251,33 +312,33 @@ async def profit_loss_report(
 
     # 1) Sales revenue per bucket (also the summary's revenue side): subtotal is
     #    net of VAT; refunded credit notes are subtracted from it (query 2).
-    sales_rows = (await session.execute(text("""
-                SELECT date_trunc(:g, created_at)::date AS bucket,
+    sales_rows = (await session.execute(text(f"""
+                SELECT {bucket_created} AS bucket,
                        COUNT(*)                  AS n,
-                       COALESCE(SUM(subtotal), 0) AS subtotal
+                       COALESCE(SUM(subtotal * {paid}), 0) AS subtotal
                 FROM invoices
                 WHERE branch_id = :b AND NOT is_deleted AND status = 'completed'
                   AND created_at >= :f AND created_at < :t_excl
                 GROUP BY bucket
-                """).bindparams(**p, g=gran))).all()
+                """).bindparams(**p))).all()  # noqa: S608 (constant fragments)
     sales_by_bucket = {_bucket(r): (int(r[1]), Decimal(str(r[2]))) for r in sales_rows}
 
     # 2) Refunds per bucket (returns credit-note ledger).
-    refund_rows = (await session.execute(text("""
-                SELECT date_trunc(:g, created_at)::date AS bucket,
+    refund_rows = (await session.execute(text(f"""
+                SELECT {bucket_created} AS bucket,
                        COUNT(*)                  AS n,
                        COALESCE(SUM(subtotal), 0) AS subtotal
                 FROM returns
                 WHERE branch_id = :b AND NOT is_deleted
                   AND created_at >= :f AND created_at < :t_excl
                 GROUP BY bucket
-                """).bindparams(**p, g=gran))).all()
+                """).bindparams(**p))).all()  # noqa: S608 (constant fragments)
     refunds_by_bucket = {_bucket(r): (int(r[1]), Decimal(str(r[2]))) for r in refund_rows}
 
     # 3) COGS of sold goods per bucket: each invoice_item is a BATCH SLICE whose
     #    batch carries the unit purchase price the sale was costed at (D3).
-    cogs_rows = (await session.execute(text("""
-                SELECT date_trunc(:g, i.created_at)::date AS bucket,
+    cogs_rows = (await session.execute(text(f"""
+                SELECT {bucket_i_created} AS bucket,
                        COALESCE(SUM(ii.qty_smallest * b.purchase_price), 0) AS cogs
                 FROM invoice_items ii
                 JOIN invoices i ON i.id = ii.invoice_id
@@ -286,14 +347,14 @@ async def profit_loss_report(
                   AND NOT ii.is_deleted
                   AND i.created_at >= :f AND i.created_at < :t_excl
                 GROUP BY bucket
-                """).bindparams(**p, g=gran))).all()
+                """).bindparams(**p))).all()  # noqa: S608 (constant fragments)
     sold_cogs_by_bucket = {_bucket(r): Decimal(str(r[1])) for r in cogs_rows}
 
     # 4) COGS given back per bucket: return_items land in a batch that carries
     #    the ORIGIN batch's purchase_price (return_service), so the returned
     #    units cost exactly what the original sale costed them at.
-    ret_cogs_rows = (await session.execute(text("""
-                SELECT date_trunc(:g, r.created_at)::date AS bucket,
+    ret_cogs_rows = (await session.execute(text(f"""
+                SELECT {bucket_r_created} AS bucket,
                        COALESCE(SUM(ri.qty_smallest * b.purchase_price), 0) AS cogs
                 FROM return_items ri
                 JOIN returns r ON r.id = ri.return_id
@@ -301,29 +362,29 @@ async def profit_loss_report(
                 WHERE r.branch_id = :b AND NOT r.is_deleted AND NOT ri.is_deleted
                   AND r.created_at >= :f AND r.created_at < :t_excl
                 GROUP BY bucket
-                """).bindparams(**p, g=gran))).all()
+                """).bindparams(**p))).all()  # noqa: S608 (constant fragments)
     returned_cogs_by_bucket = {_bucket(r): Decimal(str(r[1])) for r in ret_cogs_rows}
 
     # 5) Expenses per bucket. expense_date is a local DATE (no timezone), so the
     #    inclusive BETWEEN needs no half-open dance.
-    exp_rows = (await session.execute(text("""
-                SELECT date_trunc(:g, expense_date)::date AS bucket,
+    exp_rows = (await session.execute(text(f"""
+                SELECT {bucket_expense} AS bucket,
                        COALESCE(SUM(amount), 0) AS total
                 FROM expenses
                 WHERE branch_id = :b AND NOT is_deleted
                   AND expense_date >= :f AND expense_date <= :t
                 GROUP BY bucket
-                """).bindparams(b=branch_id, f=date_from, t=date_to, g=gran))).all()
+                """).bindparams(b=branch_id, f=date_from, t=date_to))).all()  # noqa: S608
     expenses_by_bucket = {_bucket(r): Decimal(str(r[1])) for r in exp_rows}
 
     # 6) Sold-side per-item economics (top-N by profit happens in Python after
     #    returns are netted in — SQL-side LIMIT would miss high-profit items
     #    whose gross revenue is small). Per-line net revenue is
     #    line_total − tax_amount, the exact decomposition of invoices.subtotal.
-    sold_item_rows = (await session.execute(text("""
+    sold_item_rows = (await session.execute(text(f"""
                 SELECT ii.medication_id, m.trade_name, m.trade_name_ar, m.category_id,
                        SUM(ii.qty_smallest)              AS qty,
-                       SUM(ii.line_total - ii.tax_amount) AS revenue,
+                       SUM((ii.line_total - ii.tax_amount) * {paid_i}) AS revenue,
                        SUM(ii.qty_smallest * b.purchase_price) AS cogs
                 FROM invoice_items ii
                 JOIN invoices i ON i.id = ii.invoice_id
@@ -333,7 +394,7 @@ async def profit_loss_report(
                   AND NOT ii.is_deleted
                   AND i.created_at >= :f AND i.created_at < :t_excl
                 GROUP BY ii.medication_id, m.trade_name, m.trade_name_ar, m.category_id
-                """).bindparams(**p))).all()
+                """).bindparams(**p))).all()  # noqa: S608 (constant fragments)
 
     ret_item_rows = (await session.execute(text("""
                 SELECT ri.medication_id,
@@ -501,6 +562,9 @@ async def profit_loss_report(
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
         "granularity": gran,
+        # NET OF VAT and AFTER the loyalty discount (profit is measured on revenue
+        # excluding VAT). The sales report is VAT-inclusive; see its `basis`.
+        "basis": "net_of_vat_after_discount",
         "summary": {
             "gross_sales_subtotal": str(_q2(gross_sales_subtotal)),
             "refunds_subtotal": str(_q2(refunds_subtotal)),
@@ -709,8 +773,7 @@ async def supplier_performance_report(
             }
         )
     suppliers.sort(key=lambda row: Decimal(str(row["ordered_value"])), reverse=True)
-    if limit > 0:
-        suppliers = suppliers[:limit]
+    suppliers = suppliers[:limit] if limit > 0 else suppliers[:CSV_MAX_ROWS]
 
     total_ordered = sum((Decimal(str(r[3])) for r in po_rows), _ZERO)
     total_received = sum((Decimal(str(lines[3])) for lines in lines_by_supplier.values()), _ZERO)
@@ -808,8 +871,14 @@ async def customer_analytics_report(
     date_from: dt.date,
     date_to: dt.date,
     top_limit: int = 10,
+    skip: int = 0,
 ) -> dict[str, object]:
     """A branch's customer purchasing analytics over an inclusive local-day range.
+
+    Money is what the customer actually PAID (invoices.total / returns.total:
+    VAT-inclusive, after the loyalty discount) — the same basis as the sales
+    report. `top_limit` > 0 pages the ranked rows (skip/limit); 0 = the CSV path,
+    capped at CSV_MAX_ROWS.
 
     Walk-in sales (invoice.customer_id IS NULL) have no customer to attribute
     them to and are excluded. Loyalty balances are the customers table's
@@ -830,7 +899,7 @@ async def customer_analytics_report(
     sold_rows = (await session.execute(text("""
                 SELECT i.customer_id,
                        COUNT(DISTINCT i.id)   AS invoice_count,
-                       COALESCE(SUM(i.subtotal), 0) AS gross_spend,
+                       COALESCE(SUM(i.total), 0) AS gross_spend,
                        (MAX(i.created_at))::date AS last_purchase,
                        CURRENT_DATE - (MAX(i.created_at))::date AS recency_days
                 FROM invoices i
@@ -844,7 +913,7 @@ async def customer_analytics_report(
     refund_rows = (await session.execute(text("""
                 SELECT r.customer_id,
                        COUNT(*)                     AS refund_count,
-                       COALESCE(SUM(r.subtotal), 0) AS refunded
+                       COALESCE(SUM(r.total), 0) AS refunded
                 FROM returns r
                 WHERE r.branch_id = :b AND NOT r.is_deleted AND r.customer_id IS NOT NULL
                   AND r.created_at >= :f AND r.created_at < :t_excl
@@ -893,8 +962,9 @@ async def customer_analytics_report(
         key=lambda row: (Decimal(str(row["net_spend"])), str(row["last_purchase"] or "")),
         reverse=True,
     )
-    if top_limit > 0:
-        rows = rows[:top_limit]
+    total_customers = len(rows)
+    start = max(skip, 0)
+    rows = rows[start : start + top_limit] if top_limit > 0 else rows[:CSV_MAX_ROWS]
 
     gross_total = sum((v[1] for v in sold_by_customer.values()), _ZERO)
     refunds_total = sum((v[1] for v in refunds_by_customer.values()), _ZERO)
@@ -905,6 +975,8 @@ async def customer_analytics_report(
     return {
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
+        "basis": "vat_inclusive",
+        "pagination": {"skip": max(skip, 0), "limit": top_limit, "total": total_customers},
         "summary": {
             "customer_count": customer_count,
             "invoice_count": sum(int(r[1]) for r in sold_rows),

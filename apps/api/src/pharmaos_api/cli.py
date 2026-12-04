@@ -55,6 +55,7 @@ from pharmaos_api.db import get_session_factory
 from pharmaos_api.maintenance import MaintenanceBusyError, maintenance_lock
 from pharmaos_api.models import Role, User
 from pharmaos_api.security.passwords import hash_password, validate_password_policy
+from pharmaos_api.timeutil import pharmacy_today
 
 SUPER_ADMIN_ROLE_CODE = "super_admin"
 SUPER_ADMIN_ROLE_NAME_AR = "مالك النظام"
@@ -385,7 +386,7 @@ async def _skeleton_demo_data() -> int:
                 branch_id=branch.id,
                 medication_id=med.id,
                 batch_number="DEMO-001",
-                expiry_date=dt.date.today() + dt.timedelta(days=365),
+                expiry_date=pharmacy_today() + dt.timedelta(days=365),
                 quantity=Decimal(300),
                 purchase_price=Decimal("2.00"),
             )

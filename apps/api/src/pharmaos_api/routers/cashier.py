@@ -22,6 +22,7 @@ from pharmaos_api.errors import success_envelope
 from pharmaos_api.models import CashSession, User
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import cashier_service as svc
+from pharmaos_api.timeutil import pharmacy_today
 
 router = APIRouter(prefix="/api/v1/cashier", tags=["cashier"])
 
@@ -140,5 +141,5 @@ async def z_report(
     _: None = _view,
 ) -> dict[str, object]:
     """End-of-day totals for the branch (defaults to the local today)."""
-    report_day = day or dt.date.today()
+    report_day = day or pharmacy_today()
     return success_envelope(await svc.day_report(session, branch_id=branch_id, day=report_day))

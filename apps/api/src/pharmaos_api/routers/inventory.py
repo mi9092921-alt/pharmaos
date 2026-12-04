@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.branch_access import request_scope
 from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
@@ -28,6 +29,7 @@ from pharmaos_api.models import MedicationBatch, User
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import inventory_service as svc
 from pharmaos_api.services import pack_serial_service
+from pharmaos_api.uploads import read_capped
 
 router = APIRouter(prefix="/api/v1", tags=["inventory"])
 
@@ -58,7 +60,8 @@ class ReceiveIn(BaseModel):
     batch_number: str = Field(min_length=1, max_length=50)
     expiry_date: dt.date
     quantity: Decimal = Field(gt=0, le=Decimal("1000000"))
-    purchase_price: Decimal = Field(ge=0)
+    # 4 dp max; more precision is REJECTED (422), never silently rounded.
+    purchase_price: Decimal = Field(ge=0, le=Decimal("1000000"), decimal_places=4)
     supplier_id: uuid.UUID | None = None
     # Optional packaging level: when set, quantity/purchase_price are at that
     # level (e.g. boxes) and are converted to the smallest unit for the batch.
@@ -226,10 +229,15 @@ async def set_batch_status(
 
 @router.get("/inventory/branches")
 async def list_branches(
-    session: AsyncSession = Depends(get_session), _: None = _view
+    session: AsyncSession = Depends(get_session),
+    scope: frozenset[uuid.UUID] | None = Depends(request_scope),
+    _: None = _view,
 ) -> dict[str, object]:
     """Active branches for operational selection (inventory is branch-scoped)."""
-    return success_envelope(await svc.list_branches_min(session))
+    rows = await svc.list_branches_min(session)
+    if scope is not None:  # F-001: members see only their own branches
+        rows = [r for r in rows if uuid.UUID(r["id"]) in scope]
+    return success_envelope(rows)
 
 
 @router.get("/inventory/suppliers")
@@ -319,9 +327,7 @@ async def import_shelf_locations(
     Medication matching is barcode-exact, else exact-name-or-reject —
     never fuzzy. inventory.edit + CSRF."""
     enforce_csrf(request)
-    raw = await file.read()
-    if len(raw) > svc.SHELF_IMPORT_MAX_BYTES:
-        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="File too large.")
+    raw = await read_capped(request, file, svc.SHELF_IMPORT_MAX_BYTES)
     try:
         import openpyxl
 
@@ -416,10 +422,11 @@ async def batch_report(
 async def expiry_sweep(
     request: Request,
     session: AsyncSession = Depends(get_session),
+    scope: frozenset[uuid.UUID] | None = Depends(request_scope),
     _: None = _adjust,
 ) -> dict[str, object]:
     """Run the auto-quarantine policy on demand: past-expiry ACTIVE batches are
     marked expired and removed from sellable stock (also runs at boot and via the
     CLI cron). Idempotent — a second run sweeps nothing. Returns the swept count."""
     enforce_csrf(request)
-    return success_envelope(await svc.expiry_sweep(session))
+    return success_envelope(await svc.expiry_sweep(session, allowed_branch_ids=scope))

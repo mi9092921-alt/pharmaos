@@ -16,7 +16,15 @@ from pathlib import Path
 from pharmaos_api.config import get_settings
 
 # Everything the device runtime may need, resolved through this module only.
-CLIENT_TOOLS = ("initdb", "pg_ctl", "pg_dump", "pg_restore", "pg_isready", "psql")
+CLIENT_TOOLS = (
+    "initdb",
+    "pg_ctl",
+    "postgres",
+    "pg_dump",
+    "pg_restore",
+    "pg_isready",
+    "psql",
+)
 
 _VERSION_RE = re.compile(r"\(PostgreSQL\) (\d+)\.")
 

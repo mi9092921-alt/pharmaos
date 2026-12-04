@@ -190,7 +190,7 @@ async def test_sale_accrues_loyalty_points_atomically(
 async def test_redeem_points_discounts_sale(
     db_session: AsyncSession, actor: User, branch: Branch
 ) -> None:
-    """C3: redeeming points applies a 1:1 discount, consumes the points, then the
+    """C3: redeeming points applies a 10 pts = 1 EGP discount, consumes the points, then the
     customer earns on the amount actually paid — all atomic with the sale."""
     med_id, barcode = await _make_sellable_med(db_session)
     await _receive(db_session, actor, branch, med_id)
@@ -206,23 +206,23 @@ async def test_redeem_points_discounts_sale(
     await db_session.refresh(customer)
     assert customer.loyalty_points == 60
 
-    # Second sale (gross 60) redeeming 20 points -> discount 20, total 40.
+    # Second sale (gross 60) redeeming 60 points -> discount 6.00 (10 pts = 1 EGP), total 54.
     invoice = await sales_service.create_sale(
         db_session,
         branch_id=branch.id,
         lines=[SaleLine(quantity=Decimal(2), barcode=barcode)],
         cashier=actor,
         customer_id=customer.id,
-        redeem_points=20,
+        redeem_points=60,
     )
-    assert invoice.discount_amount == Decimal("20.00")
-    assert invoice.total == Decimal("40.00")
+    assert invoice.discount_amount == Decimal("6.00")
+    assert invoice.total == Decimal("54.00")
     assert invoice.subtotal == Decimal("60.00")  # net stays gross-of-VAT (medicine exempt)
 
-    # Balance: 60 - 20 redeemed + 40 earned on the paid amount = 80.
+    # Balance: 60 - 60 redeemed + 54 earned on the paid amount = 54.
     await db_session.refresh(customer)
-    assert customer.loyalty_points == 80
-    assert await customer_service.recompute_points(db_session, customer.id) == 80
+    assert customer.loyalty_points == 54
+    assert await customer_service.recompute_points(db_session, customer.id) == 54
 
     # A discount is audited (invoice.discount_applied).
     audited = (
