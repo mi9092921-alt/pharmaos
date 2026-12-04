@@ -16,6 +16,12 @@
 الجلستين وجعل الفرع ملكاً لجهة واحدة حتى الوسم النهائي — خطر تلف عمل حقيقي
 (تفصيل في قسم المخاطر المحدث أدناه).
 
+**تحديث تنفيذ 2026-12-04:** طُبّقت نسخة `pharmaos-launch-final-FIXED.diff`، ثم
+أضيف نطاق `customer_branches` للعملاء، وبصمة idempotency للبيع، وسلوك DDI
+fail-closed عند مسار dataset صريح مفقود. نجحت بوابة الاختبار الحالية في
+`592/592` اختبارًا غير خاص بالنسخ الاحتياطي، ونجحت 50 migration في up/down/re-up.
+لم يُعتبر ذلك بديلًا عن اختبار installer/Electron والطابعة على Windows نظيف.
+
 ## ملخص المرحلة 0
 
 - اللغة الخلفية: Python؛ FastAPI + SQLAlchemy async + asyncpg.
@@ -29,7 +35,7 @@
 - النسخ الحالية: `pg_dump` بصيغة custom، ثم تشفير AES-256-GCM مع حزمة مفاتيح
   طوارئ، checksum، احتفاظ افتراضي بآخر 14 نسخة، ونسخة ثانية اختيارية عبر
   `BACKUP_SECONDARY_PATH`. الجدولة اليومية 02:00 عبر Windows Task Scheduler.
-- شغّل الأمر `python -m pytest apps/api/tests -q`: جُمعت 456 حالة، وانتهت
+- شغّل الأمر `python -m pytest apps/api/tests -q`: جُمعت 605 حالة، وانتهت
   بنسبة 100% دون أخطاء. استخدمت البيئة Python 3.14.3؛ الإصدار المستهدف في
   المشروع هو Python 3.12، ولذلك يجب إعادة البوابة على 3.12 قبل الإنتاج.
 - Docker لم يكن متاحاً (`docker compose ps` فشل لعدم تشغيل Docker Desktop)،
@@ -39,7 +45,7 @@
 
 | المرحلة | ما اختُبر                                                                                 | النتيجة | الدليل                                                                                                                                                                                                                                                          |
 | ------- | ----------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0       | الاستكشاف واختبارات المشروع                                                               | نجح     | `python -m pytest apps/api/tests -q` → 456 حالة، 100%                                                                                                                                                                                                           |
+| 0       | الاستكشاف واختبارات المشروع                                                               | نجح     | `python -m pytest apps/api/tests -q` → 605 حالة، 100%                                                                                                                                                                                                           |
 | 1       | بيع ذري، قتل عملية العميل، قتل خادم PostgreSQL، WAL، سلامة الجداول                        | نجح     | `python tools/release-prep/crash_sale_test.py run --port 5434 --iterations 50 --pgdata D:\pharmaos-release-prep\pgcrash` → `iterations=50 failures=0`, و`amcheck=Y` في 50/50، و`pg_crash_recoveries=25`                                                         |
 | 1       | إعدادات الاستمرارية                                                                       | نجح     | PostgreSQL 17.11: `wal_level=replica`, `synchronous_commit=on`, `fsync=on`, `full_page_writes=on`                                                                                                                                                               |
 | 2       | نسخة مشفرة، checksum، retention، نسخة ثانية، استرجاع إلى قاعدة مؤقتة، استرجاع cluster آمن | نجح     | `python -m pytest apps/api/tests/test_backup.py apps/api/tests/test_backup_restore_cluster.py -q` → 100%؛ ثم البوابة الكاملة نجحت                                                                                                                               |

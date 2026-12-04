@@ -288,7 +288,7 @@ CREATE TABLE medication_batches (
     batch_number    VARCHAR(50) NOT NULL,        -- رقم التشغيلة
     expiry_date     DATE NOT NULL,
     quantity        DECIMAL(12,3) NOT NULL DEFAULT 0,  -- بالوحدة الأصغر (قرص/وحدة)
-    purchase_price  DECIMAL(12,2) NOT NULL,      -- سعر شراء الوحدة الأصغر
+    purchase_price  NUMERIC(14,4) NOT NULL,     -- سعر شراء الوحدة الأصغر (4 خانات عشرية؛ 20261202000100)
     supplier_id     UUID REFERENCES suppliers(id),
     status          VARCHAR(20) NOT NULL DEFAULT 'active',
                     -- active | quarantined | expired | recalled | depleted
@@ -834,7 +834,7 @@ CREATE TABLE tax_profiles (
 
 ```
 قواعد:
-✅ كل mounts المالية DECIMAL(12,2) — لا FLOAT أبداً
+✅ كل المبالغ المالية DECIMAL(12,2) (الإجماليات والضريبة) — لا FLOAT أبداً. الاستثناء الوحيد: سعر الشراء وتكلفة بند أمر الشراء `purchase_price`/`unit_cost` = NUMERIC(14,4) (4 خانات عشرية)، وتُقرَّب الإجماليات مرة واحدة لكل سطر إلى خانتين.
 ✅ كل فاتورة تحمل currency_code + قيم الضريبة وقت الإصدار (snapshot لا مرجع حي)
 ✅ الفرع يرث country/currency من إعداده — قابل للتهيئة لكل فرع
 ✅ الأسعار في مصر مقرَّرة حكومياً — التسعير يتبع تحديثات قاعدة الأدوية، مع
@@ -1454,3 +1454,9 @@ Support Contact في النظام:
 
 *آخر تحديث: يوليو 2026 | الإصدار: 1.1.0*
 *يجب مراجعة هذا الملف مع كل major release — وقسم الامتثال المصري كل ربع سنة*
+
+## عزل الفروع (F-001) وملاحظات إطلاق
+- `user_branches(user_id, branch_id)`: عضوية صريحة؛ `super_admin` عالمي. الحارس المركزي `branch_access.branch_scope_guard` يرفض أي مورد فرع غير مسموح (403). أي endpoint جديد يخص فرعاً يجب أن يُسجَّل في `branch_access`.
+- `POST /pos/sale` يقبل `idempotency_key` (أو الهيدر `Idempotency-Key`)؛ التكرار يُرجع الفاتورة الأصلية.
+- `POST /system/setup-complete` يتطلب جلسة المالك ويسجّل الفاعل.
+- `backup_service.SUPPORTED_SCHEMA_VERSION` يجب أن يساوي آخر migration دائماً.
