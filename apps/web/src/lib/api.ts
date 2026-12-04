@@ -1310,6 +1310,8 @@ export interface ReturnableInvoice {
   invoice_type: string;
   status: string;
   currency_code: string;
+  /** Fraction of each line price actually paid after a loyalty discount (1 = none). */
+  paid_ratio?: string;
   lines: ReturnableLine[];
 }
 
@@ -1656,7 +1658,7 @@ export function drainTtEvents(branchId: string) {
 
 // ---- Reports: sales (P3-M1) ----
 
-export type ReportGranularity = 'day' | 'month' | 'year';
+export type ReportGranularity = 'day' | 'week' | 'month' | 'year';
 
 export interface SalesSummary {
   gross_sales: string;

@@ -227,7 +227,7 @@ function KpiCard({ label, value, tone }: { label: string; value: string; tone?: 
 function SalesTab({ branchId, canExport }: { branchId: string; canExport: boolean }) {
   const [dateFrom, setDateFrom] = useState(todayIso());
   const [dateTo, setDateTo] = useState(todayIso());
-  const [granularity, setGranularity] = useState<'day' | 'month' | 'year'>('day');
+  const [granularity, setGranularity] = useState<'day' | 'week' | 'month' | 'year'>('day');
 
   const reportQuery = useQuery({
     queryKey: ['sales-report', branchId, dateFrom, dateTo, granularity],
@@ -270,6 +270,7 @@ function SalesTab({ branchId, canExport }: { branchId: string; canExport: boolea
               onChange={(e) => setGranularity(e.target.value as typeof granularity)}
             >
               <option value="day">{t('reports.granularity_day')}</option>
+              <option value="week">{t('reports.granularity_week')}</option>
               <option value="month">{t('reports.granularity_month')}</option>
               <option value="year">{t('reports.granularity_year')}</option>
             </Select>
@@ -421,7 +422,7 @@ function MethodTable({ rows }: { rows: { method: string; count: number; total: s
 function ProfitTab({ branchId, canExport }: { branchId: string; canExport: boolean }) {
   const [dateFrom, setDateFrom] = useState(todayIso());
   const [dateTo, setDateTo] = useState(todayIso());
-  const [granularity, setGranularity] = useState<'day' | 'month' | 'year'>('day');
+  const [granularity, setGranularity] = useState<'day' | 'week' | 'month' | 'year'>('day');
 
   const reportQuery = useQuery({
     queryKey: ['profit-loss-report', branchId, dateFrom, dateTo, granularity],
@@ -464,6 +465,7 @@ function ProfitTab({ branchId, canExport }: { branchId: string; canExport: boole
               onChange={(e) => setGranularity(e.target.value as typeof granularity)}
             >
               <option value="day">{t('reports.granularity_day')}</option>
+              <option value="week">{t('reports.granularity_week')}</option>
               <option value="month">{t('reports.granularity_month')}</option>
               <option value="year">{t('reports.granularity_year')}</option>
             </Select>

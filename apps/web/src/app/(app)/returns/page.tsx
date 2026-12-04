@@ -146,7 +146,9 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
   // authoritative after creation — this is a display-only heads-up).
   const estTotal = Object.entries(quantities).reduce((sum, [itemId, q]) => {
     const line = invoice?.lines.find((l) => l.invoice_item_id === itemId);
-    return sum + (Number(q) || 0) * Number(line?.unit_price ?? 0);
+    return (
+      sum + (Number(q) || 0) * Number(line?.unit_price ?? 0) * Number(invoice?.paid_ratio ?? 1)
+    );
   }, 0);
 
   if (created) {

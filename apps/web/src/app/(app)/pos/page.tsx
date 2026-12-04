@@ -11,6 +11,7 @@ import {
   Select,
   Spinner,
 } from '@pharmaos/ui';
+import { LOYALTY_POINTS_PER_CURRENCY } from '@pharmaos/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
@@ -371,12 +372,16 @@ export default function PosPage() {
   const hasInvalidQty = totals.some((x) => !Number.isFinite(x));
   const hasUnlinkedRx = cart.some((l) => l.requiresPrescription && !l.prescriptionItemId);
   const clientTotal = totals.reduce((a, x) => a + (Number.isFinite(x) ? x : 0), 0);
-  // P2-M5 (C3) — loyalty redemption: 1 pt = 1 currency unit, capped by the
+  // P2-M5 (C3) — loyalty redemption: 10 pts = 1 currency unit, capped by the
   // customer's balance and the sale total. effectiveRedeem clamps stale input
   // (e.g. after the cart shrinks) without needing an effect.
-  const maxRedeem = customer ? Math.min(customer.loyalty_points, Math.floor(clientTotal)) : 0;
+  const POINTS_PER_CURRENCY = LOYALTY_POINTS_PER_CURRENCY; // shared with the API (parity test)
+  const maxRedeem = customer
+    ? Math.min(customer.loyalty_points, Math.floor(clientTotal * POINTS_PER_CURRENCY))
+    : 0;
   const effectiveRedeem = Math.max(0, Math.min(redeemPoints, maxRedeem));
-  const netTotal = clientTotal - effectiveRedeem;
+  const redeemDiscount = effectiveRedeem / POINTS_PER_CURRENCY;
+  const netTotal = clientTotal - redeemDiscount;
 
   const runDdiCheck = async (opts: { openModalIfAlerts?: boolean } = {}) => {
     if (cart.length === 0 || ddiChecking) return null;
@@ -913,7 +918,7 @@ export default function PosPage() {
           <div className="text-end">
             {effectiveRedeem > 0 && (
               <div className="text-xs text-emerald-700">
-                {t('pos.redeem_discount')}: −{formatMoney(effectiveRedeem, currency)}
+                {t('pos.redeem_discount')}: −{formatMoney(redeemDiscount, currency)}
               </div>
             )}
             <div className="text-xl font-bold text-slate-900">
