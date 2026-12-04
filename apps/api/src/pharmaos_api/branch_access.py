@@ -130,8 +130,7 @@ async def _authorize_entities(
         if branch_id is not None:
             branches_by_id[entity_id].add(branch_id)
     if any(
-        entity_id in branches_by_id
-        and not branches_by_id[entity_id].intersection(allowed)
+        entity_id in branches_by_id and not branches_by_id[entity_id].intersection(allowed)
         for entity_id in id_list
     ):
         raise ApiError(ErrorCode.NOT_FOUND, 404)

@@ -244,9 +244,7 @@ async def list_customers(
     return [summary(c) for c in rows], int(total)
 
 
-async def get_customer_branch_ids(
-    session: AsyncSession, customer_id: uuid.UUID
-) -> list[uuid.UUID]:
+async def get_customer_branch_ids(session: AsyncSession, customer_id: uuid.UUID) -> list[uuid.UUID]:
     rows = (
         await session.execute(
             select(CustomerBranch.branch_id).where(

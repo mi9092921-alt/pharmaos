@@ -303,6 +303,7 @@ def test_restore_preserves_all_record_counts(
         # engine — point the cached engine/settings at THIS throwaway cluster
         # for the duration (monkeypatch restores everything at teardown).
         import pharmaos_api.db as db_mod
+
         monkeypatch.setenv("DATABASE_URL", _dsn("pharmaos"))
         monkeypatch.setattr(db_mod, "_engine", None)
         monkeypatch.setattr(db_mod, "_session_factory", None)

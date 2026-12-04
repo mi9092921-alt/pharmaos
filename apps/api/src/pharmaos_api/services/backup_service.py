@@ -566,9 +566,8 @@ def _pg_ctl_start(pgdata: Path, logfile: Path) -> None:
         # still performed through pg_ctl, using the normal postmaster.pid.
         if os.name == "nt":
             postgres = pg_bin.resolve("postgres")
-            creationflags = (
-                getattr(subprocess, "DETACHED_PROCESS", 0)
-                | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+                subprocess, "CREATE_NEW_PROCESS_GROUP", 0
             )
             with logfile.open("ab") as log_handle:
                 process = subprocess.Popen(  # noqa: S603
@@ -582,8 +581,7 @@ def _pg_ctl_start(pgdata: Path, logfile: Path) -> None:
             time.sleep(0.25)
             if process.poll() is None:
                 logger.warning(
-                    "pg_ctl start failed (rc=%s); started postgres.exe directly "
-                    "for cluster %s",
+                    "pg_ctl start failed (rc=%s); started postgres.exe directly " "for cluster %s",
                     result.returncode,
                     pgdata,
                 )

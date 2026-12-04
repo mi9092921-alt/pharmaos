@@ -382,15 +382,19 @@ async def create_sale(
             {"k": f"idem:{branch_id}:{idempotency_key}"},
         )
         existing_rows = (
-            await session.execute(
-                select(Invoice)
-                .where(
-                    Invoice.branch_id == branch_id,
-                    Invoice.idempotency_key == idempotency_key,
+            (
+                await session.execute(
+                    select(Invoice)
+                    .where(
+                        Invoice.branch_id == branch_id,
+                        Invoice.idempotency_key == idempotency_key,
+                    )
+                    .order_by(Invoice.created_at)
                 )
-                .order_by(Invoice.created_at)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         if len(existing_rows) > 1:
             raise ApiError(
                 ErrorCode.SYNC_CONFLICT,
