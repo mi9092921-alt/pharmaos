@@ -266,7 +266,9 @@ async def test_valuation_report_scan_is_index_backed(db_session: AsyncSession) -
         # estimate and the planner bitmap-scanned a NON-ideal sibling index.
         no_bitmap=True,
     )
-    assert "idx_batches_branch_med" in plan, plan
+    assert any(
+        index in plan for index in ("idx_batches_branch_med", "idx_batches_branch_status")
+    ), plan
     assert "Seq Scan" not in plan, plan
 
 

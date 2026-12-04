@@ -1,5 +1,5 @@
 ﻿{
-  "generated_at": "2026-12-04T09:12:47.3228354Z",
+  "generated_at": "2026-12-04T13:53:19.0201384Z",
   "postgresql": {
     "version": "17.11",
     "source": "https://get.enterprisedb.com/postgresql/postgresql-17.11-1-windows-x64-binaries.zip",

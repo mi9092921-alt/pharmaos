@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.errors import ApiError
-from pharmaos_api.models import Branch, Invoice, InvoiceItem, User
+from pharmaos_api.models import Branch, Customer, Invoice, InvoiceItem, User
 from pharmaos_api.services import (
     customer_service,
     inventory_service,
@@ -173,6 +173,101 @@ async def test_return_on_discounted_invoice_refunds_what_was_paid(
     assert summary["refunds_subtotal"] == "54.00"
     assert summary["net_revenue"] == "60.00"
     assert summary["gross_profit"] == "20.00"
+
+
+async def test_full_return_restores_redeemed_points(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    _, first, second = await _discounted_scenario(db_session, actor, branch)
+    customer = (
+        await db_session.execute(select(Customer).where(Customer.id == second.customer_id))
+    ).scalar_one()
+    item = (
+        (await db_session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == second.id)))
+        .scalars()
+        .one()
+    )
+
+    await return_service.create_return(
+        db_session,
+        actor=actor,
+        original_invoice_id=second.id,
+        lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=item.quantity)],
+    )
+    await db_session.refresh(customer)
+    assert customer.loyalty_points == first.total
+
+
+async def test_partial_returns_restore_redeemed_points_incrementally(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    _, first, second = await _discounted_scenario(db_session, actor, branch)
+    customer = (
+        await db_session.execute(select(Customer).where(Customer.id == second.customer_id))
+    ).scalar_one()
+    item = (
+        (await db_session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == second.id)))
+        .scalars()
+        .one()
+    )
+
+    await return_service.create_return(
+        db_session,
+        actor=actor,
+        original_invoice_id=second.id,
+        lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal(1))],
+    )
+    await db_session.refresh(customer)
+    # 54 pts from sale2 - 27 reversed + 30 restored = 57
+    assert customer.loyalty_points == 57
+
+    await return_service.create_return(
+        db_session,
+        actor=actor,
+        original_invoice_id=second.id,
+        lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal(1))],
+    )
+    await db_session.refresh(customer)
+    assert customer.loyalty_points == first.total
+
+
+async def test_full_discount_return_restores_all_redeemed_points(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    barcode = await _make_strip_med(db_session, branch.id)
+    customer = await customer_service.create_customer(db_session, actor=actor, name="خصم كامل")
+    await customer_service.adjust_points(
+        db_session, actor=actor, customer=customer, points_delta=600, reason="رصيد اختبار"
+    )
+    sale = await _sale(
+        db_session, actor, branch, barcode, 2, customer_id=customer.id, redeem_points=600
+    )
+    assert sale.total == Decimal("0.00")
+    await db_session.refresh(customer)
+    assert customer.loyalty_points == 0
+
+    item = (
+        (await db_session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == sale.id)))
+        .scalars()
+        .one()
+    )
+    await return_service.create_return(
+        db_session,
+        actor=actor,
+        original_invoice_id=sale.id,
+        lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal(1))],
+    )
+    await db_session.refresh(customer)
+    assert customer.loyalty_points == 300
+
+    await return_service.create_return(
+        db_session,
+        actor=actor,
+        original_invoice_id=sale.id,
+        lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal(1))],
+    )
+    await db_session.refresh(customer)
+    assert customer.loyalty_points == 600
 
 
 async def test_week_granularity_starts_on_saturday(

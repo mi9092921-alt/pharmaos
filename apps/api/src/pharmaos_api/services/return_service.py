@@ -5,7 +5,8 @@ credit note that references the original invoice, lands the returned units in a
 DISTINCT batch (quarantined by default for pharmacist review, or active if the
 branch opts in via settings.returned_stock_to_active), credits the customer at
 the ORIGINAL price and VAT rate, reverses the loyalty points earned on the sale
-(clamped), and records a NEGATIVE payment (refund) in the money ledger.
+and restores redeemed points proportionally (both clamped), and records a
+NEGATIVE payment (refund) in the money ledger.
 Everything happens in ONE transaction.
 """
 
@@ -229,6 +230,8 @@ async def create_return(
     subtotal = Decimal("0.00")
     tax_total = Decimal("0.00")
     total = Decimal("0.00")
+    prior_refunded = Decimal("0.00")
+    prior_gross = Decimal("0.00")
     # A loyalty redemption discount is spread pro rata over the invoice's lines, so a
     # return refunds what was actually PAID (never more than the customer paid).
     paid_ratio = _paid_ratio(invoice)
@@ -267,17 +270,36 @@ async def create_return(
         )
         total += line_total
         tax_total += tax
+    if invoice.discount_amount > 0 or invoice.customer_id is not None:
+        prior_refunded = Decimal(
+            (
+                await session.execute(
+                    select(func.coalesce(func.sum(Return.total), 0)).where(
+                        Return.original_invoice_id == invoice.id, Return.is_deleted.is_(False)
+                    )
+                )
+            ).scalar_one()
+        )
+        if invoice.total == Decimal("0.00") and invoice.discount_amount > 0:
+            prior_gross = Decimal(
+                (
+                    await session.execute(
+                        select(
+                            func.coalesce(func.sum(ReturnItem.unit_price * ReturnItem.quantity), 0)
+                        )
+                        .join(Return, Return.id == ReturnItem.return_id)
+                        .where(
+                            Return.original_invoice_id == invoice.id,
+                            Return.is_deleted.is_(False),
+                            ReturnItem.is_deleted.is_(False),
+                        )
+                    )
+                ).scalar_one()
+            )
     if invoice.discount_amount > 0:
         # Pro-rata rounding can leave the cumulative refund a cent or two above what
         # was paid; trim the last line so refunds never exceed the invoice total.
-        prior = (
-            await session.execute(
-                select(func.coalesce(func.sum(Return.total), 0)).where(
-                    Return.original_invoice_id == invoice.id, Return.is_deleted.is_(False)
-                )
-            )
-        ).scalar_one()
-        excess = total + Decimal(prior) - invoice.total
+        excess = total + prior_refunded - invoice.total
         if excess > 0:
             last = computed[-1]
             last.line_total = max(last.line_total - excess, Decimal("0.00"))
@@ -379,6 +401,25 @@ async def create_return(
             actor=actor,
             customer_id=invoice.customer_id,
             refunded_total=total,
+            return_id=credit_note.id,
+        )
+        redeem_refunded = min(invoice.total, prior_refunded + total)
+        redeem_original = invoice.total
+        if invoice.total == Decimal("0.00") and invoice.discount_amount > 0:
+            original_gross = invoice.total + invoice.discount_amount
+            current_gross = sum(
+                ((c.item.unit_price * c.qty).quantize(_CENTS) for c in computed),
+                Decimal("0.00"),
+            )
+            redeem_refunded = min(original_gross, prior_gross + current_gross)
+            redeem_original = original_gross
+        await customer_service.reverse_redeemed_for_return(
+            session,
+            actor=actor,
+            customer_id=invoice.customer_id,
+            invoice_id=invoice.id,
+            refunded_total=redeem_refunded,
+            original_total=redeem_original,
             return_id=credit_note.id,
         )
 

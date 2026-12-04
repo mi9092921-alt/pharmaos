@@ -86,6 +86,30 @@ async def test_same_key_with_different_sale_is_rejected(
     assert second.status_code == 409, second.text
 
 
+async def test_same_key_is_scoped_to_cashier(
+    client: httpx.AsyncClient, db_session: AsyncSession, branch, cashier  # type: ignore[no-untyped-def]  # noqa: F811
+) -> None:
+    first_user = await _seed_role_user(db_session, "cashier")
+    second_user = await _seed_role_user(db_session, "cashier")
+    ids = await _make_pos_med(db_session)
+    await _stock_tablets(db_session, branch.id, ids["med_id"], 100)
+    body = {
+        "branch_id": str(branch.id),
+        "lines": [
+            {"medication_id": ids["med_id"], "packaging_id": ids["tablet_id"], "quantity": "5"}
+        ],
+        "idempotency_key": f"idem-{uuid.uuid4().hex}",
+    }
+
+    first_csrf = await _login(client, first_user)
+    first = await client.post("/api/v1/pos/sale", headers={"X-CSRF-Token": first_csrf}, json=body)
+    assert first.status_code == 200, first.text
+    second_csrf = await _login(client, second_user)
+    second = await client.post("/api/v1/pos/sale", headers={"X-CSRF-Token": second_csrf}, json=body)
+    assert second.status_code == 200, second.text
+    assert first.json()["data"]["invoice_id"] != second.json()["data"]["invoice_id"]
+
+
 async def test_return_and_po_number_helpers_take_the_branch_day_lock() -> None:
     import inspect
 

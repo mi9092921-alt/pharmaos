@@ -456,6 +456,82 @@ async def reverse_for_return(
     return reverse
 
 
+async def reverse_redeemed_for_return(
+    session: AsyncSession,
+    *,
+    actor: User,
+    customer_id: uuid.UUID,
+    invoice_id: uuid.UUID,
+    refunded_total: Decimal,
+    original_total: Decimal,
+    return_id: uuid.UUID,
+) -> int:
+    """Restore points redeemed on an invoice in proportion to refunds.
+
+    Reversal rows reference the original invoice, so several partial returns
+    can be reconciled without over-restoring points. A full refund restores all
+    points redeemed on that invoice.
+    """
+    if refunded_total <= 0 or original_total <= 0:
+        return 0
+    customer = (
+        await session.execute(
+            select(Customer)
+            .where(Customer.id == customer_id, Customer.is_deleted.is_(False))
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if customer is None:
+        return 0
+
+    redeemed = int(
+        (
+            await session.execute(
+                select(func.coalesce(func.sum(LoyaltyTransaction.points_delta), 0)).where(
+                    LoyaltyTransaction.customer_id == customer_id,
+                    LoyaltyTransaction.txn_type == "redeem",
+                    LoyaltyTransaction.reference_type == "invoice",
+                    LoyaltyTransaction.reference_id == invoice_id,
+                    LoyaltyTransaction.is_deleted.is_(False),
+                )
+            )
+        ).scalar_one()
+    )
+    redeemed = max(-redeemed, 0)
+    if redeemed == 0:
+        return 0
+
+    restored = int(
+        (
+            await session.execute(
+                select(func.coalesce(func.sum(LoyaltyTransaction.points_delta), 0)).where(
+                    LoyaltyTransaction.customer_id == customer_id,
+                    LoyaltyTransaction.txn_type == "adjust",
+                    LoyaltyTransaction.reference_type == "invoice_redeem_reversal",
+                    LoyaltyTransaction.reference_id == invoice_id,
+                    LoyaltyTransaction.is_deleted.is_(False),
+                )
+            )
+        ).scalar_one()
+    )
+    remaining = max(redeemed - restored, 0)
+    target = int(Decimal(redeemed) * min(refunded_total, original_total) / original_total)
+    points = min(max(target - restored, 0), remaining)
+    if points <= 0:
+        return 0
+    await _apply_loyalty(
+        session,
+        actor=actor,
+        customer=customer,
+        points_delta=points,
+        txn_type="adjust",
+        reason=f"return redemption reversal:{return_id}",
+        reference_type="invoice_redeem_reversal",
+        reference_id=invoice_id,
+    )
+    return points
+
+
 async def adjust_points(
     session: AsyncSession, *, actor: User, customer: Customer, points_delta: int, reason: str
 ) -> Customer:

@@ -36,6 +36,8 @@ from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.gs1 import Gs1ParseError, parse_gs1
 from pharmaos_api.models import (
     Branch,
+    Customer,
+    CustomerBranch,
     Invoice,
     InvoiceItem,
     Medication,
@@ -364,6 +366,36 @@ async def create_sale(
     if not lines:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Empty sale.")
 
+    branch = await session.get(Branch, branch_id)
+    if branch is None or branch.is_deleted or not branch.is_active:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown branch.")
+
+    # Enforce customer scope inside the service too. The desktop/CLI callers do
+    # not pass through the HTTP branch guard, so transport-level authorization
+    # cannot be the only protection for loyalty and customer history.
+    if customer_id is not None and (cashier.role is None or cashier.role.code != "super_admin"):
+        customer_exists = (
+            await session.execute(
+                select(Customer.id).where(
+                    Customer.id == customer_id,
+                    Customer.is_deleted.is_(False),
+                )
+            )
+        ).scalar_one_or_none()
+        if customer_exists is None:
+            raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown customer.")
+        customer_branch = (
+            await session.execute(
+                select(CustomerBranch.id).where(
+                    CustomerBranch.customer_id == customer_id,
+                    CustomerBranch.branch_id == branch_id,
+                    CustomerBranch.is_deleted.is_(False),
+                )
+            )
+        ).scalar_one_or_none()
+        if customer_branch is None:
+            raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
+
     fingerprint = _sale_fingerprint(
         branch_id=branch_id,
         lines=lines,
@@ -379,7 +411,7 @@ async def create_sale(
         # second stock deduction). The advisory lock serialises two concurrent retries.
         await session.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
-            {"k": f"idem:{branch_id}:{idempotency_key}"},
+            {"k": f"idem:{branch_id}:{cashier.id}:{idempotency_key}"},
         )
         existing_rows = (
             (
@@ -387,6 +419,7 @@ async def create_sale(
                     select(Invoice)
                     .where(
                         Invoice.branch_id == branch_id,
+                        Invoice.created_by == cashier.id,
                         Invoice.idempotency_key == idempotency_key,
                     )
                     .order_by(Invoice.created_at)
@@ -410,10 +443,6 @@ async def create_sale(
                     message="Idempotency key was already used for a different sale.",
                 )
             return existing
-
-    branch = await session.get(Branch, branch_id)
-    if branch is None or branch.is_deleted or not branch.is_active:
-        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown branch.")
 
     # Expiry is a LOCAL-date concept: a batch expired "yesterday" on the
     # pharmacy's clock must not sell, even while UTC is still on that date

@@ -1457,6 +1457,10 @@ Support Contact في النظام:
 
 ## عزل الفروع (F-001) وملاحظات إطلاق
 - `user_branches(user_id, branch_id)`: عضوية صريحة؛ `super_admin` عالمي. الحارس المركزي `branch_access.branch_scope_guard` يرفض أي مورد فرع غير مسموح (403). أي endpoint جديد يخص فرعاً يجب أن يُسجَّل في `branch_access`.
-- `POST /pos/sale` يقبل `idempotency_key` (أو الهيدر `Idempotency-Key`)؛ التكرار يُرجع الفاتورة الأصلية.
+- تغيير عضويات `user_branches` للمستخدم يزيد `token_version` ويُبطل جلساته النشطة فوراً.
+- عزل العميل داخل الطبقة الخدمية: `sales_service.create_sale` يتحقق من وجود العميل (422) وعضوية `customer_branches` للفرع (403 لغير `super_admin`) قبل تنفيذ أي بيع أو حركة ولاء.
+- `POST /pos/sale` يقبل `idempotency_key` (أو الهيدر `Idempotency-Key`)؛ المفتاح فريد لكل `(branch_id, created_by, idempotency_key)`، والتكرار المتطابق يُرجع الفاتورة الأصلية بينما اختلاف البصمة يرفض بـ `409`.
+- سياسة الولاء المعتمدة: معدل الاستبدال `10 نقاط = 1 EGP` (`LOYALTY_POINTS_PER_CURRENCY = 10` موحد بين الخادم و`packages/shared`)، والاكتساب `1 نقطة` لكل `1 EGP` صحيح مدفوع. عند المرتجع تُعكس النقاط المكتسبة (مقيدة بالرصيد) وتُعاد النقاط المستبدلة تناسبياً، ويُحتسب VAT المرتجع بعد خصم الولاء عبر `paid_ratio` على المبلغ المسترد فعلياً (`split_inclusive`).
+- اختبارات API تتطلب `TEST_DATABASE_URL` معزولاً على `127.0.0.1`/`localhost` والمنفذ `55444` واسم قاعدة يحتوي `_qa_` (`apps/api/tests/conftest.py`).
 - `POST /system/setup-complete` يتطلب جلسة المالك ويسجّل الفاعل.
 - `backup_service.SUPPORTED_SCHEMA_VERSION` يجب أن يساوي آخر migration دائماً.
