@@ -69,6 +69,26 @@ _COLUMNS = (
     "expiry_date",
     "quantity",
     "purchase_price",
+    "reorder_point",
+    "min_stock_level",
+    "max_stock_level",
+    "shelf_location",
+)
+# Branch-scoped inventory columns are optional both as cell values and as
+# headers so older templates/exports without them still import cleanly.
+_OPTIONAL_COLUMNS = frozenset(
+    {
+        "reorder_point",
+        "min_stock_level",
+        "max_stock_level",
+        "shelf_location",
+    }
+)
+_STOCK_SETTING_FIELDS = (
+    "reorder_point",
+    "min_stock_level",
+    "max_stock_level",
+    "shelf_location",
 )
 # Columns of an existing medication a row may refresh (trade_name is the match
 # key and is deliberately absent — import never renames).
@@ -150,6 +170,9 @@ async def export_catalog_xlsx(
     ).all()
 
     batches_by_med: dict[uuid.UUID, list[Any]] = {}
+    inv_by_med: dict[
+        uuid.UUID, tuple[Decimal | None, Decimal | None, Decimal | None, str | None]
+    ] = {}
     if branch is not None:
         for batch_row in (
             await session.execute(
@@ -168,6 +191,24 @@ async def export_catalog_xlsx(
             )
         ).all():
             batches_by_med.setdefault(batch_row.medication_id, []).append(batch_row)
+
+        for inv_row in (
+            await session.execute(
+                text(
+                    "SELECT medication_id, reorder_point, min_stock_level, "
+                    "max_stock_level, shelf_location "
+                    "FROM branch_inventory "
+                    "WHERE branch_id = :b AND NOT is_deleted"
+                ),
+                {"b": branch_id},
+            )
+        ).all():
+            inv_by_med[inv_row.medication_id] = (
+                inv_row.reorder_point,
+                inv_row.min_stock_level,
+                inv_row.max_stock_level,
+                inv_row.shelf_location,
+            )
 
     import openpyxl
     from openpyxl.cell import WriteOnlyCell
@@ -189,6 +230,7 @@ async def export_catalog_xlsx(
         ws.append(cells)
 
     def _catalog_cells(row: Any, branch_name: str) -> list[Any]:
+        inv = inv_by_med.get(row.id)
         return [
             row.trade_name,
             row.trade_name_ar or "",
@@ -203,6 +245,10 @@ async def export_catalog_xlsx(
             "",
             "",
             "",
+            str(inv[0]) if inv and inv[0] is not None else "",
+            str(inv[1]) if inv and inv[1] is not None else "",
+            str(inv[2]) if inv and inv[2] is not None else "",
+            inv[3] or "" if inv else "",
         ]
 
     branch_name = branch.name if branch is not None else ""
@@ -295,6 +341,14 @@ def build_import_template_xlsx() -> bytes:
     )
     doc.append(["9", "الحدود: 30,000 صف و10MB. الملف المصدَّر من «تصدير» جاهز للاستيراد مباشرة."])
     doc.append(["10", "استخدم «معاينة» أولًا — لا يُكتب شيء في القاعدة قبل «تنفيذ الاستيراد»."])
+    doc.append(
+        [
+            "11",
+            "أعمدة حدود المخزون والرف (reorder_point / min_stock_level / max_stock_level /"
+            " shelf_location) اختيارية وتُطبَّق على الفرع المختار، ويمكن تحديثها بدون كمية."
+            " الرف بصيغة حرف ثم رقم مثل B7.",
+        ]
+    )
     doc.append([])
     doc.append(["العمود", "إلزامي؟", "الوصف ومثال"])
     descriptions = {
@@ -311,6 +365,10 @@ def build_import_template_xlsx() -> bytes:
         "expiry_date": "تاريخ الانتهاء YYYY-MM-DD — إلزامي مع الكمية ومستقبلي (مثال: 2027-05-31)",
         "quantity": "الكمية — أكبر من صفر (مثال: 100)",
         "purchase_price": "سعر شراء الدفعة — اختياري (مثال: 20.00)",
+        "reorder_point": "حد إعادة الطلب على الفرع المختار — اختياري (مثال: 10)",
+        "min_stock_level": "الحد الأدنى للمخزون على الفرع المختار — اختياري (مثال: 5)",
+        "max_stock_level": "الحد الأقصى للمخزون على الفرع المختار — اختياري (مثال: 100)",
+        "shelf_location": "الرف على الفرع المختار بصيغة حرف ثم رقم — اختياري (مثال: B7)",
     }
     for col in _COLUMNS:
         doc.append([col, "إلزامي" if col == "trade_name_en" else "اختياري", descriptions[col]])
@@ -325,6 +383,21 @@ def build_import_template_xlsx() -> bytes:
 
 _PRICE_4 = Decimal("0.0001")
 MAX_IMPORT_PRICE = Decimal("1000000")
+MAX_IMPORT_STOCK_LEVEL = Decimal("1000000")
+
+
+def _parse_stock_threshold(raw: str) -> Decimal | None:
+    """Parse reorder_point / min_stock_level / max_stock_level: finite,
+    0 <= value <= MAX_IMPORT_STOCK_LEVEL, and at most 3 decimal places
+    (matching branch_inventory NUMERIC(12,3) — never silently rounded)."""
+    try:
+        value = Decimal(raw)
+    except InvalidOperation:
+        return None
+    if not value.is_finite() or value < 0 or value > MAX_IMPORT_STOCK_LEVEL:
+        return None
+    qty = value.quantize(_QTY_3)
+    return qty if qty == value else None
 
 
 def _parse_price(raw: str, *, places: int = 2) -> Decimal | None:
@@ -514,6 +587,37 @@ async def import_catalog(
                 parsed.append(entry)
                 continue
 
+        stock_settings: dict[str, Any] = dict.fromkeys(_STOCK_SETTING_FIELDS, None)
+        stock_err: str | None = None
+        for col, reason in (
+            ("reorder_point", "bad_reorder_point"),
+            ("min_stock_level", "bad_min_stock_level"),
+            ("max_stock_level", "bad_max_stock_level"),
+        ):
+            raw_val = (raw.get(col) or "").strip()
+            if raw_val:
+                parsed_val = _parse_stock_threshold(raw_val)
+                if parsed_val is None:
+                    stock_err = reason
+                    break
+                stock_settings[col] = parsed_val
+        if stock_err is not None:
+            entry["reason"] = stock_err
+            parsed.append(entry)
+            continue
+
+        shelf_raw = (raw.get("shelf_location") or "").strip()
+        if shelf_raw:
+            try:
+                shelf_norm = inventory_service.normalize_shelf_location(shelf_raw)
+            except ApiError:
+                shelf_norm = None
+            if shelf_norm is None:
+                entry["reason"] = "invalid_shelf"
+                parsed.append(entry)
+                continue
+            stock_settings["shelf_location"] = shelf_norm
+
         med_id, err = _resolve(name_map, gtin_map, barcode_map, name_key=name_key, gtin=gtin)
         if err is not None:
             entry["reason"] = err
@@ -588,11 +692,15 @@ async def import_catalog(
         entry["name_key"] = name_key
         entry["fields"] = fields
         entry["price"] = price
+        entry["stock_settings"] = stock_settings
         entry["batch"] = batch
         # A pure name-only row resolves but changes nothing — don't count it
         # as an update (the trade_name key itself is never written).
         entry["touches"] = (
-            any(fields[f] for f in _UPDATABLE_FIELDS) or price is not None or batch is not None
+            any(fields[f] for f in _UPDATABLE_FIELDS)
+            or price is not None
+            or batch is not None
+            or any(v is not None for v in stock_settings.values())
         )
         parsed.append(entry)
 
@@ -818,6 +926,75 @@ async def import_catalog(
             "rejected": sorted(apply_errors, key=lambda e: cast("int", e["row"])),
         }
 
+    # 4) Branch inventory settings (reorder_point, min_stock_level,
+    #    max_stock_level, shelf_location) — merged first-wins per medication,
+    #    empty cells keep existing values, and rows without quantity still
+    #    create a 0-quantity branch_inventory row (no phantom batch). Executed
+    #    inside this same transaction (never commits mid-import).
+    stock_updates: dict[uuid.UUID, dict[str, Any]] = {}
+    for p in valid:
+        ss = p["stock_settings"]
+        if not any(v is not None for v in ss.values()):
+            continue
+        med_id = created_med_ids.get(p["identity"], p["med_id"])
+        slot = stock_updates.setdefault(med_id, dict.fromkeys(_STOCK_SETTING_FIELDS, None))
+        for f in _STOCK_SETTING_FIELDS:
+            if slot[f] is None and ss[f] is not None:
+                slot[f] = ss[f]
+
+    stock_list = list(stock_updates.items())
+    for chunk_start in range(0, len(stock_list), _BATCH):
+        stock_chunk = stock_list[chunk_start : chunk_start + _BATCH]
+        await session.execute(
+            text("""
+                INSERT INTO branch_inventory
+                    (branch_id, medication_id, cached_quantity, reorder_point,
+                     min_stock_level, max_stock_level, shelf_location, created_by)
+                VALUES (
+                    :branch_id,
+                    :medication_id,
+                    0,
+                    CAST(:reorder_point AS NUMERIC(12,3)),
+                    COALESCE(CAST(:min_stock_level AS NUMERIC(12,3)), 0),
+                    CAST(:max_stock_level AS NUMERIC(12,3)),
+                    CAST(:shelf_location AS VARCHAR(50)),
+                    :actor
+                )
+                ON CONFLICT (branch_id, medication_id) DO UPDATE SET
+                    reorder_point = COALESCE(
+                        CAST(:reorder_point AS NUMERIC(12,3)),
+                        branch_inventory.reorder_point
+                    ),
+                    min_stock_level = COALESCE(
+                        CAST(:min_stock_level AS NUMERIC(12,3)),
+                        branch_inventory.min_stock_level
+                    ),
+                    max_stock_level = COALESCE(
+                        CAST(:max_stock_level AS NUMERIC(12,3)),
+                        branch_inventory.max_stock_level
+                    ),
+                    shelf_location = COALESCE(
+                        CAST(:shelf_location AS VARCHAR(50)),
+                        branch_inventory.shelf_location
+                    ),
+                    updated_by = :actor
+                """),
+            [
+                {
+                    "branch_id": branch_id,
+                    "medication_id": med_id,
+                    "actor": actor.id,
+                    **vals,
+                }
+                for med_id, vals in stock_chunk
+            ],
+        )
+
+    created_med_set = set(created_med_ids.values())
+    updated_count = len(
+        set(field_updates) | set(price_updates) | (set(stock_updates) - created_med_set)
+    )
+
     await audit_service.record(
         session,
         AuditAction.CATALOG_IMPORTED,
@@ -826,8 +1003,9 @@ async def import_catalog(
         entity_type="catalog",
         metadata={
             "created": len(created_med_ids),
-            "updated": len(field_updates) + len(price_updates),
+            "updated": updated_count,
             "batches": applied_batches,
+            "stock_settings": len(stock_updates),
             "quantity_total": str(quantity_total),
             "filename": filename,
         },
@@ -840,7 +1018,7 @@ async def import_catalog(
         "aborted": False,
         "total": len(rows),
         "created": len(created_med_ids),
-        "updated": len(field_updates) + len(price_updates),
+        "updated": updated_count,
         "batches": applied_batches,
         "quantity_total": str(quantity_total),
         "rows": applied_rows[:50],

@@ -572,6 +572,14 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'catalog.reject.expired_batch': 'تاريخ منقضٍ — لا يُقبل استيراد دفعة منتهية',
     'catalog.reject.bad_quantity': 'الكمية يجب أن تكون رقمًا أكبر من صفر',
     'catalog.reject.branch_mismatch': 'الفرع بالملف لا يطابق الفرع المختار في النافذة',
+    'catalog.reject.bad_reorder_point':
+      'حد إعادة الطلب غير صالح — اكتب رقمًا غير سالب (بحد أقصى 3 خانات عشرية)',
+    'catalog.reject.bad_min_stock_level':
+      'الحد الأدنى للمخزون غير صالح — اكتب رقمًا غير سالب (بحد أقصى 3 خانات عشرية)',
+    'catalog.reject.bad_max_stock_level':
+      'الحد الأقصى للمخزون غير صالح — اكتب رقمًا غير سالب (بحد أقصى 3 خانات عشرية)',
+    'catalog.reject.invalid_shelf':
+      'كود الرف غير صالح — اكتب حرفًا إنجليزيًا متبوعًا برقم (مثل B7)',
     'catalog.reject.apply_failed': 'تعذّر تطبيق الصف — أعد المعاينة ثم حاول مجددًا',
     // Catalog editor (M7)
     'catalog.edit_med': 'تعديل بيانات الدواء',
@@ -1810,6 +1818,14 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'catalog.reject.bad_quantity': 'Quantity must be a number greater than zero',
     'catalog.reject.branch_mismatch':
       'File branch does not match the branch selected in the dialog',
+    'catalog.reject.bad_reorder_point':
+      'Invalid reorder point — use a non-negative number (up to 3 decimals)',
+    'catalog.reject.bad_min_stock_level':
+      'Invalid minimum stock — use a non-negative number (up to 3 decimals)',
+    'catalog.reject.bad_max_stock_level':
+      'Invalid maximum stock — use a non-negative number (up to 3 decimals)',
+    'catalog.reject.invalid_shelf':
+      'Invalid shelf code — use a letter followed by a number (e.g. B7)',
     'catalog.reject.apply_failed': 'Row could not be applied — re-preview and try again',
     // Catalog editor (M7)
     'catalog.edit_med': 'Edit medication',

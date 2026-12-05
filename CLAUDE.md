@@ -536,6 +536,9 @@ POST /api/v1/catalog/import                     → multipart (branch_id + dry_r
   branch                اسم الفرع — لو معبأ يجب أن يطابق الفرع المختار (branch_mismatch)
   batch_number, expiry_date (YYYY-MM-DD), quantity, purchase_price
                         صف بكمية > 0 ⇒ دفعة جديدة + حركة purchase_in على الفرع المختار
+  reorder_point, min_stock_level, max_stock_level, shelf_location
+                        اختيارية (قيمةً وعمودًا) — إعدادات المخزون والرف على الفرع المختار
+                        (تُطبَّق على branch_inventory؛ الرف بصيغة حرف ثم رقم مثل B7)
 الرفض دائمًا لكل صف بسبب مسمّى (لا صمت ولا مطابقة ضبابية)؛ dry_run يعرض قبل الكتابة.
 التنفيذ all-or-nothing في transaction واحدة — تمسك أقفال صفوف المخزون طوال المدة (دقائق للملفات الكبيرة): نفّذه والصيدلية هادئة أو مقفولة.
 ```

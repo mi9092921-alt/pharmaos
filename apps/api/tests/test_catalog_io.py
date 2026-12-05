@@ -635,3 +635,225 @@ async def test_import_10k_rows_single_transaction(admin, branch, db_session: Asy
     assert report["quantity_total"] == "50000.000"
     print(f"\n10k-row import: {elapsed:.1f}s (single transaction)")
     assert elapsed < 300, f"10k-row import regressed badly: {elapsed:.1f}s"
+
+
+# -------------------- optional stock thresholds & shelf --------------------
+
+
+async def test_export_includes_stock_settings_only_with_branch(
+    admin, branch, db_session: AsyncSession
+):
+    client, csrf = admin
+    med = Medication(trade_name=f"ExportSettings {uuid.uuid4().hex[:6]}")
+    db_session.add(med)
+    await db_session.commit()
+
+    sr = await client.patch(
+        "/api/v1/inventory/settings",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "branch_id": str(branch.id),
+            "medication_id": str(med.id),
+            "reorder_point": "12",
+            "min_stock_level": "5.5",
+            "max_stock_level": "100",
+            "shelf_location": "b7",
+        },
+    )
+    assert sr.status_code == 200, sr.text
+
+    idx = {c: i for i, c in enumerate(catalog_io._COLUMNS)}  # noqa: SLF001
+
+    # Pure catalog export (no branch): branch-scoped stock settings stay blank
+    r_all = await client.get(EXPORT)
+    assert r_all.status_code == 200
+    wb_all = openpyxl.load_workbook(io.BytesIO(r_all.content))
+    rows_all = list(wb_all.worksheets[0].iter_rows(values_only=True))
+    med_all = next(x for x in rows_all[1:] if x[0] == med.trade_name)
+    assert not med_all[idx["reorder_point"]]
+    assert not med_all[idx["min_stock_level"]]
+    assert not med_all[idx["max_stock_level"]]
+    assert not med_all[idx["shelf_location"]]
+
+    # Branch export: includes settings even when the medication has 0 batches
+    r_br = await client.get(EXPORT, params={"branch_id": str(branch.id)})
+    assert r_br.status_code == 200
+    wb_br = openpyxl.load_workbook(io.BytesIO(r_br.content))
+    rows_br = list(wb_br.worksheets[0].iter_rows(values_only=True))
+    med_br = next(x for x in rows_br[1:] if x[0] == med.trade_name)
+    assert med_br[idx["reorder_point"]] == "12.000"
+    assert med_br[idx["min_stock_level"]] == "5.500"
+    assert med_br[idx["max_stock_level"]] == "100.000"
+    assert med_br[idx["shelf_location"]] == "B7"
+
+
+async def test_import_stock_settings_and_shelf_optional_without_quantity(
+    admin, branch, db_session: AsyncSession
+):
+    client, csrf = admin
+    branch_id = branch.id
+    name = f"ImportSettings {uuid.uuid4().hex[:6]}"
+
+    # 1) Create medication with settings + normalized shelf ("a-3" -> "A3") and NO quantity
+    payload = _xlsx(
+        [
+            _row(
+                name,
+                reorder_point="15",
+                min_stock_level="4.5",
+                max_stock_level="80",
+                shelf_location="a-3",
+            )
+        ]
+    )
+    resp = await _post_import(client, csrf, branch_id, payload, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    report = resp.json()["data"]
+    assert report["created"] == 1 and report["batches"] == 0 and report["rejected"] == []
+
+    inv = (
+        await db_session.execute(
+            text(
+                "SELECT bi.cached_quantity, bi.reorder_point, bi.min_stock_level, "
+                "bi.max_stock_level, bi.shelf_location "
+                "FROM branch_inventory bi JOIN medications m ON m.id = bi.medication_id "
+                "WHERE bi.branch_id = :br AND m.trade_name = :n"
+            ).bindparams(br=branch_id, n=name)
+        )
+    ).one()
+    assert str(inv.cached_quantity) == "0.000"
+    assert str(inv.reorder_point) == "15.000"
+    assert str(inv.min_stock_level) == "4.500"
+    assert str(inv.max_stock_level) == "80.000"
+    assert inv.shelf_location == "A3"
+    await db_session.commit()
+
+    # 2) Idempotent partial update: only reorder_point filled -> other settings preserved
+    payload2 = _xlsx([_row(name, reorder_point="20")])
+    resp2 = await _post_import(client, csrf, branch_id, payload2, dry_run=False)
+    assert resp2.status_code == 200, resp2.text
+    assert resp2.json()["data"]["updated"] == 1
+
+    inv2 = (
+        await db_session.execute(
+            text(
+                "SELECT bi.reorder_point, bi.min_stock_level, "
+                "bi.max_stock_level, bi.shelf_location "
+                "FROM branch_inventory bi JOIN medications m ON m.id = bi.medication_id "
+                "WHERE bi.branch_id = :br AND m.trade_name = :n"
+            ).bindparams(br=branch_id, n=name)
+        )
+    ).one()
+    assert str(inv2.reorder_point) == "20.000"
+    assert str(inv2.min_stock_level) == "4.500"
+    assert str(inv2.max_stock_level) == "80.000"
+    assert inv2.shelf_location == "A3"
+
+
+async def test_import_legacy_headers_without_optional_columns(admin, branch):
+    client, csrf = admin
+    legacy_cols = [c for c in catalog_io._COLUMNS if c not in catalog_io._OPTIONAL_COLUMNS]  # noqa: SLF001
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(legacy_cols)
+    r_xlsx = _row(f"LegacyXlsx {uuid.uuid4().hex[:6]}", price_egp="5.00")
+    ws.append([r_xlsx.get(c, "") for c in legacy_cols])
+    buf = io.BytesIO()
+    wb.save(buf)
+    wb.close()
+
+    resp_xlsx = await _post_import(client, csrf, branch.id, buf.getvalue(), dry_run=False)
+    assert resp_xlsx.status_code == 200, resp_xlsx.text
+    assert resp_xlsx.json()["data"]["created"] == 1
+    assert resp_xlsx.json()["data"]["rejected"] == []
+
+    r_csv = _row(f"LegacyCsv {uuid.uuid4().hex[:6]}", price_egp="7.50")
+    csv_row = ",".join(r_csv.get(c, "") for c in legacy_cols)
+    csv_payload = ("\ufeff" + ",".join(legacy_cols) + "\n" + csv_row + "\n").encode("utf-8")
+    resp_csv = await _post_import(
+        client, csrf, branch.id, csv_payload, name="legacy.csv", dry_run=False
+    )
+    assert resp_csv.status_code == 200, resp_csv.text
+    assert resp_csv.json()["data"]["created"] == 1
+    assert resp_csv.json()["data"]["rejected"] == []
+
+
+async def test_import_rejects_bad_stock_settings_and_invalid_shelf(
+    admin, branch, db_session: AsyncSession
+):
+    client, csrf = admin
+    before = await _med_count(db_session)
+    valid_name = f"ValidBeforeBad {uuid.uuid4().hex[:6]}"
+    payload = _xlsx(
+        [
+            _row(valid_name, price_egp="10.00", shelf_location="B7"),
+            _row("Neg Reorder", reorder_point="-1"),
+            _row("Prec Min", min_stock_level="1.2345"),
+            _row("Over Max", max_stock_level="1000001"),
+            _row("Bad Shelf", shelf_location="BADSHELF"),
+            _row("Dash Shelf", shelf_location="---"),
+        ]
+    )
+    preview = await _post_import(client, csrf, branch.id, payload, dry_run=True)
+    assert preview.status_code == 200, preview.text
+    reasons = [r["reason"] for r in preview.json()["data"]["rejected"]]
+    assert reasons == [
+        "bad_reorder_point",
+        "bad_min_stock_level",
+        "bad_max_stock_level",
+        "invalid_shelf",
+        "invalid_shelf",
+    ]
+
+    # Execute aborts atomically on those rejections
+    execute = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert execute.status_code == 200, execute.text
+    assert execute.json()["data"]["aborted"] is True
+    assert await _med_count(db_session) == before
+
+
+async def test_import_round_trip_with_stock_settings_and_shelf(admin, branch):
+    client, csrf = admin
+    name = f"RoundTripSS {uuid.uuid4().hex[:6]}"
+    payload = _xlsx(
+        [
+            _row(
+                name,
+                price_egp="14.00",
+                quantity="6",
+                batch_number="B-SS-1",
+                reorder_point="10",
+                min_stock_level="3",
+                max_stock_level="50",
+                shelf_location="C12",
+            )
+        ]
+    )
+    resp = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["aborted"] is False
+
+    exported = await client.get(EXPORT, params={"branch_id": str(branch.id)})
+    assert exported.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(exported.content))
+    data_rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    cols = [str(c).lower() if c is not None else "" for c in data_rows[0]]
+    mine = [
+        {c: ("" if v is None else str(v)) for c, v in zip(cols, row, strict=False)}
+        for row in data_rows[1:]
+        if row and row[0] == name
+    ]
+    assert len(mine) == 1
+    assert mine[0]["reorder_point"] == "10.000"
+    assert mine[0]["min_stock_level"] == "3.000"
+    assert mine[0]["max_stock_level"] == "50.000"
+    assert mine[0]["shelf_location"] == "C12"
+
+    again = await _post_import(client, csrf, branch.id, _xlsx(mine), name="rt_settings.xlsx")
+    assert again.status_code == 200, again.text
+    report = again.json()["data"]
+    assert report["rejected"] == []
+    assert report["to_update"] == 1
+    assert report["batches"] == 1
+    assert report["quantity_total"] == "6.000"
