@@ -716,7 +716,7 @@ async def import_shelf_locations(
     ]
     valid = [p for p in parsed if p["ok"]]
     if dry_run:
-        names = {}
+        names: dict[uuid.UUID, tuple[str, str | None]] = {}
         if valid:
             name_rows = (
                 await session.execute(
@@ -735,8 +735,10 @@ async def import_shelf_locations(
                 {
                     "row": p["row"],
                     "medication_id": str(p["medication_id"]),
-                    "trade_name": names.get(p["medication_id"], ("?", None))[0],
-                    "trade_name_ar": names.get(p["medication_id"], ("?", None))[1],
+                    "trade_name": names.get(cast("uuid.UUID", p["medication_id"]), ("?", None))[0],
+                    "trade_name_ar": names.get(cast("uuid.UUID", p["medication_id"]), ("?", None))[
+                        1
+                    ],
                     "shelf": p["shelf"],
                 }
                 for p in valid
@@ -863,6 +865,44 @@ async def get_batch(
 
 
 # --------------------------- read models (UI screens) ---------------------------
+
+
+async def get_sellable_stock_map(
+    session: AsyncSession,
+    *,
+    branch_id: uuid.UUID,
+    medication_ids: Collection[uuid.UUID],
+) -> dict[str, Decimal]:
+    """Sellable stock (in smallest unit) per medication for one branch.
+
+    Matches ``sales_service.create_sale`` exactly: active, non-deleted,
+    non-expired (``expiry_date >= pharmacy_today()``) batches with positive
+    quantity.
+    """
+    unique_ids = list(dict.fromkeys(medication_ids))
+    if not unique_ids:
+        return {}
+    today = pharmacy_today()
+    stmt = (
+        select(
+            MedicationBatch.medication_id,
+            func.coalesce(func.sum(MedicationBatch.quantity), 0),
+        )
+        .where(
+            MedicationBatch.branch_id == branch_id,
+            MedicationBatch.medication_id.in_(unique_ids),
+            MedicationBatch.is_deleted.is_(False),
+            MedicationBatch.status == "active",
+            MedicationBatch.expiry_date >= today,
+            MedicationBatch.quantity > 0,
+        )
+        .group_by(MedicationBatch.medication_id)
+    )
+    rows = (await session.execute(stmt)).all()
+    out: dict[str, Decimal] = {str(mid): Decimal(0) for mid in unique_ids}
+    for med_id, qty in rows:
+        out[str(med_id)] = Decimal(qty)
+    return out
 
 
 async def get_shelf(
@@ -1019,10 +1059,21 @@ async def search_pos_catalog(
     if not term:
         return []
     capped = min(max(limit, 1), MAX_PAGE_SIZE)
+    today = pharmacy_today()
     rows = (await session.execute(text("""
                 SELECT m.id, m.trade_name, m.trade_name_ar,
                        COALESCE(bi.cached_quantity, 0) AS cached_quantity,
-                       bi.shelf_location
+                       bi.shelf_location,
+                       COALESCE((
+                           SELECT SUM(mb.quantity)
+                           FROM medication_batches mb
+                           WHERE mb.branch_id = :b
+                             AND mb.medication_id = m.id
+                             AND NOT mb.is_deleted
+                             AND mb.status = 'active'
+                             AND mb.expiry_date >= :today
+                             AND mb.quantity > 0
+                       ), 0) AS available_quantity
                 FROM medications m
                 LEFT JOIN branch_inventory bi
                   ON bi.branch_id = :b
@@ -1048,7 +1099,7 @@ async def search_pos_catalog(
                   )
                 ORDER BY m.trade_name
                 LIMIT :lim
-                """).bindparams(b=branch_id, q=term, lim=capped))).all()
+                """).bindparams(b=branch_id, q=term, lim=capped, today=today))).all()
     return [
         {
             "medication_id": str(row[0]),
@@ -1056,6 +1107,7 @@ async def search_pos_catalog(
             "trade_name_ar": row[2],
             "cached_quantity": str(row[3]),
             "shelf_location": row[4],
+            "available_quantity": str(row[5]),
         }
         for row in rows
     ]
@@ -1115,7 +1167,7 @@ async def list_batches(
             "received_at": b.received_at.isoformat(),
         }
         for b, trade_name, trade_name_ar in rows
-    ], int(total)
+    ], total
 
 
 # --------------------------- expiry alerts + batch reports (M4) ---------------------------

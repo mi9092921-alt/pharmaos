@@ -5,6 +5,7 @@ permissions, and the derived-cache invariant through the API path."""
 import datetime as dt
 import uuid
 from decimal import Decimal
+from typing import Any
 
 import httpx
 import pytest
@@ -26,7 +27,7 @@ from pharmaos_api.services.sales_service import SaleLine
 
 
 @pytest.fixture
-async def cashier(db_session: AsyncSession, seeded_user: dict) -> User:
+async def cashier(db_session: AsyncSession, seeded_user: dict[str, Any]) -> User:
     return (
         await db_session.execute(select(User).where(User.username == seeded_user["username"]))
     ).scalar_one()
@@ -48,7 +49,7 @@ async def _make_pos_med(
 ) -> dict[str, str]:
     """Med with box(90)/strip(30, default, barcode)/tablet(3.50) levels.
     Conversion: 1 box = 3 strips = 30 tablets; 1 strip = 10 tablets."""
-    unit_ids = {}
+    unit_ids: dict[str, uuid.UUID] = {}
     for name_ar in ("علبة", "شريط", "قرص"):
         unit_ids[name_ar] = (
             await db_session.execute(
@@ -267,7 +268,7 @@ async def _login(client: httpx.AsyncClient, username: str) -> str:
         "/api/v1/auth/login", json={"username": username, "password": "T3st@user!"}
     )
     assert r.status_code == 200, r.text
-    return r.json()["data"]["csrf_token"]
+    return str(r.json()["data"]["csrf_token"])
 
 
 async def test_scan_endpoint_returns_all_sellable_levels(
@@ -281,9 +282,15 @@ async def test_scan_endpoint_returns_all_sellable_levels(
     data = r.json()["data"]
     assert data["packaging_id"] == ids["strip_id"]  # barcode-linked level wins
     assert data["controlled_substance"] is False
+    assert data["available_quantity"] is None
     levels = data["levels"]
     assert [x["level"] for x in levels] == [1, 2, 3]
     assert [x["id"] for x in levels] == [ids["box_id"], ids["strip_id"], ids["tablet_id"]]
+    assert [Decimal(x["smallest_unit_factor"]) for x in levels] == [
+        Decimal(30),
+        Decimal(10),
+        Decimal(1),
+    ]
     assert next(x for x in levels if x["is_default_sale"])["selling_price"] == "30.00"
 
 
@@ -312,6 +319,7 @@ async def test_pos_name_search_finds_catalog_item_without_stock(
     assert response.status_code == 200, response.text
     row = next(item for item in response.json()["data"] if item["medication_id"] == ids["med_id"])
     assert row["cached_quantity"] in ("0", "0.000")
+    assert Decimal(row["available_quantity"]) == Decimal(0)
     assert row["shelf_location"] is None
 
 
@@ -402,3 +410,44 @@ async def test_pos_sale_forbidden_for_viewer(
     )
     assert r.status_code == 403
     assert r.json()["error"]["code"] == "E-AUTH-002"
+
+
+async def test_pos_scan_and_stock_report_sellable_quantity(
+    client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch
+) -> None:
+    await _login(client, await _seed_role_user(db_session, "cashier"))
+    in_stock = await _make_pos_med(db_session)
+    empty = await _make_pos_med(db_session)
+    await _stock_tablets(db_session, branch.id, in_stock["med_id"], 45)
+    # Expired batch must not count toward sellable stock.
+    db_session.add(
+        MedicationBatch(
+            branch_id=branch.id,
+            medication_id=uuid.UUID(in_stock["med_id"]),
+            batch_number=f"EXP-{uuid.uuid4().hex[:6]}",
+            expiry_date=dt.date.today() - dt.timedelta(days=1),
+            quantity=Decimal(50),
+            purchase_price=Decimal("2.00"),
+        )
+    )
+    await db_session.commit()
+
+    scan_resp = await client.get(
+        "/api/v1/pos/scan",
+        params={"barcode": in_stock["barcode"], "branch_id": str(branch.id)},
+    )
+    assert scan_resp.status_code == 200, scan_resp.text
+    assert Decimal(scan_resp.json()["data"]["available_quantity"]) == Decimal(45)
+
+    stock_resp = await client.get(
+        "/api/v1/pos/stock",
+        params=[
+            ("branch_id", str(branch.id)),
+            ("medication_ids", in_stock["med_id"]),
+            ("medication_ids", empty["med_id"]),
+        ],
+    )
+    assert stock_resp.status_code == 200, stock_resp.text
+    stock_data = stock_resp.json()["data"]
+    assert Decimal(stock_data[in_stock["med_id"]]) == Decimal(45)
+    assert Decimal(stock_data[empty["med_id"]]) == Decimal(0)

@@ -23,7 +23,7 @@ from pharmaos_api.config import get_settings as get_app_settings
 from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission, user_has_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
-from pharmaos_api.models import InvoiceItem, Medication, User
+from pharmaos_api.models import InvoiceItem, Medication, MedicationPackaging, User
 from pharmaos_api.printing.escpos import send_raw
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import (
@@ -38,6 +38,19 @@ from pharmaos_api.services import (
 router = APIRouter(prefix="/api/v1/pos", tags=["pos"])
 
 
+def _level_smallest_unit_factor(
+    packaging: list[MedicationPackaging], level: int
+) -> Decimal | None:
+    """Compute how many smallest units one unit of ``level`` contains."""
+    factor = Decimal(1)
+    for deeper in packaging:
+        if deeper.level > level:
+            if deeper.qty_in_parent is None:
+                return None
+            factor *= Decimal(deeper.qty_in_parent)
+    return factor
+
+
 @router.get("/search")
 async def search_catalog(
     branch_id: uuid.UUID = Query(),
@@ -50,6 +63,20 @@ async def search_catalog(
     return success_envelope(rows, meta={"page": 1, "total": len(rows), "per_page": len(rows)})
 
 
+@router.get("/stock")
+async def pos_stock(
+    branch_id: uuid.UUID = Query(),
+    medication_ids: list[uuid.UUID] = Query(default_factory=list),
+    session: AsyncSession = Depends(get_session),
+    _: None = Depends(require_permission("inventory.view")),
+) -> dict[str, object]:
+    """Sellable stock (in smallest unit) for the given branch and medications."""
+    stock = await inventory_service.get_sellable_stock_map(
+        session, branch_id=branch_id, medication_ids=medication_ids
+    )
+    return success_envelope({med_id: str(qty) for med_id, qty in stock.items()})
+
+
 @router.get("/scan")
 async def scan(
     barcode: str = Query(min_length=1, max_length=120),
@@ -60,18 +87,24 @@ async def scan(
     """Barcode / GS1 lookup — the fastest POS path (target < 50ms).
 
     `levels` carries every sellable packaging level (box/strip/tablet) with its
-    price so the cart can switch units without another round-trip.
-    `shelf_location` is a branch-scoped extra (None when no branch is given,
-    the branch is unknown, or the slot was never set) — the catalog stays the
-    source of truth for the medication itself.
+    price and smallest-unit factor so the cart can switch units and check stock
+    without another round-trip.
+    `shelf_location` and `available_quantity` are branch-scoped extras (None
+    when no branch is given) — the catalog stays the source of truth for the
+    medication itself.
     """
     result = await sales_service.resolve_scan_code(session, barcode)
     packaging = await catalog_service.get_packaging(session, result.medication_id)
     shelf: str | None = None
+    available_quantity: str | None = None
     if branch_id is not None:
         shelf = await inventory_service.get_shelf(
             session, branch_id=branch_id, medication_id=result.medication_id
         )
+        stock_map = await inventory_service.get_sellable_stock_map(
+            session, branch_id=branch_id, medication_ids=[result.medication_id]
+        )
+        available_quantity = str(stock_map[str(result.medication_id)])
     return success_envelope(
         {
             "medication_id": str(result.medication_id),
@@ -84,6 +117,7 @@ async def scan(
             "requires_prescription": result.requires_prescription,
             "controlled_substance": result.controlled_substance,
             "shelf_location": shelf,
+            "available_quantity": available_quantity,
             "levels": [
                 {
                     "id": str(p.id),
@@ -91,6 +125,11 @@ async def scan(
                     "name_ar": p.name_ar,
                     "selling_price": str(p.selling_price),
                     "is_default_sale": p.is_default_sale,
+                    "smallest_unit_factor": (
+                        str(factor)
+                        if (factor := _level_smallest_unit_factor(packaging, p.level)) is not None
+                        else None
+                    ),
                 }
                 for p in packaging
                 if p.is_sellable

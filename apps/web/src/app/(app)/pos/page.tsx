@@ -29,6 +29,7 @@ import {
   getCurrentCashSession,
   getInvoiceReceipt,
   getMedication,
+  getPosStock,
   getPrescription,
   type InvoiceReceipt,
   listCustomers,
@@ -105,6 +106,71 @@ const lineTotal = (l: CartLine): number => {
   return Number.isFinite(q) && q > 0 ? q * Number(l.unitPrice) : NaN;
 };
 
+const toMilli = (val: number): number => Math.round(Number(val.toFixed(3)) * 1000);
+
+const lineFactor = (l: CartLine): number => {
+  const lv = l.levels.find((x) => x.id === l.packagingId);
+  const f = lv?.smallest_unit_factor ? Number(lv.smallest_unit_factor) : NaN;
+  return Number.isFinite(f) && f > 0 ? f : 1;
+};
+
+const formatQty = (val: number): string => {
+  if (!Number.isFinite(val) || val <= 0) return '0';
+  return String(Number(val.toFixed(3)));
+};
+
+const stockKey = (branchId: string, medicationId: string) => `${branchId}:${medicationId}`;
+
+function mergeStockMap(
+  prev: Record<string, number>,
+  branchId: string,
+  fresh: Record<string, string>,
+): Record<string, number> {
+  const next = { ...prev };
+  for (const [id, qty] of Object.entries(fresh)) {
+    const n = Number(qty);
+    if (Number.isFinite(n)) next[stockKey(branchId, id)] = n;
+  }
+  return next;
+}
+
+interface LineStockIssue {
+  insufficient: boolean;
+  availableFormatted: string;
+}
+
+function computeStockIssues(
+  cart: CartLine[],
+  branchId: string,
+  stockByMed: Record<string, number>,
+): LineStockIssue[] {
+  const neededMilliByMed: Record<string, number> = {};
+  for (const l of cart) {
+    const q = Number(l.qty);
+    if (!Number.isFinite(q) || q <= 0) continue;
+    const needed = toMilli(q * lineFactor(l));
+    neededMilliByMed[l.medicationId] = (neededMilliByMed[l.medicationId] ?? 0) + needed;
+  }
+  return cart.map((l) => {
+    const availableSmallest = branchId ? stockByMed[stockKey(branchId, l.medicationId)] : undefined;
+    if (availableSmallest === undefined || !Number.isFinite(availableSmallest)) {
+      return { insufficient: false, availableFormatted: '' };
+    }
+    const q = Number(l.qty);
+    const factor = lineFactor(l);
+    const neededMilli = neededMilliByMed[l.medicationId] ?? 0;
+    const availableMilli = toMilli(availableSmallest);
+    const insufficient =
+      Number.isFinite(q) && q > 0 ? neededMilli > availableMilli : availableMilli <= 0;
+    const availableInLineUnit =
+      factor > 0 ? Math.max(0, availableSmallest) / factor : availableSmallest;
+    return {
+      insufficient,
+      availableFormatted: formatQty(availableInLineUnit),
+    };
+  });
+}
+
 /**
  * POS (P1-M8) — mouse-free, scan-first flow.
  * The scan box stays focused; a hardware scanner types the code and sends
@@ -136,6 +202,28 @@ export default function PosPage() {
   const [ddiChecking, setDdiChecking] = useState(false);
   const [ddiModalOpen, setDdiModalOpen] = useState(false);
   const [ddiAckToken, setDdiAckToken] = useState<string | null>(null);
+  const [stockByMed, setStockByMed] = useState<Record<string, number>>({});
+  const [checkingPay, setCheckingPay] = useState(false);
+
+  useEffect(() => {
+    if (!branchId || cart.length === 0) return;
+    const missing = [...new Set(cart.map((l) => l.medicationId))].filter(
+      (id) => stockByMed[stockKey(branchId, id)] === undefined,
+    );
+    if (missing.length === 0) return;
+    let cancelled = false;
+    void getPosStock(branchId, missing)
+      .then((fresh) => {
+        if (cancelled) return;
+        setStockByMed((prev) => mergeStockMap(prev, branchId, fresh));
+      })
+      .catch(() => {
+        // Server sale endpoint remains authoritative if stock refresh fails.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [branchId, cart, stockByMed]);
 
   const ddiBasketKey = cart
     .map((line) => `${line.medicationId}:${line.packagingId}:${line.qty}`)
@@ -192,6 +280,12 @@ export default function PosPage() {
   };
 
   const addFromScan = (scan: PosScan) => {
+    if (branchId && scan.available_quantity !== undefined && scan.available_quantity !== null) {
+      const avail = Number(scan.available_quantity);
+      if (Number.isFinite(avail)) {
+        setStockByMed((prev) => ({ ...prev, [stockKey(branchId, scan.medication_id)]: avail }));
+      }
+    }
     addLine(
       {
         medicationId: scan.medication_id,
@@ -292,7 +386,7 @@ export default function PosPage() {
         trade_name: r.trade_name,
         trade_name_ar: r.trade_name_ar,
         shelf_location: r.shelf_location,
-        on_hand: r.cached_quantity,
+        on_hand: r.available_quantity ?? r.cached_quantity,
       }));
       setResults(found);
       setResultIdx(0);
@@ -320,6 +414,22 @@ export default function PosPage() {
         toast.error(t('pos.no_sellable'));
         return;
       }
+      if (branchId && hit?.on_hand !== undefined) {
+        const avail = Number(hit.on_hand);
+        if (Number.isFinite(avail)) {
+          setStockByMed((prev) => ({ ...prev, [stockKey(branchId, detail.id)]: avail }));
+        }
+      }
+      const factorFor = (targetLevel: number): string | null => {
+        let factor = 1;
+        for (const pkg of detail.packaging) {
+          if (pkg.level > targetLevel) {
+            if (pkg.qty_in_parent === null) return null;
+            factor *= Number(pkg.qty_in_parent);
+          }
+        }
+        return String(factor);
+      };
       addLine(
         {
           medicationId: detail.id,
@@ -331,6 +441,7 @@ export default function PosPage() {
             name_ar: p.name_ar,
             selling_price: p.selling_price,
             is_default_sale: p.is_default_sale,
+            smallest_unit_factor: factorFor(p.level),
           })),
           packagingId: def.id,
           unitName: def.name_ar,
@@ -371,6 +482,8 @@ export default function PosPage() {
   const totals = cart.map(lineTotal);
   const hasInvalidQty = totals.some((x) => !Number.isFinite(x));
   const hasUnlinkedRx = cart.some((l) => l.requiresPrescription && !l.prescriptionItemId);
+  const stockIssues = computeStockIssues(cart, branchId, stockByMed);
+  const hasInsufficientStock = stockIssues.some((x) => x.insufficient);
   const clientTotal = totals.reduce((a, x) => a + (Number.isFinite(x) ? x : 0), 0);
   // P2-M5 (C3) — loyalty redemption: 10 pts = 1 currency unit, capped by the
   // customer's balance and the sale total. effectiveRedeem clamps stale input
@@ -410,7 +523,7 @@ export default function PosPage() {
   };
 
   const openPay = async () => {
-    if (cart.length === 0) return;
+    if (cart.length === 0 || checkingPay) return;
     if (hasInvalidQty) {
       toast.error(t('pos.invalid_qty'));
       return;
@@ -419,14 +532,37 @@ export default function PosPage() {
       toast.error(t('pos.rx_missing_hint'));
       return;
     }
-    if (!ddiAckToken) {
-      const checkRes = ddiResult ?? (await runDdiCheck({ openModalIfAlerts: false }));
-      if (checkRes && checkRes.alerts.length > 0) {
-        setDdiModalOpen(true);
-        return;
-      }
+    if (hasInsufficientStock) {
+      toast.error(t('errors.E-STK-001'));
+      return;
     }
-    setPayOpen(true);
+    setCheckingPay(true);
+    try {
+      const medIds = [...new Set(cart.map((l) => l.medicationId))];
+      if (branchId && medIds.length > 0) {
+        try {
+          const fresh = await getPosStock(branchId, medIds);
+          const updatedStock = mergeStockMap(stockByMed, branchId, fresh);
+          setStockByMed(updatedStock);
+          if (computeStockIssues(cart, branchId, updatedStock).some((x) => x.insufficient)) {
+            toast.error(t('errors.E-STK-001'));
+            return;
+          }
+        } catch {
+          // Server sale endpoint remains authoritative if stock refresh fails.
+        }
+      }
+      if (!ddiAckToken) {
+        const checkRes = ddiResult ?? (await runDdiCheck({ openModalIfAlerts: false }));
+        if (checkRes && checkRes.alerts.length > 0) {
+          setDdiModalOpen(true);
+          return;
+        }
+      }
+      setPayOpen(true);
+    } finally {
+      setCheckingPay(false);
+    }
   };
 
   const newSale = () => {
@@ -442,6 +578,7 @@ export default function PosPage() {
     setDdiResult(null);
     setDdiAckToken(null);
     setDdiModalOpen(false);
+    setStockByMed({});
     setScanVal('');
     setResults(null);
     focusScan();
@@ -533,7 +670,7 @@ export default function PosPage() {
       }
       if (e.key === 'F4') {
         e.preventDefault();
-        openPay();
+        void openPay();
         return;
       }
       if (e.key === 'F6') {
@@ -704,124 +841,149 @@ export default function PosPage() {
           {cart.length === 0 ? (
             <p className="py-10 text-center text-sm text-slate-500">{t('pos.empty_cart')}</p>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
-                  <th className="p-2 text-start">#</th>
-                  <th className="p-2 text-start">{t('inventory.medication')}</th>
-                  <th className="p-2 text-start">{t('pos.unit')}</th>
-                  <th className="p-2 text-start">{t('pos.qty')}</th>
-                  <th className="p-2 text-start">{t('pos.unit_price')}</th>
-                  <th className="p-2 text-start">{t('pos.line_total')}</th>
-                  <th className="p-2"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {cart.map((l, i) => {
-                  const total = lineTotal(l);
-                  return (
-                    <tr
-                      key={`${l.medicationId}:${l.packagingId}`}
-                      onClick={() => setSel(i)}
-                      className={`cursor-default border-b border-border/60 ${
-                        i === sel ? 'bg-primary-50/70' : ''
-                      }`}
-                    >
-                      <td className="p-2 text-xs text-slate-400">{i + 1}</td>
-                      <td className="p-2 font-medium text-slate-800">
-                        {l.name}
-                        {l.shelfLocation && (
-                          <Badge
-                            tone="neutral"
-                            className="ms-2 tabular-nums"
-                            title={t('inventory.shelf')}
+            <>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-xs text-slate-500">
+                    <th className="p-2 text-start">#</th>
+                    <th className="p-2 text-start">{t('inventory.medication')}</th>
+                    <th className="p-2 text-start">{t('pos.unit')}</th>
+                    <th className="p-2 text-start">{t('pos.qty')}</th>
+                    <th className="p-2 text-start">{t('pos.unit_price')}</th>
+                    <th className="p-2 text-start">{t('pos.line_total')}</th>
+                    <th className="p-2"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cart.map((l, i) => {
+                    const total = lineTotal(l);
+                    const stockIssue = stockIssues[i];
+                    return (
+                      <tr
+                        key={`${l.medicationId}:${l.packagingId}`}
+                        onClick={() => setSel(i)}
+                        className={`cursor-default border-b border-border/60 ${
+                          stockIssue?.insufficient
+                            ? 'bg-red-50/70'
+                            : i === sel
+                              ? 'bg-primary-50/70'
+                              : ''
+                        }`}
+                      >
+                        <td className="p-2 text-xs text-slate-400">{i + 1}</td>
+                        <td className="p-2 font-medium text-slate-800">
+                          {l.name}
+                          {l.shelfLocation && (
+                            <Badge
+                              tone="neutral"
+                              className="ms-2 tabular-nums"
+                              title={t('inventory.shelf')}
+                            >
+                              {l.shelfLocation}
+                            </Badge>
+                          )}
+                          {l.controlled && (
+                            <Badge tone="danger" className="ms-2">
+                              {t('catalog.controlled')}
+                            </Badge>
+                          )}
+                          {l.requiresPrescription &&
+                            (l.prescriptionItemId ? (
+                              <button
+                                type="button"
+                                title={
+                                  l.prescriptionRemainingHint
+                                    ? `${t('prescriptions.remaining')}: ${l.prescriptionRemainingHint}`
+                                    : undefined
+                                }
+                                className="ms-2 inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-success hover:bg-green-200"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRxPickerFor(i);
+                                }}
+                              >
+                                ✓ {t('pos.rx_linked')}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="ms-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-warning hover:bg-amber-200"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setRxPickerFor(i);
+                                }}
+                              >
+                                {t('pos.rx_choose')}
+                              </button>
+                            ))}
+                          {stockIssue?.insufficient && (
+                            <p className="mt-1 text-xs font-medium text-danger">
+                              {t('pos.insufficient_stock_line', {
+                                available: stockIssue.availableFormatted,
+                                unit: l.unitName,
+                              })}
+                            </p>
+                          )}
+                        </td>
+                        <td className="p-2">
+                          <Select
+                            className="h-8"
+                            value={l.packagingId}
+                            onChange={(e) => switchUnit(i, e.target.value)}
                           >
-                            {l.shelfLocation}
-                          </Badge>
-                        )}
-                        {l.controlled && (
-                          <Badge tone="danger" className="ms-2">
-                            {t('catalog.controlled')}
-                          </Badge>
-                        )}
-                        {l.requiresPrescription &&
-                          (l.prescriptionItemId ? (
-                            <button
-                              type="button"
-                              title={
-                                l.prescriptionRemainingHint
-                                  ? `${t('prescriptions.remaining')}: ${l.prescriptionRemainingHint}`
-                                  : undefined
-                              }
-                              className="ms-2 inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-success hover:bg-green-200"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setRxPickerFor(i);
-                              }}
-                            >
-                              ✓ {t('pos.rx_linked')}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="ms-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-warning hover:bg-amber-200"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setRxPickerFor(i);
-                              }}
-                            >
-                              {t('pos.rx_choose')}
-                            </button>
-                          ))}
-                      </td>
-                      <td className="p-2">
-                        <Select
-                          className="h-8"
-                          value={l.packagingId}
-                          onChange={(e) => switchUnit(i, e.target.value)}
-                        >
-                          {l.levels.map((lv) => (
-                            <option key={lv.id} value={lv.id}>
-                              {lv.name_ar}
-                            </option>
-                          ))}
-                        </Select>
-                      </td>
-                      <td className="p-2">
-                        <div className="flex items-center gap-1">
-                          <Button size="sm" variant="outline" onClick={() => bumpQty(i, -1)}>
-                            −
-                          </Button>
-                          <Input
-                            className="h-8 w-16 text-center"
-                            inputMode="decimal"
-                            value={l.qty}
-                            onChange={(e) => setQty(i, e.target.value)}
-                          />
-                          <Button size="sm" variant="outline" onClick={() => bumpQty(i, 1)}>
-                            +
-                          </Button>
-                        </div>
-                      </td>
-                      <td className="p-2 tabular-nums text-slate-600">{l.unitPrice}</td>
-                      <td className="p-2 tabular-nums font-semibold text-slate-800">
-                        {Number.isFinite(total) ? total.toFixed(2) : '—'}
-                      </td>
-                      <td className="p-2">
-                        <button
-                          type="button"
-                          className="text-danger hover:underline"
-                          aria-label={t('pos.remove')}
-                          onClick={() => removeLine(i)}
-                        >
-                          ✕
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                            {l.levels.map((lv) => (
+                              <option key={lv.id} value={lv.id}>
+                                {lv.name_ar}
+                              </option>
+                            ))}
+                          </Select>
+                        </td>
+                        <td className="p-2">
+                          <div className="flex items-center gap-1">
+                            <Button size="sm" variant="outline" onClick={() => bumpQty(i, -1)}>
+                              −
+                            </Button>
+                            <Input
+                              className={`h-8 w-16 text-center ${
+                                stockIssue?.insufficient ? 'border-red-400 text-danger' : ''
+                              }`}
+                              inputMode="decimal"
+                              value={l.qty}
+                              onChange={(e) => setQty(i, e.target.value)}
+                            />
+                            <Button size="sm" variant="outline" onClick={() => bumpQty(i, 1)}>
+                              +
+                            </Button>
+                          </div>
+                        </td>
+                        <td className="p-2 tabular-nums text-slate-600">{l.unitPrice}</td>
+                        <td className="p-2 tabular-nums font-semibold text-slate-800">
+                          {Number.isFinite(total) ? total.toFixed(2) : '—'}
+                        </td>
+                        <td className="p-2">
+                          <button
+                            type="button"
+                            className="text-danger hover:underline"
+                            aria-label={t('pos.remove')}
+                            onClick={() => removeLine(i)}
+                          >
+                            ✕
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {hasInsufficientStock && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-[var(--radius-md)] border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-danger"
+                >
+                  {t('errors.E-STK-001')}
+                </div>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
@@ -929,8 +1091,14 @@ export default function PosPage() {
           </div>
           <Button
             size="lg"
-            disabled={cart.length === 0 || hasInvalidQty || hasUnlinkedRx}
-            onClick={openPay}
+            disabled={
+              cart.length === 0 ||
+              hasInvalidQty ||
+              hasUnlinkedRx ||
+              hasInsufficientStock ||
+              checkingPay
+            }
+            onClick={() => void openPay()}
           >
             {t('pos.pay')}
           </Button>
@@ -1031,8 +1199,21 @@ export default function PosPage() {
           onDone={(info) => {
             setPayOpen(false);
             setDone(info);
+            setStockByMed({});
             qc.invalidateQueries({ queryKey: ['cash-current', branchId] }); // drawer summary moved
             void startPrintFlow(info);
+          }}
+          onStockError={() => {
+            setPayOpen(false);
+            const medIds = [...new Set(cart.map((l) => l.medicationId))];
+            if (branchId && medIds.length > 0) {
+              void getPosStock(branchId, medIds)
+                .then((fresh) => {
+                  setStockByMed((prev) => mergeStockMap(prev, branchId, fresh));
+                })
+                .catch(() => {});
+            }
+            focusScan();
           }}
         />
       )}
@@ -1386,6 +1567,7 @@ function PaymentModal({
   ddiAckToken,
   onClose,
   onDone,
+  onStockError,
 }: {
   branchId: string;
   cart: CartLine[];
@@ -1397,6 +1579,7 @@ function PaymentModal({
   ddiAckToken: string | null;
   onClose: () => void;
   onDone: (info: DoneInfo) => void;
+  onStockError: () => void;
 }) {
   const [method, setMethod] = useState<'cash' | 'card'>('cash');
   const [tendered, setTendered] = useState('');
@@ -1442,7 +1625,13 @@ function PaymentModal({
         taxAmount: result.tax_amount,
       });
     },
-    onError: (e) => toast.error(t(`errors.${errCode(e)}`)),
+    onError: (e) => {
+      const code = errCode(e);
+      toast.error(t(`errors.${code}`));
+      if (code === 'E-STK-001' || code === 'E-STK-002') {
+        onStockError();
+      }
+    },
   });
 
   const tenderedNum = Number(tendered);

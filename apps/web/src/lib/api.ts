@@ -705,6 +705,7 @@ export interface PosSearchItem {
   trade_name: string;
   trade_name_ar: string | null;
   cached_quantity: string;
+  available_quantity?: string;
   shelf_location: string | null;
 }
 
@@ -713,12 +714,21 @@ export function searchPosMedications(branchId: string, term: string) {
   return apiFetch<PosSearchItem[]>(`/api/v1/pos/search?${params.toString()}`);
 }
 
+export function getPosStock(branchId: string, medicationIds: string[]) {
+  const params = new URLSearchParams({ branch_id: branchId });
+  for (const id of medicationIds) {
+    params.append('medication_ids', id);
+  }
+  return apiFetch<Record<string, string>>(`/api/v1/pos/stock?${params.toString()}`);
+}
+
 export interface PosLevel {
   id: string;
   level: number;
   name_ar: string;
   selling_price: string;
   is_default_sale: boolean;
+  smallest_unit_factor?: string | null;
 }
 
 export interface PosScan {
@@ -733,6 +743,8 @@ export interface PosScan {
   controlled_substance: boolean;
   /** Branch-scoped shelf slot (None when no branch given / never slotted). */
   shelf_location: string | null;
+  /** Branch-scoped sellable stock in smallest unit (None when no branch given). */
+  available_quantity?: string | null;
   levels: PosLevel[];
 }
 
