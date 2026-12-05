@@ -38,9 +38,7 @@ from pharmaos_api.services import (
 router = APIRouter(prefix="/api/v1/pos", tags=["pos"])
 
 
-def _level_smallest_unit_factor(
-    packaging: list[MedicationPackaging], level: int
-) -> Decimal | None:
+def _level_smallest_unit_factor(packaging: list[MedicationPackaging], level: int) -> Decimal | None:
     """Compute how many smallest units one unit of ``level`` contains."""
     factor = Decimal(1)
     for deeper in packaging:
