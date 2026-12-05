@@ -964,7 +964,15 @@ async def list_inventory(
                        bi.min_stock_level, bi.max_stock_level, bi.reorder_point,
                        bi.shelf_location,
                        ({_LOW_THRESHOLD} > 0
-                        AND bi.cached_quantity <= {_LOW_THRESHOLD}) AS low_stock
+                        AND bi.cached_quantity <= {_LOW_THRESHOLD}) AS low_stock,
+                       (
+                           SELECT mp.selling_price
+                           FROM medication_packaging mp
+                           WHERE mp.medication_id = m.id
+                             AND NOT mp.is_deleted
+                           ORDER BY mp.is_default_sale DESC, mp.is_sellable DESC, mp.level ASC
+                           LIMIT 1
+                       ) AS selling_price
                 FROM branch_inventory bi JOIN medications m ON m.id = bi.medication_id
                 WHERE {where_sql}
                 ORDER BY {order_sql}
@@ -985,6 +993,7 @@ async def list_inventory(
                 "reorder_point": str(r[6]) if r[6] is not None else None,
                 "shelf_location": r[7],
                 "low_stock": bool(r[8]),
+                "selling_price": str(r[9]) if r[9] is not None else None,
             }
             for r in rows
         ],

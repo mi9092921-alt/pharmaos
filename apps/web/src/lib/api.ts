@@ -467,6 +467,7 @@ export interface InventoryRow {
   reorder_point: string | null;
   shelf_location: string | null;
   low_stock: boolean;
+  selling_price: string | null;
 }
 
 export interface Batch {

@@ -548,3 +548,46 @@ async def test_list_inventory_exposes_max_stock_level(admin, branch, db_session:
     assert listed.status_code == 200, listed.text
     row = next(x for x in listed.json()["data"] if x["medication_id"] == med_id)
     assert Decimal(row["max_stock_level"]) == 100  # NUMERIC serializes "100.000"
+
+
+async def test_list_inventory_exposes_selling_price(admin, branch, db_session: AsyncSession):
+    """Inventory table exposes the default sale packaging price (or None when unpriced)."""
+    client, csrf = admin
+    unit_id = await _unit_id(db_session)
+
+    med_priced = Medication(trade_name=f"Priced {uuid.uuid4().hex[:6]}", trade_name_ar="دواء مسعر")
+    med_unpriced_id = await _make_med(db_session, trade_name_ar="دواء بلا سعر")
+    db_session.add(med_priced)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            MedicationPackaging(
+                medication_id=med_priced.id,
+                level=1,
+                unit_id=unit_id,
+                name_ar="علبة",
+                selling_price=Decimal("90.00"),
+                is_default_sale=False,
+            ),
+            MedicationPackaging(
+                medication_id=med_priced.id,
+                level=2,
+                unit_id=unit_id,
+                name_ar="شريط",
+                qty_in_parent=Decimal("3"),
+                selling_price=Decimal("30.00"),
+                is_default_sale=True,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    for mid in (str(med_priced.id), med_unpriced_id):
+        r = await _receive(client, csrf, branch_id=str(branch.id), medication_id=mid)
+        assert r.status_code == 200, r.text
+
+    listed = await client.get("/api/v1/inventory", params={"branch_id": str(branch.id)})
+    assert listed.status_code == 200, listed.text
+    by_id = {x["medication_id"]: x for x in listed.json()["data"]}
+    assert by_id[str(med_priced.id)]["selling_price"] == "30.00"
+    assert by_id[med_unpriced_id]["selling_price"] is None

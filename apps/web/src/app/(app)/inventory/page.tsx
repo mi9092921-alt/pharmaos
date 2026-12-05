@@ -45,6 +45,7 @@ import {
   updateStockSettings,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { formatMoney } from '@/lib/format';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
 
@@ -84,6 +85,8 @@ export default function InventoryPage() {
     return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
   }
 
+  const currencyCode = branches.find((b) => b.id === branchId)?.currency_code ?? 'EGP';
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -115,6 +118,7 @@ export default function InventoryPage() {
       {tab === 'stock' && (
         <StockTab
           branchId={branchId}
+          currencyCode={currencyCode}
           canReceive={canReceive}
           canAdjust={canAdjust}
           canEdit={canEdit}
@@ -128,11 +132,13 @@ export default function InventoryPage() {
 
 function StockTab({
   branchId,
+  currencyCode,
   canReceive,
   canAdjust,
   canEdit,
 }: {
   branchId: string;
+  currencyCode: string;
   canReceive: boolean;
   canAdjust: boolean;
   canEdit: boolean;
@@ -245,6 +251,7 @@ function StockTab({
                   <th className="p-2 text-start">{t('inventory.on_hand')}</th>
                   <th className="p-2 text-start">{t('inventory.reorder_point')}</th>
                   <th className="p-2 text-start">{t('inventory.shelf')}</th>
+                  <th className="p-2 text-start">{t('inventory.price')}</th>
                   <th className="p-2 text-start"></th>
                 </tr>
               </thead>
@@ -271,6 +278,9 @@ function StockTab({
                       ) : (
                         <span className="text-xs text-slate-400">{t('inventory.no_location')}</span>
                       )}
+                    </td>
+                    <td className="p-2 tabular-nums text-slate-800">
+                      {r.selling_price !== null ? formatMoney(r.selling_price, currencyCode) : '—'}
                     </td>
                     <td className="flex flex-wrap justify-end gap-1 p-2">
                       {canEdit && (
