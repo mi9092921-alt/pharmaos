@@ -332,11 +332,15 @@ def _rows_from_xlsx_bytes(raw: bytes) -> list[dict[str, str]]:
     ws = wb.worksheets[0]
     iterator = ws.iter_rows(values_only=True)
     header = [str(h).strip().lower() if h is not None else "" for h in next(iterator)]
-    required = [c for c in catalog_io._COLUMNS if c not in catalog_io._OPTIONAL_COLUMNS]  # noqa: SLF001
+    required = [
+        c for c in catalog_io._COLUMNS if c not in catalog_io._OPTIONAL_COLUMNS
+    ]  # noqa: SLF001
     missing = [c for c in required if c not in header]
     if missing:
         raise ValueError(f"missing columns: {missing}")
-    idx = {name: header.index(name) for name in catalog_io._COLUMNS if name in header}  # noqa: SLF001
+    idx = {
+        name: header.index(name) for name in catalog_io._COLUMNS if name in header
+    }  # noqa: SLF001
     rows: list[dict[str, str]] = []
     for values in iterator:
         if all(v is None or str(v).strip() == "" for v in values):
@@ -362,7 +366,9 @@ def _rows_from_xlsx_bytes(raw: bytes) -> list[dict[str, str]]:
 def _rows_from_csv_bytes(raw: bytes) -> list[dict[str, str]]:
     """CSV twin of the xlsx parser — utf-8-sig (BOM) like the catalog seeder."""
     reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
-    required = [c for c in catalog_io._COLUMNS if c not in catalog_io._OPTIONAL_COLUMNS]  # noqa: SLF001
+    required = [
+        c for c in catalog_io._COLUMNS if c not in catalog_io._OPTIONAL_COLUMNS
+    ]  # noqa: SLF001
     missing = [c for c in required if c not in (reader.fieldnames or [])]
     if missing:
         raise ValueError(f"missing columns: {missing}")

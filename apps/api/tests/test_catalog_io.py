@@ -752,7 +752,9 @@ async def test_import_stock_settings_and_shelf_optional_without_quantity(
 
 async def test_import_legacy_headers_without_optional_columns(admin, branch):
     client, csrf = admin
-    legacy_cols = [c for c in catalog_io._COLUMNS if c not in catalog_io._OPTIONAL_COLUMNS]  # noqa: SLF001
+    legacy_cols = [
+        c for c in catalog_io._COLUMNS if c not in catalog_io._OPTIONAL_COLUMNS
+    ]  # noqa: SLF001
 
     wb = openpyxl.Workbook()
     ws = wb.active
