@@ -30,6 +30,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.config import get_settings as get_app_settings
 from pharmaos_api.deps import user_has_permission
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import (
@@ -299,6 +300,15 @@ class DdiDataset:
             candidate_pairs={key: tuple(value) for key, value in candidates_by_pair.items()},
         )
 
+    def approved_ingredient_ids(self) -> list[str]:
+        """Return unique ingredient IDs participating in approved interactions."""
+
+        ids: set[str] = set()
+        for first, second in self.approved_pairs:
+            ids.add(first)
+            ids.add(second)
+        return sorted(ids)
+
     def resolve_ingredient_names(self, names: Iterable[str]) -> list[str]:
         """Resolve only unambiguous exact catalog names; never fuzzy-match."""
 
@@ -309,6 +319,105 @@ class DdiDataset:
             if len(matches) == 1:
                 resolved.append(matches[0])
         return _unique_strings(resolved)
+
+    def resolve_scientific_name_ingredients(self, scientific_name: str | None) -> list[str]:
+        """Resolve exact active ingredients from a single or combination scientific name."""
+
+        if not scientific_name or not scientific_name.strip():
+            return []
+        parts = _SPLIT_COMBINATION_RE.split(scientific_name)
+        resolved: list[str] = []
+        for raw_part in parts:
+            part = raw_part.strip()
+            if not part:
+                continue
+            ing_id = self._resolve_single_ingredient_phrase(part)
+            if ing_id:
+                resolved.append(ing_id)
+        return _unique_strings(resolved)
+
+    def _resolve_single_ingredient_phrase(self, phrase: str) -> str | None:
+        cleaned = _PARENTHETICAL_RE.sub(" ", phrase).strip()
+        if not cleaned:
+            return None
+
+        # 1. Exact Arabic generic synonym
+        ar_stripped = _strip_arabic_strength(cleaned)
+        canonical_from_ar = _ARABIC_INGREDIENT_SYNONYMS.get(
+            cleaned.casefold()
+        ) or _ARABIC_INGREDIENT_SYNONYMS.get(ar_stripped.casefold())
+        if canonical_from_ar:
+            hit = self._lookup_exact_key(_identity_name_key(canonical_from_ar))
+            if hit:
+                return hit
+
+        # 2. Exact catalog match or exact INN->USAN synonym
+        for candidate in (cleaned, _strip_strength_and_salts(cleaned)):
+            if not candidate:
+                continue
+            key = _identity_name_key(candidate)
+            if not key:
+                continue
+            synonym = _SCIENTIFIC_SYNONYMS.get(key)
+            if synonym:
+                hit = self._lookup_exact_key(_identity_name_key(synonym))
+                if hit:
+                    return hit
+            hit = self._lookup_exact_key(key)
+            if hit:
+                return hit
+        return None
+
+    def _lookup_exact_key(self, key: str) -> str | None:
+        if not key:
+            return None
+        matches = self.ingredient_name_index.get(key, ())
+        if len(matches) == 1:
+            return matches[0]
+        return None
+
+    def search_ingredients(self, query: str, *, limit: int = 30) -> list[dict[str, str]]:
+        """Search global ingredients by exact/prefix/substring, prioritizing approved DDI ones."""
+
+        q_raw = query.strip()
+        if not q_raw:
+            approved_ids = self.approved_ingredient_ids()
+            items = [
+                {"ingredient_id": ing_id, "name": self.ingredient_names[ing_id]}
+                for ing_id in approved_ids
+                if ing_id in self.ingredient_names
+            ]
+            items.sort(key=lambda item: item["name"])
+            return items[:limit]
+
+        q_lower = q_raw.casefold()
+        canonical_ar = _ARABIC_INGREDIENT_SYNONYMS.get(q_lower)
+        q_norm = _identity_name_key(canonical_ar or q_raw)
+        synonym = _SCIENTIFIC_SYNONYMS.get(q_norm)
+        search_terms = [t for t in (_identity_name_key(synonym) if synonym else "", q_norm) if t]
+        approved_set = set(self.approved_ingredient_ids())
+
+        scored: list[tuple[int, int, str, str]] = []
+        for ing_id, name in self.ingredient_names.items():
+            name_norm = _identity_name_key(name)
+            rank: int | None = None
+            for term in search_terms:
+                if name_norm == term:
+                    rank = 0
+                    break
+                if name_norm.startswith(term):
+                    rank = 1 if rank is None else min(rank, 1)
+                elif term in name_norm or q_lower in name.casefold():
+                    rank = 2 if rank is None else min(rank, 2)
+            if rank is not None:
+                approved_prio = 0 if ing_id in approved_set else 1
+                scored.append((rank, approved_prio, name.casefold(), ing_id))
+
+        scored.sort()
+        return [
+            {"ingredient_id": ing_id, "name": self.ingredient_names[ing_id]}
+            for _, _, _, ing_id in scored[:limit]
+        ]
 
     def check(
         self,
@@ -367,12 +476,14 @@ class DdiDataset:
             if first != second
         }
         approved = [
-            self._interaction_payload(self.approved_pairs[pair], pair)
+            self._interaction_payload(self.approved_pairs[pair], pair, self.ingredient_names)
             for pair in sorted(basket_pairs & self.approved_pairs.keys())
         ]
         test_warnings = (
             [
-                self._interaction_payload(self.test_warning_pairs[pair], pair)
+                self._interaction_payload(
+                    self.test_warning_pairs[pair], pair, self.ingredient_names
+                )
                 for pair in sorted(basket_pairs & self.test_warning_pairs.keys())
             ]
             if allow_test_warnings
@@ -380,7 +491,9 @@ class DdiDataset:
         )
         source_warnings = (
             [
-                self._interaction_payload(self.source_warning_pairs[pair], pair)
+                self._interaction_payload(
+                    self.source_warning_pairs[pair], pair, self.ingredient_names
+                )
                 for pair in sorted(
                     basket_pairs
                     & self.source_warning_pairs.keys()
@@ -392,7 +505,7 @@ class DdiDataset:
             else []
         )
         review_required = [
-            self._interaction_payload(record, pair)
+            self._interaction_payload(record, pair, self.ingredient_names)
             for pair in sorted(basket_pairs & self.candidate_pairs.keys())
             for record in self.candidate_pairs[pair]
         ]
@@ -436,11 +549,18 @@ class DdiDataset:
         }
 
     @staticmethod
-    def _interaction_payload(record: dict[str, Any], pair: tuple[str, str]) -> dict[str, Any]:
+    def _interaction_payload(
+        record: dict[str, Any],
+        pair: tuple[str, str],
+        ingredient_names: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        names = ingredient_names or {}
         return {
             "interaction_id": record.get("interaction_id") or record.get("candidate_id"),
             "ingredient_a": pair[0],
             "ingredient_b": pair[1],
+            "ingredient_a_name": record.get("ingredient_a_name") or names.get(pair[0]),
+            "ingredient_b_name": record.get("ingredient_b_name") or names.get(pair[1]),
             "severity": record.get("severity"),
             "clinical_effect": record.get("clinical_effect"),
             "mechanism": record.get("mechanism"),
@@ -916,38 +1036,269 @@ async def verify_and_consume_ack_in_sale(
         raise ApiError(ErrorCode.DDI_ACK_MISMATCH, 409)
 
 
+_SPLIT_COMBINATION_RE = re.compile(r"\s*(?:[+/,&;]|\band\b|\bwith\b)\s*", re.IGNORECASE)
+_PARENTHETICAL_RE = re.compile(r"\([^)]*\)")
+_STRENGTH_TOKEN_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|ug|g|gm|ml|l|iu|%|meq|mmol)?\b", re.IGNORECASE
+)
+_ARABIC_STRENGTH_RE = re.compile(r"[\d٠-٩]+(?:\.[\d٠-٩]+)?\s*(?:مجم|جم|مل|مكروجرام|%)?")
+
+_SALT_SUFFIXES: tuple[str, ...] = (
+    "sodium succinate",
+    "dihydrochloride",
+    "hydrochloride",
+    "dipropionate",
+    "monohydrate",
+    "trihydrate",
+    "dihydrate",
+    "bitartrate",
+    "tromethamine",
+    "anhydrous",
+    "dipotassium",
+    "disodium",
+    "propionate",
+    "succinate",
+    "phosphate",
+    "potassium",
+    "magnesium",
+    "fumarate",
+    "sulphate",
+    "sulfate",
+    "tartrate",
+    "mesylate",
+    "besylate",
+    "tosylate",
+    "gluconate",
+    "palmitate",
+    "stearate",
+    "benzoate",
+    "chloride",
+    "maleate",
+    "citrate",
+    "acetate",
+    "valerate",
+    "furoate",
+    "bromide",
+    "nitrate",
+    "lactate",
+    "calcium",
+    "sodium",
+    "hcl",
+)
+
+
+def _strip_strength_and_salts(phrase: str) -> str:
+    text_val = _STRENGTH_TOKEN_RE.sub(" ", phrase).strip()
+    text_val = re.sub(r"\s+", " ", text_val).casefold()
+    changed = True
+    while changed and text_val:
+        changed = False
+        for suffix in _SALT_SUFFIXES:
+            if text_val.endswith(f" {suffix}"):
+                text_val = text_val[: -len(suffix) - 1].strip()
+                changed = True
+                break
+    return text_val
+
+
+def _strip_arabic_strength(phrase: str) -> str:
+    return re.sub(r"\s+", " ", _ARABIC_STRENGTH_RE.sub(" ", phrase)).strip()
+
+
+_SCIENTIFIC_SYNONYMS: dict[str, str] = {
+    "salbutamol": "albuterol",
+    "paracetamol": "acetaminophen",
+    "clavulanicacid": "clavulanate",
+    "frusemide": "furosemide",
+    "lignocaine": "lidocaine",
+    "adrenaline": "epinephrine",
+    "noradrenaline": "norepinephrine",
+    "vitaminc": "ascorbic acid",
+    "acetylsalicylicacid": "aspirin",
+    "amoxycillin": "amoxicillin",
+    "cephalexin": "cefalexin",
+    "rifampicin": "rifampin",
+    "glibenclamide": "glyburide",
+    "phenobarbitone": "phenobarbital",
+    "bendrofluazide": "bendroflumethiazide",
+    "chlorpheniramine": "chlorpheniramine",
+    "oestradiol": "estradiol",
+    "hyoscine": "scopolamine",
+}
+
+_ARABIC_INGREDIENT_SYNONYMS: dict[str, str] = {
+    "بيسوبرولول": "bisoprolol",
+    "سالبوتامول": "albuterol",
+    "ألبيوتيرول": "albuterol",
+    "البيوتيرول": "albuterol",
+    "أموكسيسيلين": "amoxicillin",
+    "اموكسيسيلين": "amoxicillin",
+    "حمض الكلافولانيك": "clavulanate",
+    "كلافولانات": "clavulanate",
+    "بروبينسيد": "probenecid",
+    "ألوبيورينول": "allopurinol",
+    "الوبيورينول": "allopurinol",
+    "وارفارين": "warfarin",
+    "ميتفورمين": "metformin",
+    "توبيراميت": "topiramate",
+    "أزيثروميسين": "azithromycin",
+    "ازيثروميسين": "azithromycin",
+    "بانتوبرازول": "pantoprazole",
+    "باراسيتامول": "acetaminophen",
+    "أسيتامينوفين": "acetaminophen",
+    "اسيتامينوفين": "acetaminophen",
+    "إيبوبروفين": "ibuprofen",
+    "ايبوبروفين": "ibuprofen",
+    "ديكلوفيناك": "diclofenac",
+    "سيفترياكسون": "ceftriaxone",
+    "ميترونيدازول": "metronidazole",
+    "فلوكونازول": "fluconazole",
+    "أوميبرازول": "omeprazole",
+    "اوميبرازول": "omeprazole",
+    "رانيتيدين": "ranitidine",
+    "أتورفاستاتين": "atorvastatin",
+    "اتورفاستاتين": "atorvastatin",
+    "لوسارتان": "losartan",
+    "أملوديبين": "amlodipine",
+    "املوديبين": "amlodipine",
+    "سيتيريزين": "cetirizine",
+    "كلورفينامين": "chlorpheniramine",
+    "بوديزونيد": "budesonide",
+    "أسبرين": "aspirin",
+    "اسبرين": "aspirin",
+    "كلوبيدوجريل": "clopidogrel",
+    "سيبروفلوكساسين": "ciprofloxacin",
+    "تتراسيكلين": "tetracycline",
+    "سوكرالفات": "sucralfate",
+    "ليفوثيروكسين": "levothyroxine",
+    "فيتامين ج": "ascorbic acid",
+    "حمض الأسكوربيك": "ascorbic acid",
+}
+
 _REVIEWED_INGREDIENT_KEYWORDS: dict[str, str] = {
     "bisoprolol": "ing_rxcui_19484",
     "concor": "ing_rxcui_19484",
     "كونكور": "ing_rxcui_19484",
+    "بيسوبرولول": "ing_rxcui_19484",
     "albuterol": "ing_rxcui_435",
     "salbutamol": "ing_rxcui_435",
     "ventolin": "ing_rxcui_435",
     "فنتولين": "ing_rxcui_435",
+    "سالبوتامول": "ing_rxcui_435",
+    "ألبيوتيرول": "ing_rxcui_435",
+    "البيوتيرول": "ing_rxcui_435",
     "amoxicillin": "ing_rxcui_723",
     "augmentin": "ing_rxcui_723",
     "أوجمنتين": "ing_rxcui_723",
+    "أموكسيسيلين": "ing_rxcui_723",
+    "اموكسيسيلين": "ing_rxcui_723",
     "probenecid": "ing_rxcui_8698",
     "بروبينسيد": "ing_rxcui_8698",
     "allopurinol": "ing_rxcui_519",
     "zyloric": "ing_rxcui_519",
     "زيلوريك": "ing_rxcui_519",
+    "ألوبيورينول": "ing_rxcui_519",
+    "الوبيورينول": "ing_rxcui_519",
     "warfarin": "ing_rxcui_11289",
     "marevan": "ing_rxcui_11289",
     "ماريفان": "ing_rxcui_11289",
+    "وارفارين": "ing_rxcui_11289",
     "metformin": "ing_rxcui_6809",
     "glucophage": "ing_rxcui_6809",
     "جلوكوفاج": "ing_rxcui_6809",
+    "ميتفورمين": "ing_rxcui_6809",
     "topiramate": "ing_rxcui_38404",
     "topamax": "ing_rxcui_38404",
     "توباماكس": "ing_rxcui_38404",
+    "توبيراميت": "ing_rxcui_38404",
     "azithromycin": "ing_rxcui_18631",
     "zithromax": "ing_rxcui_18631",
     "زيثروماكس": "ing_rxcui_18631",
+    "أزيثروميسين": "ing_rxcui_18631",
+    "ازيثروميسين": "ing_rxcui_18631",
     "pantoprazole": "ing_rxcui_40790",
     "controloc": "ing_rxcui_40790",
     "كونترولوك": "ing_rxcui_40790",
+    "بانتوبرازول": "ing_rxcui_40790",
 }
+
+
+def _load_runtime_dataset(dataset_dir: str | Path | None = None) -> DdiDataset | None:
+    configured = (
+        dataset_dir if dataset_dir is not None else (get_app_settings().ddi_dataset_dir or None)
+    )
+    resolved = resolve_dataset_dir(configured)
+    if not resolved:
+        return None
+    try:
+        return _load_cached_dataset(resolved)
+    except DdiDatasetError:
+        return None
+
+
+def _rxcui_from_ingredient_id(ingredient_id: str) -> str | None:
+    if ingredient_id.startswith("ing_rxcui_"):
+        candidate = ingredient_id.removeprefix("ing_rxcui_")
+        return candidate[:20] if candidate else None
+    return None
+
+
+async def ensure_ddi_ingredients_present(
+    session: AsyncSession,
+    ingredients: dict[str, str],
+) -> set[str]:
+    """Ensure every resolved dataset ingredient exists in ddi_ingredients before FK insert."""
+
+    if not ingredients:
+        return set()
+    ids = sorted(ingredients)
+    existing = set(
+        (
+            await session.execute(
+                select(DdiIngredient.ingredient_id).where(
+                    DdiIngredient.ingredient_id.in_(ids),
+                    DdiIngredient.is_deleted.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    missing_rows = [
+        {
+            "ingredient_id": ing_id,
+            "rxcui": _rxcui_from_ingredient_id(ing_id),
+            "name": ingredients[ing_id][:255],
+            "tty": "IN",
+            "identity_status": "rxnorm_observed",
+        }
+        for ing_id in ids
+        if ing_id not in existing and ingredients.get(ing_id)
+    ]
+    if missing_rows:
+        for start in range(0, len(missing_rows), 500):
+            chunk = missing_rows[start : start + 500]
+            stmt = (
+                pg_insert(DdiIngredient)
+                .values(chunk)
+                .on_conflict_do_update(
+                    index_elements=["ingredient_id"],
+                    set_={"is_deleted": False},
+                )
+            )
+            await session.execute(stmt)
+    return set(
+        (
+            await session.execute(
+                select(DdiIngredient.ingredient_id).where(
+                    DdiIngredient.ingredient_id.in_(ids),
+                    DdiIngredient.is_deleted.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
 
 
 def extract_reviewed_ingredient_ids_for_medication(
@@ -972,21 +1323,58 @@ def extract_reviewed_ingredient_ids_for_medication(
     return found
 
 
+def _resolve_medication_candidate_ids(
+    dataset: DdiDataset | None,
+    *,
+    scientific_name: str | None = None,
+    trade_name: str | None = None,
+    trade_name_ar: str | None = None,
+) -> list[str]:
+    found = extract_reviewed_ingredient_ids_for_medication(
+        scientific_name=scientific_name,
+        trade_name=trade_name,
+        trade_name_ar=trade_name_ar,
+    )
+    if dataset is not None:
+        from_scientific = dataset.resolve_scientific_name_ingredients(scientific_name)
+        for ing_id in from_scientific:
+            if ing_id not in found:
+                found.append(ing_id)
+        if not found:
+            for fallback_name in (trade_name, trade_name_ar):
+                for ing_id in dataset.resolve_scientific_name_ingredients(fallback_name):
+                    if ing_id not in found:
+                        found.append(ing_id)
+    return found
+
+
 async def sync_medication_ingredients_from_catalog(
     session: AsyncSession,
     med: Medication,
     *,
-    actor_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
+    dataset_dir: str | Path | None = None,
 ) -> list[str]:
-    """Ensure newly created/updated medications link to known approved DDI ingredients."""
+    """Ensure newly created/updated medications link to known DDI ingredients."""
 
-    candidate_ids = extract_reviewed_ingredient_ids_for_medication(
+    dataset = _load_runtime_dataset(dataset_dir)
+    candidate_ids = _resolve_medication_candidate_ids(
+        dataset,
         scientific_name=med.scientific_name,
         trade_name=med.trade_name,
         trade_name_ar=med.trade_name_ar,
     )
     if not candidate_ids:
         return []
+
+    if dataset is not None:
+        to_ensure = {
+            ing_id: dataset.ingredient_names[ing_id]
+            for ing_id in candidate_ids
+            if ing_id in dataset.ingredient_names
+        }
+        if to_ensure:
+            await ensure_ddi_ingredients_present(session, to_ensure)
 
     existing_ing_ids = set(
         (
@@ -1023,3 +1411,287 @@ async def sync_medication_ingredients_from_catalog(
     )
     await session.execute(stmt)
     return valid_ids
+
+
+async def sync_medications_ingredients_batch(
+    session: AsyncSession,
+    medications: Iterable[tuple[uuid.UUID, str | None, str | None, str | None]],
+    *,
+    actor_id: uuid.UUID | None = None,
+    dataset_dir: str | Path | None = None,
+) -> int:
+    """Batch-sync DDI ingredient links for imported/seeded/backfilled medications."""
+
+    dataset = _load_runtime_dataset(dataset_dir)
+    matched: list[tuple[uuid.UUID, list[str]]] = []
+    all_candidate_ids: set[str] = set()
+    for med_id, scientific_name, trade_name, trade_name_ar in medications:
+        ids = _resolve_medication_candidate_ids(
+            dataset,
+            scientific_name=scientific_name,
+            trade_name=trade_name,
+            trade_name_ar=trade_name_ar,
+        )
+        if ids:
+            matched.append((med_id, ids))
+            all_candidate_ids.update(ids)
+    if not matched:
+        return 0
+
+    if dataset is not None:
+        to_ensure = {
+            ing_id: dataset.ingredient_names[ing_id]
+            for ing_id in all_candidate_ids
+            if ing_id in dataset.ingredient_names
+        }
+        if to_ensure:
+            await ensure_ddi_ingredients_present(session, to_ensure)
+
+    existing_ing_ids = set(
+        (
+            await session.execute(
+                select(DdiIngredient.ingredient_id).where(
+                    DdiIngredient.ingredient_id.in_(sorted(all_candidate_ids)),
+                    DdiIngredient.is_deleted.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    rows = [
+        {
+            "medication_id": med_id,
+            "ingredient_id": ing_id,
+            "mapping_status": "reviewed",
+            "mapping_source": "catalog_exact_ingredient_sync",
+            "mapping_confidence": Decimal("1.0"),
+            "created_by": actor_id,
+            "updated_by": actor_id,
+        }
+        for med_id, ids in matched
+        for ing_id in ids
+        if ing_id in existing_ing_ids
+    ]
+    if not rows:
+        return 0
+
+    for start in range(0, len(rows), 1000):
+        chunk = rows[start : start + 1000]
+        stmt = (
+            pg_insert(MedicationIngredient)
+            .values(chunk)
+            .on_conflict_do_nothing(constraint="uq_medication_ingredient")
+        )
+        await session.execute(stmt)
+    return len(rows)
+
+
+async def backfill_ddi_catalog_and_mappings(
+    session: AsyncSession,
+    *,
+    dataset_dir: str | Path | None = None,
+) -> dict[str, int]:
+    """Ensure approved dataset ingredients exist in DB and backfill unmapped medications."""
+
+    dataset = _load_runtime_dataset(dataset_dir)
+    ingredients_seeded = 0
+    if dataset is not None:
+        approved = {
+            ing_id: dataset.ingredient_names[ing_id]
+            for ing_id in dataset.approved_ingredient_ids()
+            if ing_id in dataset.ingredient_names
+        }
+        if approved:
+            ensured = await ensure_ddi_ingredients_present(session, approved)
+            ingredients_seeded = len(ensured)
+
+    mapped_subq = (
+        select(MedicationIngredient.medication_id)
+        .where(MedicationIngredient.is_deleted.is_(False))
+        .distinct()
+    )
+    unmapped_meds = (
+        await session.execute(
+            select(
+                Medication.id,
+                Medication.scientific_name,
+                Medication.trade_name,
+                Medication.trade_name_ar,
+            ).where(
+                Medication.is_deleted.is_(False),
+                Medication.id.not_in(mapped_subq),
+            )
+        )
+    ).all()
+    mappings_created = await sync_medications_ingredients_batch(
+        session,
+        [(row[0], row[1], row[2], row[3]) for row in unmapped_meds],
+        actor_id=None,
+        dataset_dir=dataset_dir,
+    )
+    await session.commit()
+    return {
+        "ingredients_ensured": ingredients_seeded,
+        "mappings_created": mappings_created,
+    }
+
+
+async def list_medication_ingredients(
+    session: AsyncSession, medication_id: uuid.UUID
+) -> list[dict[str, str]]:
+    """Return active DDI ingredient mappings for one medication."""
+
+    stmt = (
+        select(
+            MedicationIngredient.ingredient_id,
+            DdiIngredient.name,
+            MedicationIngredient.mapping_status,
+            MedicationIngredient.mapping_source,
+        )
+        .join(DdiIngredient, DdiIngredient.ingredient_id == MedicationIngredient.ingredient_id)
+        .where(
+            MedicationIngredient.medication_id == medication_id,
+            MedicationIngredient.is_deleted.is_(False),
+            DdiIngredient.is_deleted.is_(False),
+        )
+        .order_by(DdiIngredient.name)
+    )
+    rows = (await session.execute(stmt)).all()
+    return [
+        {
+            "ingredient_id": row[0],
+            "name": row[1],
+            "mapping_status": row[2],
+            "mapping_source": row[3],
+        }
+        for row in rows
+    ]
+
+
+async def set_medication_ingredients(
+    session: AsyncSession,
+    *,
+    medication_id: uuid.UUID,
+    ingredient_ids: Iterable[str],
+    actor_id: uuid.UUID,
+    dataset_dir: str | Path | None = None,
+) -> list[dict[str, str]]:
+    """Replace the active DDI ingredient links for a medication (pharmacist review)."""
+
+    requested = _unique_strings(ingredient_ids)
+    dataset = _load_runtime_dataset(dataset_dir)
+
+    if requested:
+        if dataset is not None:
+            to_ensure = {
+                ing_id: dataset.ingredient_names[ing_id]
+                for ing_id in requested
+                if ing_id in dataset.ingredient_names
+            }
+            if to_ensure:
+                await ensure_ddi_ingredients_present(session, to_ensure)
+
+        existing_ing_ids = set(
+            (
+                await session.execute(
+                    select(DdiIngredient.ingredient_id).where(
+                        DdiIngredient.ingredient_id.in_(requested),
+                        DdiIngredient.is_deleted.is_(False),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        unknown = [ing_id for ing_id in requested if ing_id not in existing_ing_ids]
+        if unknown:
+            raise ApiError(
+                ErrorCode.VALIDATION_FAILED,
+                422,
+                message=f"Unknown DDI ingredient_id(s): {', '.join(unknown)}",
+            )
+
+    current_rows = (
+        (
+            await session.execute(
+                select(MedicationIngredient).where(
+                    MedicationIngredient.medication_id == medication_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    requested_set = set(requested)
+    for row in current_rows:
+        if row.ingredient_id not in requested_set and not row.is_deleted:
+            row.is_deleted = True
+            row.updated_by = actor_id
+
+    if requested:
+        rows = [
+            {
+                "medication_id": medication_id,
+                "ingredient_id": ing_id,
+                "mapping_status": "reviewed",
+                "mapping_source": "manual_pharmacist_review",
+                "mapping_confidence": Decimal("1.0"),
+                "is_deleted": False,
+                "created_by": actor_id,
+                "updated_by": actor_id,
+            }
+            for ing_id in requested
+        ]
+        stmt = (
+            pg_insert(MedicationIngredient)
+            .values(rows)
+            .on_conflict_do_update(
+                constraint="uq_medication_ingredient",
+                set_={
+                    "mapping_status": "reviewed",
+                    "mapping_source": "manual_pharmacist_review",
+                    "mapping_confidence": Decimal("1.0"),
+                    "is_deleted": False,
+                    "updated_by": actor_id,
+                },
+            )
+        )
+        await session.execute(stmt)
+
+    await session.commit()
+    return await list_medication_ingredients(session, medication_id)
+
+
+async def search_catalog_ddi_ingredients(
+    session: AsyncSession,
+    query: str,
+    *,
+    dataset_dir: str | Path | None = None,
+    limit: int = 30,
+) -> list[dict[str, str]]:
+    """Search active DDI ingredients from the local dataset or DB fallback."""
+
+    dataset = _load_runtime_dataset(dataset_dir)
+    if dataset is not None:
+        return dataset.search_ingredients(query, limit=limit)
+
+    stmt = (
+        select(DdiIngredient.ingredient_id, DdiIngredient.name)
+        .where(DdiIngredient.is_deleted.is_(False))
+        .order_by(DdiIngredient.name)
+        .limit(limit)
+    )
+    if query.strip():
+        q_like = f"%{query.strip()}%"
+        stmt = (
+            select(DdiIngredient.ingredient_id, DdiIngredient.name)
+            .where(
+                DdiIngredient.is_deleted.is_(False),
+                DdiIngredient.name.ilike(q_like),
+            )
+            .order_by(DdiIngredient.name)
+            .limit(limit)
+        )
+    rows = (await session.execute(stmt)).all()
+    return [{"ingredient_id": row[0], "name": row[1]} for row in rows]

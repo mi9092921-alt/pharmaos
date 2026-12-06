@@ -23,7 +23,7 @@ from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.gs1 import Gs1ParseError, parse_gs1
 from pharmaos_api.models import Medication, MedicationBarcode, MedicationPackaging, User
 from pharmaos_api.security.csrf import enforce_csrf
-from pharmaos_api.services import audit_service
+from pharmaos_api.services import audit_service, ddi_service
 from pharmaos_api.services import catalog_io_service as catalog_io
 from pharmaos_api.services import catalog_service as svc
 from pharmaos_api.timeutil import pharmacy_today
@@ -134,6 +134,10 @@ class BarcodeIn(BaseModel):
     is_primary: bool = False
 
 
+class MedicationIngredientsIn(BaseModel):
+    ingredient_ids: list[str] = Field(default_factory=list, max_length=20)
+
+
 @router.get("/medications")
 async def list_medications(
     search: str | None = Query(default=None, max_length=120),
@@ -171,13 +175,35 @@ async def get_medication(
     med = await svc.get_medication(session, medication_id)
     packaging = await svc.get_packaging(session, medication_id)
     barcodes = await svc.get_barcodes(session, medication_id)
+    ingredients = await ddi_service.list_medication_ingredients(session, medication_id)
     return success_envelope(
         {
             **_med(med),
             "packaging": [_pkg(p) for p in packaging],
             "barcodes": [_bc(b) for b in barcodes],
+            "ingredients": ingredients,
         }
     )
+
+
+@router.put("/medications/{medication_id}/ingredients")
+async def put_medication_ingredients(
+    medication_id: uuid.UUID,
+    body: MedicationIngredientsIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
+    _: None = _edit,
+) -> dict[str, object]:
+    enforce_csrf(request)
+    await svc.get_medication(session, medication_id)
+    ingredients = await ddi_service.set_medication_ingredients(
+        session,
+        medication_id=medication_id,
+        ingredient_ids=body.ingredient_ids,
+        actor_id=actor.id,
+    )
+    return success_envelope(ingredients)
 
 
 @router.patch("/medications/{medication_id}")
@@ -288,6 +314,17 @@ async def list_units(
         )
     ).all()
     return success_envelope([{"id": str(r[0]), "name_ar": r[1], "name_en": r[2]} for r in rows])
+
+
+@router.get("/catalog/ddi-ingredients")
+async def list_ddi_ingredients(
+    search: str = Query(default="", max_length=120),
+    limit: int = Query(default=30, ge=1, le=100),
+    session: AsyncSession = Depends(get_session),
+    _: None = _view,
+) -> dict[str, object]:
+    items = await ddi_service.search_catalog_ddi_ingredients(session, search, limit=limit)
+    return success_envelope(items)
 
 
 @router.get("/catalog/parse-gs1")

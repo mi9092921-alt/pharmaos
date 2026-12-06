@@ -1152,7 +1152,11 @@ export default function PosPage() {
               {t('pos.ddi_unidentified')}: {ddiResult.unidentified.length}
             </span>
             {ddiAckToken && <Badge tone="success">{t('pos.ddi_acked_badge')}</Badge>}
-            {ddiResult.alerts.length > 0 && (
+            {(ddiResult.alerts.length > 0 ||
+              ddiResult.unidentified.length > 0 ||
+              ddiResult.review_required.length > 0 ||
+              ddiResult.test_warnings.length > 0 ||
+              ddiResult.source_warnings.length > 0) && (
               <Button size="sm" variant="outline" onClick={() => setDdiModalOpen(true)}>
                 {t('pos.ddi_view_details')}
               </Button>
@@ -1170,6 +1174,7 @@ export default function PosPage() {
         <DdiConfirmModal
           branchId={branchId}
           result={ddiResult}
+          medNamesById={Object.fromEntries(cart.map((line) => [line.medicationId, line.name]))}
           onCancel={() => {
             setDdiModalOpen(false);
             focusScan();

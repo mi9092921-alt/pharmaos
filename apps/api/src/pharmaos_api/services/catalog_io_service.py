@@ -50,7 +50,7 @@ from pharmaos_api.models import (
     MedicationPriceHistory,
     User,
 )
-from pharmaos_api.services import audit_service, inventory_service, seed_service
+from pharmaos_api.services import audit_service, ddi_service, inventory_service, seed_service
 from pharmaos_api.timeutil import pharmacy_today
 
 # The single source of truth for the file format — the template, the export and
@@ -991,6 +991,24 @@ async def import_catalog(
         )
 
     created_med_set = set(created_med_ids.values())
+    touched_med_ids = list(created_med_set | set(field_updates))
+    if touched_med_ids:
+        touched_rows = (
+            await session.execute(
+                select(
+                    Medication.id,
+                    Medication.scientific_name,
+                    Medication.trade_name,
+                    Medication.trade_name_ar,
+                ).where(Medication.id.in_(touched_med_ids), Medication.is_deleted.is_(False))
+            )
+        ).all()
+        await ddi_service.sync_medications_ingredients_batch(
+            session,
+            [(r[0], r[1], r[2], r[3]) for r in touched_rows],
+            actor_id=actor.id,
+        )
+
     updated_count = len(
         set(field_updates) | set(price_updates) | (set(stock_updates) - created_med_set)
     )

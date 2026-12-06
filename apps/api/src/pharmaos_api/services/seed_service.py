@@ -37,6 +37,7 @@ from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Medication, MedicationPackaging, MedicationPriceHistory
+from pharmaos_api.services import ddi_service
 
 _COLUMNS = (
     "commercial_name_en",
@@ -183,11 +184,16 @@ async def seed_catalog(
             return
         med_rows = (
             await session.execute(
-                insert(Medication).returning(Medication.id, Medication.trade_name),
+                insert(Medication).returning(
+                    Medication.id,
+                    Medication.trade_name,
+                    Medication.scientific_name,
+                    Medication.trade_name_ar,
+                ),
                 [p["med"] for p in pending],
             )
         ).all()
-        by_name = {name: mid for mid, name in med_rows}
+        by_name = {name: mid for mid, name, _, _ in med_rows}
         pkg_rows = (
             await session.execute(
                 insert(MedicationPackaging).returning(
@@ -221,6 +227,13 @@ async def seed_catalog(
                     "price_source": price_source,
                 }
                 for pkg_id, mid in pkg_rows
+            ],
+        )
+        await ddi_service.sync_medications_ingredients_batch(
+            session,
+            [
+                (mid, sci_name, trade_name, trade_ar)
+                for mid, trade_name, sci_name, trade_ar in med_rows
             ],
         )
         await session.commit()

@@ -11,6 +11,7 @@ Every endpoint carries a permission dependency (CLAUDE.md mandatory rule).
 """
 
 import asyncio
+import contextlib
 import uuid
 from decimal import Decimal
 
@@ -297,6 +298,28 @@ async def check_drug_interactions(
         str(medication_id) for medication_id in sorted(mapped_medication_ids)
     ]
     result["test_resolved_medication_ids"] = test_resolved_medication_ids
+    unidentified = result.get("unidentified")
+    if isinstance(unidentified, list) and unidentified:
+        med_uuids: list[uuid.UUID] = []
+        for entry in unidentified:
+            if isinstance(entry, dict) and entry.get("kind") == "medication":
+                with contextlib.suppress(ValueError):
+                    med_uuids.append(uuid.UUID(str(entry.get("id", ""))))
+        if med_uuids:
+            med_rows = (
+                await session.execute(
+                    select(Medication.id, Medication.trade_name_ar, Medication.trade_name).where(
+                        Medication.id.in_(med_uuids),
+                        Medication.is_deleted.is_(False),
+                    )
+                )
+            ).all()
+            names_by_id = {str(mid): (ar or en) for mid, ar, en in med_rows}
+            for entry in unidentified:
+                if isinstance(entry, dict) and entry.get("kind") == "medication":
+                    med_name = names_by_id.get(str(entry.get("id", "")))
+                    if med_name:
+                        entry["name"] = med_name
     if result.get("alerts"):
         await ddi_service.record_ddi_audit(
             session,

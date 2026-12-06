@@ -380,6 +380,18 @@ export interface Barcode {
   is_primary: boolean;
 }
 
+export interface MedicationIngredientItem {
+  ingredient_id: string;
+  name: string;
+  mapping_status: string;
+  mapping_source: string;
+}
+
+export interface DdiIngredientOption {
+  ingredient_id: string;
+  name: string;
+}
+
 export interface MedicationDetail {
   id: string;
   trade_name: string;
@@ -396,6 +408,7 @@ export interface MedicationDetail {
   is_active: boolean;
   packaging: PackagingLevel[];
   barcodes: Barcode[];
+  ingredients?: MedicationIngredientItem[];
 }
 
 /** One packaging level as submitted by the editor (server validates the set). */
@@ -432,6 +445,18 @@ export function putPackaging(id: string, levels: PackagingLevelInput[], priceSou
   return apiFetch<PackagingLevel[]>(`/api/v1/medications/${id}/packaging`, {
     method: 'PUT',
     body: JSON.stringify({ levels, price_source: priceSource }),
+  });
+}
+
+export function searchDdiIngredients(search: string, limit = 20) {
+  const params = new URLSearchParams({ search, limit: String(limit) });
+  return apiFetch<DdiIngredientOption[]>(`/api/v1/catalog/ddi-ingredients?${params.toString()}`);
+}
+
+export function putMedicationIngredients(id: string, ingredientIds: string[]) {
+  return apiFetch<MedicationIngredientItem[]>(`/api/v1/medications/${id}/ingredients`, {
+    method: 'PUT',
+    body: JSON.stringify({ ingredient_ids: ingredientIds }),
   });
 }
 
@@ -767,6 +792,8 @@ export interface DdiInteractionAlert {
   interaction_id: string | null;
   ingredient_a: string;
   ingredient_b: string;
+  ingredient_a_name?: string | null;
+  ingredient_b_name?: string | null;
   severity: string | null;
   clinical_effect: string | null;
   mechanism: string | null;
@@ -785,6 +812,7 @@ export interface DdiInteractionAlert {
 export interface DdiUnidentifiedItem {
   kind: 'dataset' | 'medication' | 'ingredient' | string;
   id: string;
+  name?: string;
   reason: string;
 }
 

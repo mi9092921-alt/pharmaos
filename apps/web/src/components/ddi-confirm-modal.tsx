@@ -47,14 +47,23 @@ function errCode(e: unknown): string {
   return e instanceof ApiRequestError ? e.code : 'unexpected';
 }
 
+function unidentifiedReasonLabel(reason: string): string {
+  if (reason === 'ingredient_mapping_missing') return t('pos.ddi_reason_mapping_missing');
+  if (reason === 'ingredient_not_in_catalog') return t('pos.ddi_reason_not_in_catalog');
+  if (reason === 'dataset_directory_not_configured') return t('pos.ddi_reason_dataset_missing');
+  return reason;
+}
+
 export function DdiConfirmModal({
   branchId,
   result,
+  medNamesById,
   onCancel,
   onAcknowledged,
 }: {
   branchId: string;
   result: DdiCheckResult;
+  medNamesById?: Record<string, string>;
   onCancel: () => void;
   onAcknowledged: (token: string) => void;
 }) {
@@ -193,9 +202,22 @@ export function DdiConfirmModal({
         {result.unidentified.length > 0 && (
           <div className="mt-3 rounded-[var(--radius-md)] border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
             <div className="font-semibold">{t('pos.ddi_unidentified_banner')}</div>
-            <div className="mt-1 font-mono text-[11px]">
-              {result.unidentified.map((u) => `${u.kind}:${u.id}`).join(', ')}
-            </div>
+            <ul className="mt-1.5 list-disc space-y-1 ps-4">
+              {result.unidentified.map((u, idx) => {
+                const label =
+                  u.name ??
+                  (u.kind === 'medication' ? medNamesById?.[u.id] : undefined) ??
+                  (u.id || u.kind);
+                return (
+                  <li key={`${u.kind}:${u.id}:${idx}`}>
+                    <span className="font-semibold">{label}</span>
+                    {' — '}
+                    <span>{unidentifiedReasonLabel(u.reason)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-[11px] text-amber-800">{t('pos.ddi_unidentified_hint')}</p>
           </div>
         )}
 
@@ -211,7 +233,8 @@ export function DdiConfirmModal({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold text-slate-900">
-                    {alert.ingredient_a} × {alert.ingredient_b}
+                    {alert.ingredient_a_name ?? alert.ingredient_a} ×{' '}
+                    {alert.ingredient_b_name ?? alert.ingredient_b}
                   </div>
                   <Badge tone={severityBadgeTone(sev)}>{t(`pos.ddi_severity_${sev}`)}</Badge>
                 </div>
@@ -267,6 +290,28 @@ export function DdiConfirmModal({
           })}
         </div>
 
+        {alerts.length === 0 && result.review_required.length > 0 && (
+          <div className="mt-4 space-y-2">
+            <div className="text-xs font-semibold text-slate-700">
+              {t('pos.ddi_review_candidates_title')}
+            </div>
+            {result.review_required.map((item, idx) => (
+              <div
+                key={`rev:${item.interaction_id ?? idx}`}
+                className="rounded-[var(--radius-md)] border border-border bg-slate-50 p-3 text-xs"
+              >
+                <div className="font-semibold text-slate-900">
+                  {item.ingredient_a_name ?? item.ingredient_a} ×{' '}
+                  {item.ingredient_b_name ?? item.ingredient_b}
+                </div>
+                {item.clinical_effect && (
+                  <p className="mt-1 text-slate-700">{item.clinical_effect}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
         {needsReauth && (
           <div className="mt-4 space-y-3 rounded-[var(--radius-md)] border border-red-200 bg-red-50/50 p-4">
             <div className="text-sm font-semibold text-red-900">{t('pos.ddi_reauth_title')}</div>
@@ -309,16 +354,18 @@ export function DdiConfirmModal({
             onClick={onCancel}
             disabled={submitting}
           >
-            {t('po.cancel')}
+            {alerts.length > 0 ? t('po.cancel') : t('catalog.close')}
           </Button>
-          <Button
-            type="button"
-            variant={needsReason ? 'danger' : 'primary'}
-            onClick={() => void handleConfirm()}
-            disabled={submitting || !result.check_hash}
-          >
-            {t('pos.ddi_confirm_ack')}
-          </Button>
+          {alerts.length > 0 && (
+            <Button
+              type="button"
+              variant={needsReason ? 'danger' : 'primary'}
+              onClick={() => void handleConfirm()}
+              disabled={submitting || !result.check_hash}
+            >
+              {t('pos.ddi_confirm_ack')}
+            </Button>
+          )}
         </div>
       </div>
     </div>

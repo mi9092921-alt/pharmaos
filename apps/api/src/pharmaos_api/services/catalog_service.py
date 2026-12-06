@@ -245,9 +245,13 @@ async def create_medication(
 async def update_medication(
     session: AsyncSession, *, actor: User, med: Medication, values: dict[str, Any]
 ) -> Medication:
-    if _apply_fields(med, values):
+    changed = _apply_fields(med, values)
+    if changed:
         med.updated_by = actor.id
-        await ddi_service.sync_medication_ingredients_from_catalog(session, med, actor_id=actor.id)
+    synced = await ddi_service.sync_medication_ingredients_from_catalog(
+        session, med, actor_id=actor.id
+    )
+    if changed or synced:
         await session.commit()
         await session.refresh(med)
     return med

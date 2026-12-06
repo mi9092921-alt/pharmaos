@@ -388,3 +388,136 @@ async def test_ddi_high_severity_requires_reauth_and_writes_audit(
     ).scalar_one()
     assert token_row.consumed_at is not None
     assert str(token_row.consumed_invoice_id) == r_sale.json()["data"]["invoice_id"]
+
+
+@pytest.mark.asyncio
+async def test_import_backfill_and_manual_ingredient_linking_resolve_ddi(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    branch: Branch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pharmaos_api.services import catalog_io_service, ddi_service
+
+    monkeypatch.setattr(get_settings(), "ddi_dataset_dir", DATASET_DIR)
+    monkeypatch.setattr(get_settings(), "ddi_test_mode", False)
+
+    admin, password = await _seed_user(db_session, "super_admin")
+    csrf = await _login(client, admin.username, password)
+    headers = {"X-CSRF-Token": csrf}
+
+    # 1. Import bisoprolol + salbutamol via catalog import — must auto-link DDI ingredients.
+    import_report = await catalog_io_service.import_catalog(
+        db_session,
+        actor=admin,
+        branch_id=branch.id,
+        dry_run=False,
+        rows=[
+            {
+                "trade_name_en": f"BisoproTest {uuid.uuid4().hex[:6]}",
+                "trade_name_ar": "بيسو تيست",
+                "scientific_name": "Bisoprolol Fumarate",
+                "price_egp": "50.00",
+            },
+            {
+                "trade_name_en": f"SalbuTest {uuid.uuid4().hex[:6]}",
+                "trade_name_ar": "سالبو تيست",
+                "scientific_name": "Salbutamol",
+                "price_egp": "40.00",
+            },
+        ],
+    )
+    assert import_report["aborted"] is False
+    assert import_report["created"] == 2
+
+    meds = (
+        (
+            await db_session.execute(
+                select(Medication).where(
+                    Medication.trade_name_ar.in_(["بيسو تيست", "سالبو تيست"]),
+                    Medication.is_deleted.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(meds) == 2
+
+    r_chk = await client.post(
+        "/api/v1/pos/ddi-check",
+        headers=headers,
+        json={
+            "branch_id": str(branch.id),
+            "medication_ids": [str(m.id) for m in meds],
+        },
+    )
+    assert r_chk.status_code == 200, r_chk.text
+    chk_data = r_chk.json()["data"]
+    assert chk_data["check_completed"] is True
+    assert chk_data["status"] == "interaction_warning"
+    assert chk_data["unidentified"] == []
+    assert len(chk_data["alerts"]) == 1
+    assert chk_data["alerts"][0]["ingredient_a_name"] == "bisoprolol"
+    assert chk_data["alerts"][0]["ingredient_b_name"] == "albuterol"
+
+    # 2. Unmapped medication shows readable name in unidentified, then manual linking fixes it.
+    unmapped = Medication(
+        trade_name=f"MysteryMed {uuid.uuid4().hex[:6]}",
+        trade_name_ar="دواء غير مربوط",
+        is_active=True,
+    )
+    db_session.add(unmapped)
+    await db_session.commit()
+
+    r_unmapped = await client.post(
+        "/api/v1/pos/ddi-check",
+        headers=headers,
+        json={"branch_id": str(branch.id), "medication_ids": [str(unmapped.id)]},
+    )
+    assert r_unmapped.status_code == 200
+    unmapped_data = r_unmapped.json()["data"]
+    assert unmapped_data["status"] == "check_failed_or_incomplete"
+    assert unmapped_data["unidentified"][0]["name"] == "دواء غير مربوط"
+
+    r_search = await client.get("/api/v1/catalog/ddi-ingredients?search=bisoprolol")
+    assert r_search.status_code == 200
+    assert any(item["ingredient_id"] == "ing_rxcui_19484" for item in r_search.json()["data"])
+
+    r_put = await client.put(
+        f"/api/v1/medications/{unmapped.id}/ingredients",
+        headers=headers,
+        json={"ingredient_ids": ["ing_rxcui_19484"]},
+    )
+    assert r_put.status_code == 200, r_put.text
+    assert r_put.json()["data"][0]["ingredient_id"] == "ing_rxcui_19484"
+
+    r_detail = await client.get(f"/api/v1/medications/{unmapped.id}")
+    assert r_detail.status_code == 200
+    assert r_detail.json()["data"]["ingredients"][0]["ingredient_id"] == "ing_rxcui_19484"
+
+    # 3. Boot backfill heals pre-existing unmapped medications with scientific_name.
+    legacy_med = Medication(
+        trade_name=f"LegacyAlbuterol {uuid.uuid4().hex[:6]}",
+        scientific_name="Salbutamol",
+        is_active=True,
+    )
+    db_session.add(legacy_med)
+    await db_session.commit()
+
+    summary = await ddi_service.backfill_ddi_catalog_and_mappings(db_session)
+    assert summary["mappings_created"] >= 1
+
+    r_after = await client.post(
+        "/api/v1/pos/ddi-check",
+        headers=headers,
+        json={
+            "branch_id": str(branch.id),
+            "medication_ids": [str(unmapped.id), str(legacy_med.id)],
+        },
+    )
+    assert r_after.status_code == 200
+    after_data = r_after.json()["data"]
+    assert after_data["check_completed"] is True
+    assert after_data["status"] == "interaction_warning"
+    assert len(after_data["alerts"]) == 1

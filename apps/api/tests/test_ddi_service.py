@@ -251,3 +251,68 @@ def test_catalog_ingredient_extraction_covers_brands_and_salbutamol() -> None:
         )
         == []
     )
+
+
+def test_dataset_scientific_name_resolution_handles_salts_combos_and_synonyms(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "ddi"
+    (root / "catalog").mkdir(parents=True)
+    (root / "ddi").mkdir(parents=True)
+    (root / "manifest.json").write_text(
+        json.dumps(
+            {
+                "dataset_id": "test-ddi",
+                "dataset_version": "test-1",
+                "release_status": "CLINICALLY_APPROVED",
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_jsonl(
+        root / "catalog" / "global-ingredients.jsonl",
+        [
+            {"ingredient_id": "ing_rxcui_19484", "name": "bisoprolol"},
+            {"ingredient_id": "ing_rxcui_435", "name": "albuterol"},
+            {"ingredient_id": "ing_rxcui_161", "name": "acetaminophen"},
+            {"ingredient_id": "ing_rxcui_1886", "name": "caffeine"},
+            {"ingredient_id": "ing_rxcui_723", "name": "amoxicillin"},
+            {"ingredient_id": "ing_rxcui_48203", "name": "clavulanate"},
+        ],
+    )
+    _write_jsonl(
+        root / "ddi" / "approved-interactions.jsonl",
+        [
+            {
+                "interaction_id": "ddi_bisoprolol_albuterol",
+                "ingredient_a": "ing_rxcui_19484",
+                "ingredient_b": "ing_rxcui_435",
+                "severity": "high",
+                "clinical_review_status": "approved",
+                "runtime_action": "alert_and_require_ack",
+            }
+        ],
+    )
+    dataset = DdiDataset.load(root)
+
+    assert dataset.resolve_scientific_name_ingredients("Bisoprolol Fumarate 5mg") == [
+        "ing_rxcui_19484"
+    ]
+    assert dataset.resolve_scientific_name_ingredients("Salbutamol") == ["ing_rxcui_435"]
+    assert dataset.resolve_scientific_name_ingredients("بيسوبرولول") == ["ing_rxcui_19484"]
+    assert dataset.resolve_scientific_name_ingredients("سالبوتامول") == ["ing_rxcui_435"]
+    assert dataset.resolve_scientific_name_ingredients("Paracetamol + Caffeine") == [
+        "ing_rxcui_161",
+        "ing_rxcui_1886",
+    ]
+    assert dataset.resolve_scientific_name_ingredients("Amoxicillin + Clavulanic Acid") == [
+        "ing_rxcui_723",
+        "ing_rxcui_48203",
+    ]
+
+    hits = dataset.search_ingredients("salbutamol", limit=5)
+    assert hits and hits[0]["ingredient_id"] == "ing_rxcui_435"
+
+    res = dataset.check(ingredient_ids=["ing_rxcui_19484", "ing_rxcui_435"])
+    assert res["alerts"][0]["ingredient_a_name"] == "bisoprolol"
+    assert res["alerts"][0]["ingredient_b_name"] == "albuterol"

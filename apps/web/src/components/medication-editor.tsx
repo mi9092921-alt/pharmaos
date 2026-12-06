@@ -7,17 +7,21 @@ import { useEffect, useState } from 'react';
 import {
   addBarcode,
   ApiRequestError,
+  type DdiIngredientOption,
   deleteBarcode,
   deleteMedication,
   getMedication,
   listUnits,
   type PackagingLevelInput,
+  putMedicationIngredients,
   putPackaging,
+  searchDdiIngredients,
   updateMedication,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 const errCode = (e: unknown) => (e instanceof ApiRequestError ? e.code : 'E-SYS-001');
 const LEVEL_LABEL: Record<number, string> = {
@@ -69,6 +73,9 @@ export function MedicationEditor({
   const [confirmDelMed, setConfirmDelMed] = useState(false);
   const [confirmDelBc, setConfirmDelBc] = useState<string | null>(null);
   const [newBarcodeType, setNewBarcodeType] = useState<string>('EAN13');
+  const [ingredients, setIngredients] = useState<DdiIngredientOption[]>([]);
+  const [ingQuery, setIngQuery] = useState('');
+  const debouncedIngQuery = useDebouncedValue(ingQuery, 200);
 
   const detail = detailQuery.data;
   useEffect(() => {
@@ -93,7 +100,33 @@ export function MedicationEditor({
         is_default_sale: p.is_default_sale,
       })),
     );
+    setIngredients(
+      (detail.ingredients ?? []).map((item) => ({
+        ingredient_id: item.ingredient_id,
+        name: item.name,
+      })),
+    );
+    setIngQuery('');
   }, [detail]);
+
+  const ingSearchQuery = useQuery({
+    queryKey: ['ddi-ingredients', debouncedIngQuery],
+    queryFn: () => searchDdiIngredients(debouncedIngQuery, 15),
+    enabled: open && debouncedIngQuery.trim().length > 0,
+  });
+
+  const saveIngredients = useMutation({
+    mutationFn: () =>
+      putMedicationIngredients(
+        medId,
+        ingredients.map((item) => item.ingredient_id),
+      ),
+    onSuccess: () => {
+      invalidate();
+      toast.success(t('catalog.ddi_ingredients_saved'));
+    },
+    onError: (e) => toast.error(t(`errors.${errCode(e)}`)),
+  });
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['medication', medId] });
@@ -257,6 +290,83 @@ export function MedicationEditor({
             </div>
             <Button size="sm" onClick={() => saveFields.mutate()} disabled={saveFields.isPending}>
               {t('common.save')}
+            </Button>
+          </section>
+
+          {/* --- DDI Active Ingredients --- */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-700">
+                {t('catalog.ddi_ingredients_title')}
+              </h3>
+              {ingredients.length > 0 && (
+                <Badge tone="success">{t('catalog.ddi_ingredients_reviewed')}</Badge>
+              )}
+            </div>
+            {ingredients.length === 0 && (
+              <div className="rounded-[var(--radius-md)] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {t('catalog.ddi_ingredients_unmapped')}
+              </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {ingredients.map((ing) => (
+                <span
+                  key={ing.ingredient_id}
+                  className="inline-flex items-center gap-2 rounded-full border border-border bg-slate-50 px-3 py-1 text-xs"
+                >
+                  <span className="font-medium text-slate-800">{ing.name}</span>
+                  <button
+                    type="button"
+                    className="text-danger hover:underline"
+                    onClick={() =>
+                      setIngredients((prev) =>
+                        prev.filter((item) => item.ingredient_id !== ing.ingredient_id),
+                      )
+                    }
+                  >
+                    ✕
+                  </button>
+                </span>
+              ))}
+            </div>
+            <div className="space-y-2">
+              <Input
+                value={ingQuery}
+                onChange={(e) => setIngQuery(e.target.value)}
+                placeholder={t('catalog.ddi_ingredients_search')}
+              />
+              {ingQuery.trim().length > 0 && (ingSearchQuery.data?.length ?? 0) > 0 && (
+                <div className="max-h-40 overflow-y-auto rounded-[var(--radius-md)] border border-border bg-white divide-y divide-border">
+                  {(ingSearchQuery.data ?? [])
+                    .filter(
+                      (opt) => !ingredients.some((sel) => sel.ingredient_id === opt.ingredient_id),
+                    )
+                    .map((opt) => (
+                      <button
+                        key={opt.ingredient_id}
+                        type="button"
+                        className="flex w-full items-center justify-between px-3 py-1.5 text-start text-xs hover:bg-slate-50"
+                        onClick={() => {
+                          setIngredients((prev) => [...prev, opt]);
+                          setIngQuery('');
+                        }}
+                      >
+                        <span className="font-medium text-slate-800">{opt.name}</span>
+                        <span className="font-mono text-[11px] text-slate-400">
+                          {opt.ingredient_id}
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => saveIngredients.mutate()}
+              disabled={saveIngredients.isPending}
+            >
+              {t('catalog.ddi_ingredients_save')}
             </Button>
           </section>
 

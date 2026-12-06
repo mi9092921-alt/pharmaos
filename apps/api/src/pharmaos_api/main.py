@@ -161,11 +161,30 @@ async def _run_boot_migrations() -> None:
         logger.exception("boot migrations failed (non-fatal)")
 
 
+async def _boot_ddi_sync() -> None:
+    """Ensure approved DDI dataset ingredients exist in DB and backfill unmapped meds."""
+    from pharmaos_api.config import get_settings
+
+    if get_settings().pharmaos_env == "test":
+        return
+    try:
+        from pharmaos_api.db import get_session_factory
+        from pharmaos_api.services import ddi_service
+
+        async with get_session_factory()() as session:
+            out = await ddi_service.backfill_ddi_catalog_and_mappings(session)
+        if out["ingredients_ensured"] or out["mappings_created"]:
+            logger.info("DDI boot sync: %s", out)
+    except Exception:  # boot maintenance is best-effort — never stop the API
+        logger.exception("DDI boot sync skipped (non-fatal)")
+
+
 async def _run_background_boot_maintenance() -> None:
     """Non-blocking background boot maintenance.
 
-    Performs inventory healing, alert evaluation, and email drain.
+    Performs DDI catalog sync, inventory healing, alert evaluation, and email drain.
     """
+    await _boot_ddi_sync()
     await _boot_inventory_maintenance()
     await _boot_alert_evaluation()
     await _boot_email_drain()
