@@ -993,6 +993,10 @@ def restore_to_cluster(
         _move_dir_contents(staging_dir, pgdata_dir)
         promoting_marker.unlink(missing_ok=True)
         staging_dir.rmdir()
+        if os.name != "nt":
+            # A freshly recreated empty pgdata_dir (e.g. disaster restore) keeps
+            # umask permissions like 0755; PostgreSQL requires 0700 or 0750.
+            os.chmod(pgdata_dir, 0o700)
         swapped = True
 
         # --- Phase 4: restart + restored secrets + post-promotion verify ----
