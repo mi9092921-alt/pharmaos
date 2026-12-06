@@ -48,6 +48,7 @@ class ErrorCode:
     BACKUP_INVALID = "E-BKP-003"
     BACKUP_RESTORE_REAUTH = "E-BKP-004"
     MAINTENANCE_ACTIVE = "E-BKP-005"
+    BACKUP_RESTORE_FAILED = "E-BKP-006"
     # P4-M1 (licensing) — statuses/HTTP mapping live in the gate (M2) and
     # docs/phase4-execution-plan-licensing.md §7. Same commit closes the E-SYS-001
     # precedent (used as a literal in main.py, defined in TS only until now).
@@ -105,6 +106,7 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.BACKUP_INVALID: "The selected backup file is invalid or incompatible.",
     ErrorCode.BACKUP_RESTORE_REAUTH: "Owner password verification failed.",
     ErrorCode.MAINTENANCE_ACTIVE: "The system is temporarily unavailable for maintenance.",
+    ErrorCode.BACKUP_RESTORE_FAILED: "The backup restore operation failed.",
     ErrorCode.UNEXPECTED: "Unexpected error.",
     ErrorCode.LICENSE_REQUIRED: "License activation required.",
     ErrorCode.LICENSE_READ_ONLY: "License expired — the system is in read-only mode.",

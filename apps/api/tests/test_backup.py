@@ -144,3 +144,74 @@ def test_secondary_copy_is_atomic_and_checksum_verified(tmp_path: Path) -> None:
     assert copied.read_bytes() == source.read_bytes()
     assert backup_service.verify_checksum(copied) is True
     assert not list(secondary.glob("*.tmp"))
+
+
+def test_resolve_restore_log_dir_prefers_writable_logs_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_root = tmp_path / "ProgramData"
+    pgdata = data_root / "pgdata"
+    logs_dir = data_root / "logs"
+    pgdata.mkdir(parents=True)
+    logs_dir.mkdir(parents=True)
+
+    # Simulate read-only data_root while logs_dir remains writable.
+    original_writable = backup_service._is_dir_writable
+    monkeypatch.setattr(
+        backup_service,
+        "_is_dir_writable",
+        lambda path: False if path == data_root else original_writable(path),
+    )
+
+    assert backup_service._resolve_restore_log_dir(pgdata) == logs_dir
+
+
+def test_recover_interrupted_swap_states(tmp_path: Path) -> None:
+    # 1. Legacy sibling pgdata.previous -> pgdata
+    legacy_pgdata = tmp_path / "legacy_pgdata"
+    legacy_prev = tmp_path / "pgdata.previous"
+    legacy_prev.mkdir()
+    (legacy_prev / "PG_VERSION").write_text("17\n", encoding="utf-8")
+    assert backup_service.recover_interrupted_swap(legacy_pgdata) is True
+    assert (legacy_pgdata / "PG_VERSION").is_file()
+    assert not legacy_prev.exists()
+
+    # 2. In-place preparing crash (partial move to .pgdata.previous)
+    pgdata = tmp_path / "pgdata"
+    pgdata.mkdir()
+    (pgdata / "postgresql.conf").write_text("port = 5433\n", encoding="utf-8")
+    inplace_prev = pgdata / backup_service._INPLACE_PREVIOUS_NAME
+    inplace_prev.mkdir()
+    (inplace_prev / "PG_VERSION").write_text("17\n", encoding="utf-8")
+    (pgdata / backup_service._PREPARING_MARKER_NAME).write_text("1", encoding="utf-8")
+    (pgdata / f"{backup_service._STAGING_PREFIX}1234abcd").mkdir()
+
+    assert backup_service.recover_interrupted_swap(pgdata) is True
+    assert (pgdata / "PG_VERSION").is_file()
+    assert (pgdata / "postgresql.conf").is_file()
+    assert not inplace_prev.exists()
+    assert not (pgdata / backup_service._PREPARING_MARKER_NAME).exists()
+    assert not list(pgdata.glob(f"{backup_service._STAGING_PREFIX}*"))
+
+    # 3. In-place promoting crash (partial new files + full old cluster)
+    (pgdata / "PG_VERSION").unlink()
+    (pgdata / "postgresql.conf").unlink()
+    (pgdata / "partial_new.txt").write_text("partial", encoding="utf-8")
+    inplace_prev.mkdir()
+    (inplace_prev / "PG_VERSION").write_text("17\n", encoding="utf-8")
+    (inplace_prev / "old.txt").write_text("old", encoding="utf-8")
+    (pgdata / backup_service._PROMOTING_MARKER_NAME).write_text("1", encoding="utf-8")
+
+    assert backup_service.recover_interrupted_swap(pgdata) is True
+    assert not (pgdata / "partial_new.txt").exists()
+    assert (pgdata / "old.txt").read_text(encoding="utf-8") == "old"
+    assert not inplace_prev.exists()
+    assert not (pgdata / backup_service._PROMOTING_MARKER_NAME).exists()
+
+    # 4. Obsolete dir cleanup only (no recovery needed)
+    obsolete = pgdata / f"{backup_service._OBSOLETE_PREFIX}deadbeef"
+    obsolete.mkdir()
+    (obsolete / "junk").write_text("x", encoding="utf-8")
+    assert backup_service.recover_interrupted_swap(pgdata) is False
+    assert not obsolete.exists()
+    assert (pgdata / "old.txt").is_file()

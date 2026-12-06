@@ -473,6 +473,12 @@ def _parse_keys(
 # Cluster-level safe restore (decision 11)
 # --------------------------------------------------------------------------
 
+_STAGING_PREFIX = ".restore-staging-"
+_INPLACE_PREVIOUS_NAME = ".pgdata.previous"
+_PREPARING_MARKER_NAME = ".restore-preparing"
+_PROMOTING_MARKER_NAME = ".restore-promoting"
+_OBSOLETE_PREFIX = ".restore-obsolete-"
+
 _LIVE_SECRETS = (
     keystore.JWT_PRIVATE_KEY_NAME,
     keystore.JWT_PUBLIC_KEY_NAME,
@@ -771,15 +777,118 @@ def _restore_live_secrets(saved: dict[str, str | None]) -> None:
             keystore.set_secret(name, value)
 
 
+def _is_dir_writable(path: Path) -> bool:
+    if not path.is_dir():
+        return False
+    probe: Path | None = None
+    try:
+        fd, name = tempfile.mkstemp(prefix=".pharmaos-write-probe-", dir=path)
+        os.close(fd)
+        probe = Path(name)
+        return True
+    except OSError:
+        return False
+    finally:
+        if probe is not None:
+            probe.unlink(missing_ok=True)
+
+
+def _resolve_restore_log_dir(pgdata_dir: Path) -> Path:
+    """Choose a writable log directory without assuming pgdata's parent is writable.
+
+    On Windows devices (installer decision 3), ProgramData\\PharmaOS is
+    read-only (Users:RX) while logs/, backups/, and pgdata/ are writable.
+    """
+    from pharmaos_api.config import default_data_dir
+
+    for candidate in (
+        pgdata_dir.parent / "logs",
+        pgdata_dir.parent,
+        default_data_dir() / "logs",
+    ):
+        if _is_dir_writable(candidate):
+            return candidate
+    return Path(tempfile.gettempdir())
+
+
+def _is_internal_restore_entry(name: str) -> bool:
+    return (
+        name
+        in {
+            _INPLACE_PREVIOUS_NAME,
+            _PREPARING_MARKER_NAME,
+            _PROMOTING_MARKER_NAME,
+        }
+        or name.startswith(_STAGING_PREFIX)
+        or name.startswith(_OBSOLETE_PREFIX)
+    )
+
+
+def _move_dir_contents(src: Path, dst: Path, *, skip_internal: bool = False) -> None:
+    for entry in list(src.iterdir()):
+        if skip_internal and _is_internal_restore_entry(entry.name):
+            continue
+        entry.rename(dst / entry.name)
+
+
+def _clear_cluster_entries(pgdata_dir: Path) -> None:
+    for entry in list(pgdata_dir.iterdir()):
+        if _is_internal_restore_entry(entry.name):
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+
+def _cleanup_restore_work_dirs(pgdata_dir: Path) -> None:
+    for entry in list(pgdata_dir.iterdir()):
+        if entry.name.startswith((_STAGING_PREFIX, _OBSOLETE_PREFIX)):
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry, ignore_errors=True)
+            else:
+                entry.unlink(missing_ok=True)
+
+
+def _rollback_inplace_swap(pgdata_dir: Path, previous_dir: Path) -> None:
+    """Restore pre-swap cluster entries from .pgdata.previous inside pgdata."""
+    preparing_marker = pgdata_dir / _PREPARING_MARKER_NAME
+    promoting_marker = pgdata_dir / _PROMOTING_MARKER_NAME
+    if not preparing_marker.exists():
+        # Step 2 (promoting) or Phase 3/4 may have left partial/new cluster entries.
+        _clear_cluster_entries(pgdata_dir)
+        preparing_marker.write_text("1", encoding="utf-8")
+        promoting_marker.unlink(missing_ok=True)
+    _move_dir_contents(previous_dir, pgdata_dir)
+    previous_dir.rmdir()
+    preparing_marker.unlink(missing_ok=True)
+
+
 def recover_interrupted_swap(pgdata_dir: Path) -> bool:
-    """A crash between the two swap renames leaves pgdata missing and
-    pgdata.previous intact — put the live cluster back. Returns True when a
-    recovery happened (called at restore start; M4 also calls it at boot)."""
-    previous = pgdata_dir.parent / "pgdata.previous"
-    if not pgdata_dir.exists() and previous.exists():
-        os.rename(previous, pgdata_dir)
+    """Recover an interrupted cluster-swap restore without needing parent write access.
+
+    Handles both legacy sibling ``pgdata.previous`` swaps and in-place
+    ``.pgdata.previous`` swaps inside ``pgdata_dir``. Returns True when a
+    recovery happened (called at restore start; M4 also calls it at boot).
+    """
+    previous_sibling = pgdata_dir.parent / "pgdata.previous"
+    if not pgdata_dir.exists() and previous_sibling.exists():
+        os.rename(previous_sibling, pgdata_dir)
         logger.warning("recovered interrupted restore swap: pgdata.previous -> pgdata")
         return True
+    if not pgdata_dir.is_dir():
+        return False
+
+    _cleanup_restore_work_dirs(pgdata_dir)
+    inplace_previous = pgdata_dir / _INPLACE_PREVIOUS_NAME
+    if inplace_previous.is_dir():
+        _stop_cluster(pgdata_dir, tolerate_not_running=True)
+        _rollback_inplace_swap(pgdata_dir, inplace_previous)
+        logger.warning("recovered interrupted in-place restore swap: .pgdata.previous -> pgdata")
+        return True
+
+    (pgdata_dir / _PREPARING_MARKER_NAME).unlink(missing_ok=True)
+    (pgdata_dir / _PROMOTING_MARKER_NAME).unlink(missing_ok=True)
     return False
 
 
@@ -797,17 +906,16 @@ def restore_to_cluster(
     Order: decrypt + compatibility gates (live untouched) -> staging cluster
     initdb'd with the runtime contract -> pg_restore -> verify (schema,
     counts, real encrypted-field decrypt) -> ONLY THEN stop the live cluster,
-    keep pgdata.previous, swap, import the restored secrets, re-run migrate
-    (seeds), restart. Any failure rolls the swap and the keystore back — the
-    device ends exactly as it started.
+    keep .pgdata.previous, swap contents inside pgdata_dir (so pgdata's parent
+    can stay read-only on Windows), import the restored secrets, re-run
+    migrate (seeds), restart. Any failure rolls the swap and the keystore back
+    — the device ends exactly as it started.
     """
     from pharmaos_api.config import get_settings
 
     settings = get_settings()
     db_user, db_name = settings.db_user, settings.db_name
     pgdata_dir = pgdata_dir.resolve()
-    parent = pgdata_dir.parent
-    previous_dir = parent / "pgdata.previous"
     recover_interrupted_swap(pgdata_dir)
 
     # --- Phase 1: read + gate (the live cluster is NOT touched) -------------
@@ -824,7 +932,15 @@ def restore_to_cluster(
     db_password = str(keys["db_password"])
 
     # --- Phase 2: build + verify staging (live still serving) ---------------
-    staging_dir = parent / f"restore-staging-{uuid.uuid4().hex[:8]}"
+    # Stage and swap inside the writable pgdata directory (and write logs into
+    # logs/) because ProgramData\PharmaOS stays read-only (Users:RX) by design.
+    log_dir = _resolve_restore_log_dir(pgdata_dir)
+    staging_logfile = log_dir / "pharmaos-pg-staging.log"
+    live_logfile = log_dir / "pharmaos-pg.log"
+    staging_dir = pgdata_dir / f"{_STAGING_PREFIX}{uuid.uuid4().hex[:8]}"
+    previous_dir = pgdata_dir / _INPLACE_PREVIOUS_NAME
+    preparing_marker = pgdata_dir / _PREPARING_MARKER_NAME
+    promoting_marker = pgdata_dir / _PROMOTING_MARKER_NAME
     swapped = False
     try:
         staging_dir.mkdir(parents=True)
@@ -834,7 +950,7 @@ def restore_to_cluster(
             db_password=db_password,
             port=staging_port,
         )
-        _pg_ctl_start(staging_dir, parent / "pharmaos-pg-staging.log")
+        _pg_ctl_start(staging_dir, staging_logfile)
         _wait_ready(staging_port)
 
         async def _create_db() -> None:
@@ -858,7 +974,7 @@ def restore_to_cluster(
             port=staging_port, db_user=db_user, db_password=db_password, db_name=db_name
         )
         logger.info("staging verification passed: %s", verification)
-        # The staging server MUST be down before its data dir is renamed —
+        # The staging server MUST be down before its contents are moved —
         # a running server holds open handles (rename would fail on Windows)
         # and a copied-under-it data dir would corrupt the promotion.
         _stop_cluster(staging_dir, tolerate_not_running=True)
@@ -867,17 +983,23 @@ def restore_to_cluster(
         if stop_api is not None:
             stop_api()
         _stop_cluster(pgdata_dir, tolerate_not_running=True)
-        os.rename(pgdata_dir, previous_dir)
-        _set_conf_port(staging_dir, port=live_port)
-        os.rename(staging_dir, pgdata_dir)
-        swapped = True
-        _pg_ctl_start(pgdata_dir, parent / "pharmaos-pg.log")
-        _wait_ready(live_port)
-
-        # --- Phase 4: restored secrets + post-promotion verification --------
         saved_secrets = _capture_live_secrets()
-        _import_restored_secrets(keys)
+        previous_dir.mkdir()
+        preparing_marker.write_text("1", encoding="utf-8")
+        _move_dir_contents(pgdata_dir, previous_dir, skip_internal=True)
+        _set_conf_port(staging_dir, port=live_port)
+        promoting_marker.write_text("1", encoding="utf-8")
+        preparing_marker.unlink(missing_ok=True)
+        _move_dir_contents(staging_dir, pgdata_dir)
+        promoting_marker.unlink(missing_ok=True)
+        staging_dir.rmdir()
+        swapped = True
+
+        # --- Phase 4: restart + restored secrets + post-promotion verify ----
         try:
+            _pg_ctl_start(pgdata_dir, live_logfile)
+            _wait_ready(live_port)
+            _import_restored_secrets(keys)
             from pharmaos_api.migrations_runner import run_migrations
 
             migrations = run_migrations(
@@ -890,21 +1012,26 @@ def restore_to_cluster(
             # Roll the device back to the exact pre-restore state.
             logger.exception("post-promotion step failed — rolling the swap back")
             _stop_cluster(pgdata_dir, tolerate_not_running=True)
-            os.rename(pgdata_dir, staging_dir)
-            os.rename(previous_dir, pgdata_dir)
-            _pg_ctl_start(pgdata_dir, parent / "pharmaos-pg.log")
-            _wait_ready(live_port)
+            _rollback_inplace_swap(pgdata_dir, previous_dir)
+            if (pgdata_dir / "PG_VERSION").is_file():
+                _pg_ctl_start(pgdata_dir, live_logfile)
+                _wait_ready(live_port)
             _restore_live_secrets(saved_secrets)
             if start_api is not None:
                 start_api()
             raise
-        shutil.rmtree(previous_dir, ignore_errors=True)
+        obsolete_dir = pgdata_dir / f"{_OBSOLETE_PREFIX}{uuid.uuid4().hex[:8]}"
+        os.rename(previous_dir, obsolete_dir)
+        shutil.rmtree(obsolete_dir, ignore_errors=True)
         logger.info("restore promoted and verified — rollback point removed")
         return {"verification": verification, "migrations": migrations}
     finally:
-        if staging_dir.exists():
+        if not swapped and staging_dir.exists():
+            _stop_cluster(staging_dir, tolerate_not_running=True)
             shutil.rmtree(staging_dir, ignore_errors=True)
         if not swapped:
+            preparing_marker.unlink(missing_ok=True)
+            promoting_marker.unlink(missing_ok=True)
             logger.info("restore aborted before promotion — live cluster untouched")
 
 

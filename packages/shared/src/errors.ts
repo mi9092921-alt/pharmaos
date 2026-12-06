@@ -41,6 +41,7 @@ export const ERROR_CODES = {
   BACKUP_INVALID: 'E-BKP-003',
   BACKUP_RESTORE_REAUTH: 'E-BKP-004',
   MAINTENANCE_ACTIVE: 'E-BKP-005',
+  BACKUP_RESTORE_FAILED: 'E-BKP-006',
   UNEXPECTED: 'E-SYS-001',
   // P4-M1 (licensing) — mirrors errors.py; statuses/HTTP mapping in the gate (M2)
   // per docs/phase4-execution-plan-licensing.md §7.

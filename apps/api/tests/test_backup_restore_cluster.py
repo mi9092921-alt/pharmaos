@@ -450,3 +450,162 @@ async def _seed_sale(dsn: str) -> None:
             lines=[SaleLine(barcode="6229900000999", quantity=Decimal(1))],
             cashier=cashier,
         )
+
+
+def test_restore_running_cluster_without_writing_pgdata_parent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Device layout keeps ProgramData\\PharmaOS read-only (Users:RX) while
+    pgdata/, backups/, and logs/ are writable. Live-cluster restore must succeed
+    without creating, renaming, or writing anything directly under parent."""
+    from pharmaos_api.services.backup_service import (
+        _init_staging,
+        _pg_ctl_start,
+        _wait_ready,
+    )
+
+    monkeypatch.setattr(keystore, "get_db_password", lambda: _DB_PASSWORD)
+
+    data_root = tmp_path / "data_root"
+    live_dir = data_root / "pgdata"
+    logs_dir = data_root / "logs"
+    backups_dir = data_root / "backups"
+    live_dir.mkdir(parents=True)
+    logs_dir.mkdir()
+    backups_dir.mkdir()
+
+    # Simulate read-only data_root for log resolution and prevent direct writes.
+    original_writable = backup_service._is_dir_writable
+    monkeypatch.setattr(
+        backup_service,
+        "_is_dir_writable",
+        lambda path: False if path == data_root else original_writable(path),
+    )
+
+    try:
+        _init_staging(live_dir, db_user="pharmaos", db_password=_DB_PASSWORD, port=_LIVE_PORT)
+        _pg_ctl_start(live_dir, logs_dir / "pg.log")
+        _wait_ready(_LIVE_PORT)
+
+        async def _create_live_db() -> None:
+            conn = await asyncpg.connect(_dsn("postgres"))
+            try:
+                await conn.execute('CREATE DATABASE "pharmaos"')
+            finally:
+                await conn.close()
+
+        _run(_create_live_db())
+        run_migrations(_dsn("pharmaos"))
+        _run(_seed_live(_dsn("pharmaos")))
+
+        backup_file = backup_service.create_backup(backups_dir, database_url=_dsn("pharmaos"))
+
+        # Add a second user AFTER the backup so we prove restore actually replaced
+        # the running cluster in-place back to the 1-user backup snapshot.
+        async def _add_post_backup_user() -> None:
+            conn = await asyncpg.connect(_dsn("pharmaos"))
+            try:
+                role_id = await conn.fetchval("SELECT id FROM roles WHERE code = 'super_admin'")
+                await conn.execute(
+                    "INSERT INTO users (username, full_name, password_hash, role_id) "
+                    "VALUES ('extra-user', 'مستخدم إضافي', 'x', $1)",
+                    role_id,
+                )
+            finally:
+                await conn.close()
+
+        _run(_add_post_backup_user())
+        users_before, _ = _run(_fetch_proof(_dsn("pharmaos")))
+        assert users_before == 2
+
+        report = backup_service.restore_to_cluster(
+            backup_file,
+            pgdata_dir=live_dir,
+            live_port=_LIVE_PORT,
+        )
+
+        verification = report["verification"]  # type: ignore[index]
+        assert verification["users"] == 1  # type: ignore[index]
+        users_after, national_id = _run(_fetch_proof(_dsn("pharmaos")))
+        assert users_after == 1
+        assert national_id == "29801011234567"
+
+        # No temporary dirs or logs created directly under data_root.
+        assert {p.name for p in data_root.iterdir()} == {"backups", "logs", "pgdata"}
+        assert (logs_dir / "pharmaos-pg-staging.log").is_file()
+        assert (logs_dir / "pharmaos-pg.log").is_file()
+        assert not (live_dir / backup_service._INPLACE_PREVIOUS_NAME).exists()
+        assert not list(live_dir.glob(f"{backup_service._STAGING_PREFIX}*"))
+        assert not list(live_dir.glob(f"{backup_service._OBSOLETE_PREFIX}*"))
+    finally:
+        backup_service._stop_cluster(live_dir, tolerate_not_running=True)
+
+
+def test_restore_rollback_on_post_promotion_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If post-promotion migration fails, the live cluster must roll back intact."""
+    from pharmaos_api import migrations_runner
+    from pharmaos_api.services.backup_service import (
+        _init_staging,
+        _pg_ctl_start,
+        _wait_ready,
+    )
+
+    monkeypatch.setattr(keystore, "get_db_password", lambda: _DB_PASSWORD)
+
+    data_root = tmp_path / "data_root"
+    live_dir = data_root / "pgdata"
+    logs_dir = data_root / "logs"
+    live_dir.mkdir(parents=True)
+    logs_dir.mkdir()
+
+    try:
+        _init_staging(live_dir, db_user="pharmaos", db_password=_DB_PASSWORD, port=_LIVE_PORT)
+        _pg_ctl_start(live_dir, logs_dir / "pg.log")
+        _wait_ready(_LIVE_PORT)
+
+        async def _create_live_db() -> None:
+            conn = await asyncpg.connect(_dsn("postgres"))
+            try:
+                await conn.execute('CREATE DATABASE "pharmaos"')
+            finally:
+                await conn.close()
+
+        _run(_create_live_db())
+        run_migrations(_dsn("pharmaos"))
+        _run(_seed_live(_dsn("pharmaos")))
+
+        backup_file = backup_service.create_backup(tmp_path, database_url=_dsn("pharmaos"))
+
+        async def _add_live_user() -> None:
+            conn = await asyncpg.connect(_dsn("pharmaos"))
+            try:
+                role_id = await conn.fetchval("SELECT id FROM roles WHERE code = 'super_admin'")
+                await conn.execute(
+                    "INSERT INTO users (username, full_name, password_hash, role_id) "
+                    "VALUES ('live-only-user', 'مستخدم حالي', 'x', $1)",
+                    role_id,
+                )
+            finally:
+                await conn.close()
+
+        _run(_add_live_user())
+
+        def _fail_migrations(*_args: object, **_kwargs: object) -> dict[str, object]:
+            raise RuntimeError("simulated migration failure")
+
+        monkeypatch.setattr(migrations_runner, "run_migrations", _fail_migrations)
+
+        with pytest.raises(RuntimeError, match="simulated migration failure"):
+            backup_service.restore_to_cluster(
+                backup_file,
+                pgdata_dir=live_dir,
+                live_port=_LIVE_PORT,
+            )
+
+        users_after, _ = _run(_fetch_proof(_dsn("pharmaos")))
+        assert users_after == 2
+        assert not (live_dir / backup_service._INPLACE_PREVIOUS_NAME).exists()
+    finally:
+        backup_service._stop_cluster(live_dir, tolerate_not_running=True)

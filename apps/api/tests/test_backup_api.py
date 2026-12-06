@@ -134,6 +134,30 @@ async def test_restore_success_clears_session_and_records_upload_metadata(
     assert 'pharmaos_access=""' in response.headers.get("set-cookie", "")
 
 
+async def test_restore_returns_restore_error_code_on_unexpected_failure(
+    client: httpx.AsyncClient,
+    seeded_user: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    csrf = await _login(client, seeded_user)
+
+    def _boom(_path: object) -> dict[str, object]:
+        raise PermissionError("Access is denied")
+
+    monkeypatch.setattr(backup_router, "_run_restore", _boom)
+
+    response = await client.post(
+        "/api/v1/system/backup/restore",
+        headers={"X-CSRF-Token": csrf},
+        data={"password": seeded_user["password"], "confirmation": "RESTORE_BACKUP"},
+        files={
+            "file": ("selected.pharmaos-backup", b"fake-encrypted-data", "application/octet-stream")
+        },
+    )
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "E-BKP-006"
+
+
 async def test_maintenance_gate_rejects_new_requests(
     client: httpx.AsyncClient,
     monkeypatch: pytest.MonkeyPatch,

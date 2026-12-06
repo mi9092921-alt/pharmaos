@@ -207,6 +207,7 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'errors.E-BKP-003': 'ملف النسخة غير صالح أو غير متوافق مع هذا الإصدار',
     'errors.E-BKP-004': 'فشل التحقق من كلمة مرور مالك النظام',
     'errors.E-BKP-005': 'النظام مشغول بعملية صيانة — حاول بعد قليل',
+    'errors.E-BKP-006': 'فشلت عملية استعادة النسخة الاحتياطية — حاول مرة أخرى',
     'errors.E-SET-001': 'يجب تصدير مفتاح النسخ الاحتياطي وحفظه خارج الجهاز قبل إنهاء الإعداد',
     'errors.E-LIC-001': 'مطلوب تفعيل ترخيص البرنامج',
     'errors.E-LIC-002': 'انتهت فترة السماح — البرنامج في وضع القراءة فقط، جدِّد الاشتراك',
@@ -1681,6 +1682,7 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'errors.E-BKP-003': 'The backup file is invalid or incompatible with this version',
     'errors.E-BKP-004': 'Owner password verification failed',
     'errors.E-BKP-005': 'The system is busy with maintenance — please retry shortly',
+    'errors.E-BKP-006': 'The backup restore operation failed — please retry',
     'settings.backup.title': 'Backup management',
     'settings.backup.hint':
       'Daily backups continue automatically. Use an instant backup before updates or important operations.',

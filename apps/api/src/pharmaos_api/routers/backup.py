@@ -150,8 +150,9 @@ async def restore_backup(
     if verified_user.id != current_user.id:
         raise ApiError(ErrorCode.BACKUP_RESTORE_REAUTH, 401)
 
-    # Release the request's old DB connection before the cluster-level swap.
+    # Release the request session and pooled DB connections before the cluster swap.
     await session.close()
+    await reset_engine()
     fd, temp_name = tempfile.mkstemp(
         prefix="pharmaos-restore-", suffix=backup_service.BACKUP_SUFFIX
     )
@@ -167,7 +168,7 @@ async def restore_backup(
         raise
     except Exception as exc:
         logger.exception("owner restore failed")
-        raise ApiError(ErrorCode.BACKUP_FAILED, 500) from exc
+        raise ApiError(ErrorCode.BACKUP_RESTORE_FAILED, 500) from exc
     finally:
         await asyncio.to_thread(temp_path.unlink, missing_ok=True)
         await file.close()
