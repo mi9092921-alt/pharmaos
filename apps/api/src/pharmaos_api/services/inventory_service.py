@@ -31,6 +31,7 @@ from pharmaos_api.models import (
     Medication,
     MedicationBatch,
     MedicationPackaging,
+    MedicationPriceHistory,
     StockMovement,
     User,
 )
@@ -249,6 +250,77 @@ async def receive_batch(
     return batch
 
 
+async def _resolve_packaging(
+    session: AsyncSession,
+    medication_id: uuid.UUID,
+    packaging_id: uuid.UUID,
+) -> tuple[MedicationPackaging, Decimal]:
+    """Validate that packaging_id belongs to medication_id and return (pkg, factor)."""
+    pkg = (
+        await session.execute(
+            select(MedicationPackaging).where(
+                MedicationPackaging.id == packaging_id,
+                MedicationPackaging.is_deleted.is_(False),
+            )
+        )
+    ).scalar_one_or_none()
+    if pkg is None or pkg.medication_id != medication_id:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED, 422, message="Packaging does not match medication."
+        )
+    factor = await catalog_service.smallest_unit_factor(session, medication_id, pkg.level)
+    return pkg, factor
+
+
+async def _update_packaging_selling_price(
+    session: AsyncSession,
+    *,
+    actor: User,
+    medication_id: uuid.UUID,
+    pkg: MedicationPackaging | None,
+    selling_price: Decimal,
+) -> None:
+    """Update a packaging level's selling_price and record MedicationPriceHistory."""
+    target = pkg
+    if target is None:
+        target = (
+            await session.execute(
+                select(MedicationPackaging)
+                .where(
+                    MedicationPackaging.medication_id == medication_id,
+                    MedicationPackaging.is_deleted.is_(False),
+                )
+                .order_by(
+                    MedicationPackaging.is_default_sale.desc(),
+                    MedicationPackaging.is_sellable.desc(),
+                    MedicationPackaging.level.asc(),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    if target is None:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="Medication has no packaging level to update selling price.",
+        )
+    if target.selling_price != selling_price:
+        session.add(
+            MedicationPriceHistory(
+                medication_id=medication_id,
+                packaging_id=target.id,
+                old_price=target.selling_price,
+                new_price=selling_price,
+                price_source="manual",
+                created_by=actor.id,
+            )
+        )
+        target.selling_price = selling_price
+        target.price_source = "manual"
+        target.price_updated_at = func.now()
+        target.updated_by = actor.id
+
+
 async def receive_stock(
     session: AsyncSession,
     *,
@@ -259,6 +331,7 @@ async def receive_stock(
     expiry_date: dt.date,
     quantity: Decimal,
     purchase_price: Decimal,
+    selling_price: Decimal | None = None,
     supplier_id: uuid.UUID | None = None,
     reference_type: str = "manual",
     reference_id: uuid.UUID | None = None,
@@ -272,21 +345,13 @@ async def receive_stock(
     Without packaging_id, quantity/purchase_price are taken as the SMALLEST
     unit (back-compat + the GS1 per-pack path). With packaging_id, they are at
     that packaging level (e.g. boxes at 120/box) and are converted to the
-    smallest unit for the batch ledger — same rule as PO receiving."""
+    smallest unit for the batch ledger — same rule as PO receiving.
+
+    When selling_price is provided, the targeted packaging level's selling_price
+    is updated in the same transaction with a MedicationPriceHistory row."""
+    pkg: MedicationPackaging | None = None
     if packaging_id is not None:
-        pkg = (
-            await session.execute(
-                select(MedicationPackaging).where(
-                    MedicationPackaging.id == packaging_id,
-                    MedicationPackaging.is_deleted.is_(False),
-                )
-            )
-        ).scalar_one_or_none()
-        if pkg is None or pkg.medication_id != medication_id:
-            raise ApiError(
-                ErrorCode.VALIDATION_FAILED, 422, message="Packaging does not match medication."
-            )
-        factor = await catalog_service.smallest_unit_factor(session, medication_id, pkg.level)
+        pkg, factor = await _resolve_packaging(session, medication_id, packaging_id)
         quantity = (quantity * factor).quantize(Decimal("0.001"))
         purchase_price = (purchase_price / factor).quantize(PURCHASE_PRICE_QUANT)
     batch = await receive_batch(
@@ -304,6 +369,55 @@ async def receive_stock(
         gtin=gtin,
         serials=serials,
         shelf_location=shelf_location,
+    )
+    if selling_price is not None:
+        if selling_price < 0:
+            raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Negative price.")
+        await _update_packaging_selling_price(
+            session,
+            actor=actor,
+            medication_id=medication_id,
+            pkg=pkg,
+            selling_price=selling_price,
+        )
+    await session.commit()
+    await session.refresh(batch)
+    return batch
+
+
+async def update_batch_purchase_price(
+    session: AsyncSession,
+    *,
+    actor: User,
+    batch: MedicationBatch,
+    purchase_price: Decimal,
+    packaging_id: uuid.UUID | None = None,
+    reason: str = "",
+) -> MedicationBatch:
+    """Correct a batch's unit purchase_price (audited as settings.changed)."""
+    if purchase_price < 0:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Negative price.")
+    if packaging_id is not None:
+        _, factor = await _resolve_packaging(session, batch.medication_id, packaging_id)
+        purchase_price = (purchase_price / factor).quantize(PURCHASE_PRICE_QUANT)
+    if purchase_price == batch.purchase_price:
+        return batch
+    old_price = batch.purchase_price
+    batch.purchase_price = purchase_price
+    batch.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.SETTINGS_CHANGED,
+        actor=actor,
+        branch_id=batch.branch_id,
+        entity_type="batch",
+        entity_id=batch.id,
+        metadata={
+            "scope": "batch_purchase_price",
+            "old_purchase_price": str(old_price),
+            "new_purchase_price": str(purchase_price),
+            "reason": reason.strip() or "manual",
+        },
     )
     await session.commit()
     await session.refresh(batch)

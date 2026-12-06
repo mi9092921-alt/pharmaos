@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.branch_access import request_scope
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import get_current_user, require_permission
+from pharmaos_api.deps import get_current_user, require_permission, user_has_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.models import MedicationBatch, User
 from pharmaos_api.security.csrf import enforce_csrf
@@ -62,6 +62,11 @@ class ReceiveIn(BaseModel):
     quantity: Decimal = Field(gt=0, le=Decimal("1000000"))
     # 4 dp max; more precision is REJECTED (422), never silently rounded.
     purchase_price: Decimal = Field(ge=0, le=Decimal("1000000"), decimal_places=4)
+    # Optional updated selling price at the selected packaging level (or default
+    # sale level when packaging_id is omitted).
+    selling_price: Decimal | None = Field(
+        default=None, ge=0, le=Decimal("1000000"), decimal_places=2
+    )
     supplier_id: uuid.UUID | None = None
     # Optional packaging level: when set, quantity/purchase_price are at that
     # level (e.g. boxes) and are converted to the smallest unit for the batch.
@@ -77,6 +82,12 @@ class ReceiveIn(BaseModel):
 class AdjustIn(BaseModel):
     quantity_delta: Decimal = Field(le=Decimal("1000000"), ge=Decimal("-1000000"))
     reason: str = Field(min_length=1, max_length=500)
+
+
+class BatchPatchIn(BaseModel):
+    purchase_price: Decimal = Field(ge=0, le=Decimal("1000000"), decimal_places=4)
+    packaging_id: uuid.UUID | None = None
+    reason: str = Field(default="", max_length=500)
 
 
 class StatusIn(BaseModel):
@@ -171,6 +182,10 @@ async def receive_stock(
 ) -> dict[str, object]:
     """Receive a batch (prefill from a 2D GS1 scan via /catalog/parse-gs1)."""
     enforce_csrf(request)
+    if body.selling_price is not None and not await user_has_permission(
+        session, actor, "inventory.edit"
+    ):
+        raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
     batch = await svc.receive_stock(
         session,
         actor=actor,
@@ -180,11 +195,35 @@ async def receive_stock(
         expiry_date=body.expiry_date,
         quantity=body.quantity,
         purchase_price=body.purchase_price,
+        selling_price=body.selling_price,
         supplier_id=body.supplier_id,
         packaging_id=body.packaging_id,
         gtin=body.gtin,
         serials=body.serials,
         shelf_location=body.shelf_location,
+    )
+    return success_envelope(_batch(batch))
+
+
+@router.patch("/inventory/batches/{batch_id}")
+async def update_batch_purchase_price(
+    batch_id: uuid.UUID,
+    body: BatchPatchIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
+    _: None = _receive,
+) -> dict[str, object]:
+    """Update a batch's unit purchase price (audited; optionally converts from packaging_id)."""
+    enforce_csrf(request)
+    batch = await svc.get_batch(session, batch_id, for_update=True)
+    batch = await svc.update_batch_purchase_price(
+        session,
+        actor=actor,
+        batch=batch,
+        purchase_price=body.purchase_price,
+        packaging_id=body.packaging_id,
+        reason=body.reason,
     )
     return success_envelope(_batch(batch))
 

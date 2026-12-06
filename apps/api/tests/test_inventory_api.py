@@ -16,7 +16,14 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pharmaos_api.models import Branch, Medication, MedicationPackaging, Role, User
+from pharmaos_api.models import (
+    Branch,
+    Medication,
+    MedicationPackaging,
+    MedicationPriceHistory,
+    Role,
+    User,
+)
 from pharmaos_api.security.passwords import hash_password
 
 FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
@@ -591,3 +598,142 @@ async def test_list_inventory_exposes_selling_price(admin, branch, db_session: A
     by_id = {x["medication_id"]: x for x in listed.json()["data"]}
     assert by_id[str(med_priced.id)]["selling_price"] == "30.00"
     assert by_id[med_unpriced_id]["selling_price"] is None
+
+
+async def test_receive_updates_selling_price_and_records_history(
+    admin, branch, db_session: AsyncSession
+):
+    """Receive with selling_price updates the targeted packaging level + writes price history."""
+    client, csrf = admin
+    med_id, box_pkg, _ = await _make_chain_med(db_session)
+
+    # Box starts at 130.00 (is_default_sale=True). Receive 2 boxes @ 110 -> 155.00.
+    r = await _receive(
+        client,
+        csrf,
+        branch_id=str(branch.id),
+        medication_id=med_id,
+        qty="2",
+        packaging_id=box_pkg,
+        purchase_price="110",
+        selling_price="155.00",
+    )
+    assert r.status_code == 200, r.text
+
+    listed = await client.get("/api/v1/inventory", params={"branch_id": str(branch.id)})
+    assert listed.status_code == 200, listed.text
+    row = next(x for x in listed.json()["data"] if x["medication_id"] == med_id)
+    assert row["selling_price"] == "155.00"
+
+    hist = (
+        (
+            await db_session.execute(
+                select(MedicationPriceHistory).where(
+                    MedicationPriceHistory.medication_id == uuid.UUID(med_id),
+                    MedicationPriceHistory.packaging_id == uuid.UUID(box_pkg),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(hist) == 1
+    assert hist[0].old_price == Decimal("130.00")
+    assert hist[0].new_price == Decimal("155.00")
+    assert hist[0].price_source == "manual"
+
+
+async def test_receive_selling_price_without_packaging_rolls_back_when_no_levels(
+    admin, branch, db_session: AsyncSession
+):
+    """If a medication has no packaging levels, selling_price rejects 422 and rolls back receive."""
+    client, csrf = admin
+    med_id = await _make_med(db_session)
+
+    r = await _receive(
+        client,
+        csrf,
+        branch_id=str(branch.id),
+        medication_id=med_id,
+        qty="10",
+        selling_price="50.00",
+    )
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "E-VAL-001"
+
+    batches = await client.get(
+        "/api/v1/inventory/batches",
+        params={"branch_id": str(branch.id), "medication_id": med_id},
+    )
+    assert batches.status_code == 200
+    assert batches.json()["data"] == []
+
+
+async def test_update_batch_purchase_price_and_audit(admin, branch, db_session: AsyncSession):
+    """PATCH /inventory/batches/{id} updates purchase_price (with conversion) and audits."""
+    client, csrf = admin
+    med_id, box_pkg, _ = await _make_chain_med(db_session)
+
+    r = await _receive(
+        client,
+        csrf,
+        branch_id=str(branch.id),
+        medication_id=med_id,
+        qty="1",
+        packaging_id=box_pkg,
+        purchase_price="90",
+    )
+    assert r.status_code == 200, r.text
+    bid = r.json()["data"]["id"]
+    assert Decimal(r.json()["data"]["purchase_price"]) == Decimal("3.0000")  # 90 / 30
+
+    # Update via packaging_id (box = 150 -> 5.0000 per tablet)
+    patch = await client.patch(
+        f"/api/v1/inventory/batches/{bid}",
+        headers={"X-CSRF-Token": csrf},
+        json={"purchase_price": "150", "packaging_id": box_pkg, "reason": "تعديل سعر الفاتورة"},
+    )
+    assert patch.status_code == 200, patch.text
+    assert Decimal(patch.json()["data"]["purchase_price"]) == Decimal("5.0000")
+
+    audit_row = (
+        await db_session.execute(
+            text(
+                "SELECT metadata FROM audit_logs "
+                "WHERE action = 'settings.changed' AND entity_type = 'batch' AND entity_id = :id"
+            ),
+            {"id": uuid.UUID(bid)},
+        )
+    ).scalar_one()
+    assert audit_row["scope"] == "batch_purchase_price"
+    assert Decimal(audit_row["old_purchase_price"]) == Decimal("3.0000")
+    assert Decimal(audit_row["new_purchase_price"]) == Decimal("5.0000")
+    assert audit_row["reason"] == "تعديل سعر الفاتورة"
+
+
+async def test_update_batch_purchase_price_requires_permission_and_csrf(
+    client, branch, admin, db_session: AsyncSession
+):
+    admin_client, admin_csrf = admin
+    med_id = await _make_med(db_session)
+    r = await _receive(admin_client, admin_csrf, branch_id=str(branch.id), medication_id=med_id)
+    assert r.status_code == 200
+    bid = r.json()["data"]["id"]
+
+    # No CSRF -> 403
+    no_csrf = await client.patch(
+        f"/api/v1/inventory/batches/{bid}",
+        json={"purchase_price": "4.00"},
+    )
+    assert no_csrf.status_code == 403
+    assert no_csrf.json()["error"]["code"] == "E-AUTH-004"
+
+    # Pharmacist lacks inventory.purchase -> 403
+    pharm_csrf = await _login(client, await _seed_user(db_session, "pharmacist"))
+    forbidden = await client.patch(
+        f"/api/v1/inventory/batches/{bid}",
+        headers={"X-CSRF-Token": pharm_csrf},
+        json={"purchase_price": "4.00"},
+    )
+    assert forbidden.status_code == 403
+    assert forbidden.json()["error"]["code"] == "E-AUTH-002"

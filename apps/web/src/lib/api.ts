@@ -542,6 +542,7 @@ export interface ReceiveInput {
   expiry_date: string;
   quantity: string;
   purchase_price: string;
+  selling_price?: string | null;
   supplier_id?: string | null;
   // Optional packaging level: quantity/purchase_price are at that level
   // (e.g. boxes) and the server converts them to the smallest unit.
@@ -595,6 +596,16 @@ export function adjustBatch(batchId: string, quantityDelta: string, reason: stri
   return apiFetch<Batch>(`/api/v1/inventory/batches/${batchId}/adjust`, {
     method: 'POST',
     body: JSON.stringify({ quantity_delta: quantityDelta, reason }),
+  });
+}
+
+export function updateBatchPurchasePrice(
+  batchId: string,
+  input: { purchase_price: string; packaging_id?: string | null; reason?: string },
+) {
+  return apiFetch<Batch>(`/api/v1/inventory/batches/${batchId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
   });
 }
 

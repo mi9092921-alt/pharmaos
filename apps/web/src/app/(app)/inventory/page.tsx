@@ -35,6 +35,7 @@ import {
   listInventoryBranches,
   listSuppliers,
   type MedOption,
+  type PackagingLevel,
   createShortage,
   parseGs1,
   rebuildCache,
@@ -42,10 +43,11 @@ import {
   runExpirySweep,
   searchMedications,
   setBatchStatus,
+  updateBatchPurchasePrice,
   updateStockSettings,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
-import { formatMoney } from '@/lib/format';
+import { currencySymbol, formatMoney, getLocale } from '@/lib/format';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
 
@@ -330,13 +332,17 @@ function StockTab({
         </CardContent>
       </Card>
 
-      {showReceive && <ReceiveModal branchId={branchId} onClose={() => setShowReceive(false)} />}
+      {showReceive && (
+        <ReceiveModal branchId={branchId} canEdit={canEdit} onClose={() => setShowReceive(false)} />
+      )}
       {batchesFor && (
         <BatchesModal
           branchId={branchId}
+          currencyCode={currencyCode}
           medicationId={batchesFor.id}
           medName={batchesFor.name}
           canAdjust={canAdjust}
+          canEditPrice={canReceive}
           onClose={() => setBatchesFor(null)}
         />
       )}
@@ -355,6 +361,27 @@ function StockTab({
 function fmt(n: string): string {
   const num = Number(n);
   return Number.isFinite(num) ? String(num) : n;
+}
+
+// Keep up to 4 decimals for unit purchase_price while showing at least 2.
+function formatUnitCost(amount: string, code: string): string {
+  const symbol = currencySymbol(code);
+  const num = Number(amount);
+  if (!Number.isFinite(num)) return `${amount} ${symbol}`.trim();
+  const formatted = new Intl.NumberFormat(`${getLocale()}-u-nu-latn`, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(num);
+  return `${formatted} ${symbol}`;
+}
+
+// Smallest-unit equivalent of one unit of the selected packaging level.
+function packagingFactor(levels: PackagingLevel[], unitId: string): number {
+  const selectedLevel = levels.find((p) => p.id === unitId);
+  if (!selectedLevel) return 1;
+  return levels
+    .filter((p) => p.level > selectedLevel.level)
+    .reduce((acc, p) => acc * Number(p.qty_in_parent ?? 1), 1);
 }
 
 // ------------------------------ integrity bar ------------------------------
@@ -402,33 +429,43 @@ function IntegrityBar({
 
 function BatchesModal({
   branchId,
+  currencyCode,
   medicationId,
   medName,
   canAdjust,
+  canEditPrice,
   onClose,
 }: {
   branchId: string;
+  currencyCode: string;
   medicationId: string;
   medName: string;
   canAdjust: boolean;
+  canEditPrice: boolean;
   onClose: () => void;
 }) {
   const batchesQuery = useQuery({
     queryKey: ['batches', branchId, medicationId],
     queryFn: () => listBatches(branchId, { medicationId }),
   });
+  const medQuery = useQuery({
+    queryKey: ['medication', medicationId],
+    queryFn: () => getMedication(medicationId),
+  });
   const [action, setAction] = useState<{
     batch: Batch;
-    kind: 'adjust' | 'quarantine' | 'release';
+    kind: 'adjust' | 'quarantine' | 'release' | 'price';
   } | null>(null);
 
   const batches = batchesQuery.data ?? [];
+  const levels = medQuery.data?.packaging ?? [];
+  const hasActions = canAdjust || canEditPrice;
   return (
     <Modal
       open
       onClose={onClose}
       title={`${t('inventory.batches')} — ${medName}`}
-      className="max-h-[85vh] max-w-3xl overflow-y-auto"
+      className="max-h-[85vh] max-w-4xl overflow-y-auto"
     >
       {batchesQuery.isLoading ? (
         <div className="flex justify-center py-8">
@@ -443,8 +480,9 @@ function BatchesModal({
               <th className="p-2 text-start">{t('inventory.batch_number')}</th>
               <th className="p-2 text-start">{t('inventory.expiry')}</th>
               <th className="p-2 text-start">{t('inventory.quantity')}</th>
+              <th className="p-2 text-start">{t('inventory.purchase_price')}</th>
               <th className="p-2 text-start">{t('inventory.status')}</th>
-              {canAdjust && <th className="p-2 text-start"></th>}
+              {hasActions && <th className="p-2 text-start"></th>}
             </tr>
           </thead>
           <tbody>
@@ -453,35 +491,51 @@ function BatchesModal({
                 <td className="p-2 font-mono text-slate-800">{b.batch_number}</td>
                 <td className="p-2 tabular-nums text-slate-600">{b.expiry_date}</td>
                 <td className="p-2 tabular-nums text-slate-800">{fmt(b.quantity)}</td>
+                <td className="p-2 tabular-nums text-slate-800">
+                  {formatUnitCost(b.purchase_price, currencyCode)}
+                </td>
                 <td className="p-2">
                   <Badge tone={STATUS_TONE[b.status] ?? 'neutral'}>{statusLabel(b.status)}</Badge>
                 </td>
-                {canAdjust && (
+                {hasActions && (
                   <td className="flex flex-wrap gap-2 p-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setAction({ batch: b, kind: 'adjust' })}
-                    >
-                      {t('inventory.adjust')}
-                    </Button>
-                    {b.status === 'active' ? (
+                    {canEditPrice && (
                       <Button
                         size="sm"
-                        variant="ghost"
-                        onClick={() => setAction({ batch: b, kind: 'quarantine' })}
+                        variant="outline"
+                        onClick={() => setAction({ batch: b, kind: 'price' })}
                       >
-                        {t('inventory.quarantine')}
+                        {t('inventory.edit_purchase_price')}
                       </Button>
-                    ) : b.status === 'quarantined' ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setAction({ batch: b, kind: 'release' })}
-                      >
-                        {t('inventory.release')}
-                      </Button>
-                    ) : null}
+                    )}
+                    {canAdjust && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setAction({ batch: b, kind: 'adjust' })}
+                        >
+                          {t('inventory.adjust')}
+                        </Button>
+                        {b.status === 'active' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setAction({ batch: b, kind: 'quarantine' })}
+                          >
+                            {t('inventory.quarantine')}
+                          </Button>
+                        ) : b.status === 'quarantined' ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setAction({ batch: b, kind: 'release' })}
+                          >
+                            {t('inventory.release')}
+                          </Button>
+                        ) : null}
+                      </>
+                    )}
                   </td>
                 )}
               </tr>
@@ -495,6 +549,7 @@ function BatchesModal({
           branchId={branchId}
           batch={action.batch}
           kind={action.kind}
+          levels={levels}
           onClose={() => setAction(null)}
         />
       )}
@@ -506,32 +561,61 @@ function BatchActionModal({
   branchId,
   batch,
   kind,
+  levels,
   onClose,
 }: {
   branchId: string;
   batch: Batch;
-  kind: 'adjust' | 'quarantine' | 'release';
+  kind: 'adjust' | 'quarantine' | 'release' | 'price';
+  levels: PackagingLevel[];
   onClose: () => void;
 }) {
   const qc = useQueryClient();
   const [delta, setDelta] = useState('');
   const [reason, setReason] = useState('');
+  const [unitId, setUnitId] = useState(() =>
+    levels.length ? (levels[levels.length - 1]?.id ?? '') : '',
+  );
+  const [newPrice, setNewPrice] = useState(() => fmt(batch.purchase_price));
+
+  useEffect(() => {
+    if (kind !== 'price') return;
+    const factor = packagingFactor(levels, unitId);
+    setNewPrice(String(Number((Number(batch.purchase_price) * factor).toFixed(4))));
+  }, [kind, unitId, levels, batch.purchase_price]);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['batches', branchId] });
     qc.invalidateQueries({ queryKey: ['inventory', branchId] });
+    qc.invalidateQueries({ queryKey: ['batch-report', branchId] });
+    qc.invalidateQueries({ queryKey: ['expiry-alerts', branchId] });
     qc.invalidateQueries({ queryKey: ['drift', branchId] });
   };
 
   const mut = useMutation({
     mutationFn: () => {
       if (kind === 'adjust') return adjustBatch(batch.id, delta, reason);
+      if (kind === 'price') {
+        return updateBatchPurchasePrice(batch.id, {
+          purchase_price: newPrice.trim(),
+          packaging_id: unitId || null,
+          reason,
+        });
+      }
       if (kind === 'quarantine') return setBatchStatus(batch.id, 'quarantined', reason);
       return setBatchStatus(batch.id, 'active', reason);
     },
     onSuccess: () => {
       invalidate();
-      toast.success(t(kind === 'adjust' ? 'inventory.adjusted_ok' : 'inventory.status_changed'));
+      toast.success(
+        t(
+          kind === 'adjust'
+            ? 'inventory.adjusted_ok'
+            : kind === 'price'
+              ? 'inventory.purchase_price_updated'
+              : 'inventory.status_changed',
+        ),
+      );
       onClose();
     },
     onError: onErr,
@@ -540,9 +624,13 @@ function BatchActionModal({
   const title =
     kind === 'adjust'
       ? t('inventory.adjust_title')
-      : kind === 'quarantine'
-        ? t('inventory.quarantine')
-        : t('inventory.release');
+      : kind === 'price'
+        ? t('inventory.edit_purchase_price')
+        : kind === 'quarantine'
+          ? t('inventory.quarantine')
+          : t('inventory.release');
+
+  const selectedLevel = levels.find((p) => p.id === unitId);
 
   return (
     <Modal open onClose={onClose} title={`${title} — ${batch.batch_number}`}>
@@ -551,6 +639,11 @@ function BatchActionModal({
         onSubmit={(e) => {
           e.preventDefault();
           if (kind === 'adjust' && (!delta || !reason.trim())) return;
+          if (
+            kind === 'price' &&
+            (newPrice.trim() === '' || !Number.isFinite(Number(newPrice)) || Number(newPrice) < 0)
+          )
+            return;
           mut.mutate();
         }}
       >
@@ -574,7 +667,40 @@ function BatchActionModal({
             </div>
           </>
         )}
-        {kind !== 'adjust' && (
+        {kind === 'price' && (
+          <>
+            {levels.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>{t('inventory.receive_unit')}</Label>
+                <Select value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+                  {levels.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name_ar}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label>
+                {t('inventory.purchase_price')}
+                {selectedLevel ? ` (${selectedLevel.name_ar})` : ''}
+              </Label>
+              <Input
+                inputMode="decimal"
+                value={newPrice}
+                onChange={(e) => setNewPrice(e.target.value)}
+                autoFocus
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>{t('inventory.reason')}</Label>
+              <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+            </div>
+          </>
+        )}
+        {(kind === 'quarantine' || kind === 'release') && (
           <div className="space-y-1.5">
             <Label>{t('inventory.reason')}</Label>
             <Input value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
@@ -698,7 +824,15 @@ function StockSettingsModal({
 
 // ------------------------------ receive modal ------------------------------
 
-function ReceiveModal({ branchId, onClose }: { branchId: string; onClose: () => void }) {
+function ReceiveModal({
+  branchId,
+  canEdit,
+  onClose,
+}: {
+  branchId: string;
+  canEdit: boolean;
+  onClose: () => void;
+}) {
   const qc = useQueryClient();
   const [scan, setScan] = useState('');
   const [med, setMed] = useState<MedOption | null>(null);
@@ -707,6 +841,7 @@ function ReceiveModal({ branchId, onClose }: { branchId: string; onClose: () => 
   const [expiry, setExpiry] = useState('');
   const [quantity, setQuantity] = useState('');
   const [price, setPrice] = useState('');
+  const [sellingPrice, setSellingPrice] = useState('');
   // Packaging level the quantity/price are expressed in; defaults to the
   // DEEPEST level (= the historical smallest-unit entry). The server converts
   // to the smallest unit for the batch ledger.
@@ -733,13 +868,7 @@ function ReceiveModal({ branchId, onClose }: { branchId: string; onClose: () => 
   });
   const levels = levelsQuery.data?.packaging ?? [];
   const selectedLevel = levels.find((p) => p.id === unitId);
-  // Smallest-unit equivalent of one unit of the selected level (product of the
-  // DEEPER levels' qty_in_parent) — mirrors catalog_service.smallest_unit_factor.
-  const factor = selectedLevel
-    ? levels
-        .filter((p) => p.level > selectedLevel.level)
-        .reduce((acc, p) => acc * Number(p.qty_in_parent ?? 1), 1)
-    : 1;
+  const factor = packagingFactor(levels, unitId);
   const deepestName = levels.length
     ? ([...levels].sort((a, b) => b.level - a.level)[0]?.name_ar ?? '')
     : '';
@@ -749,6 +878,16 @@ function ReceiveModal({ branchId, onClose }: { branchId: string; onClose: () => 
     const nextLevels = levelsQuery.data?.packaging ?? [];
     setUnitId(nextLevels.length ? (nextLevels[nextLevels.length - 1]?.id ?? '') : '');
   }, [med?.id, levelsQuery.data]);
+
+  // Sync the selling-price field to the selected packaging level's current price.
+  useEffect(() => {
+    if (!med) {
+      setSellingPrice('');
+      return;
+    }
+    const lvl = (levelsQuery.data?.packaging ?? []).find((p) => p.id === unitId);
+    setSellingPrice(lvl ? lvl.selling_price : '');
+  }, [med, unitId, levelsQuery.data]);
 
   // A scan resolving to a DIFFERENT medication than the manually picked one
   // asks before replacing (data safety: a wrong-med receive is far worse than
@@ -800,31 +939,52 @@ function ReceiveModal({ branchId, onClose }: { branchId: string; onClose: () => 
   });
 
   const receiveMut = useMutation({
-    mutationFn: () =>
-      receiveStock({
+    mutationFn: () => {
+      const trimmedSelling = sellingPrice.trim();
+      const shouldUpdateSelling =
+        canEdit &&
+        levels.length > 0 &&
+        trimmedSelling !== '' &&
+        (!selectedLevel || Number(trimmedSelling) !== Number(selectedLevel.selling_price));
+      return receiveStock({
         branch_id: branchId,
         medication_id: med!.id,
         batch_number: batchNumber.trim(),
         expiry_date: expiry,
         quantity,
         purchase_price: price,
+        ...(shouldUpdateSelling ? { selling_price: trimmedSelling } : {}),
         packaging_id: unitId || null,
         supplier_id: supplierId || null,
         shelf_location: recvShelf.trim() === '' ? null : recvShelf.trim().toUpperCase(),
         ...(gtin ? { gtin } : {}),
         ...(serials.length > 0 ? { serials } : {}),
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['inventory', branchId] });
       qc.invalidateQueries({ queryKey: ['batches', branchId] });
       qc.invalidateQueries({ queryKey: ['drift', branchId] });
+      if (med?.id) qc.invalidateQueries({ queryKey: ['medication', med.id] });
+      qc.invalidateQueries({ queryKey: ['medications'] });
       toast.success(t('inventory.received_ok'));
       onClose();
     },
     onError: onErr,
   });
 
-  const ready = med && batchNumber.trim() && expiry && Number(quantity) > 0 && price !== '';
+  const sellingValid =
+    sellingPrice.trim() === '' ||
+    (Number.isFinite(Number(sellingPrice)) && Number(sellingPrice) >= 0);
+  const ready =
+    med &&
+    batchNumber.trim() &&
+    expiry &&
+    Number(quantity) > 0 &&
+    price !== '' &&
+    Number.isFinite(Number(price)) &&
+    Number(price) >= 0 &&
+    sellingValid;
   const suppliers = suppliersQuery.data ?? [];
   const results = searchQuery.data ?? [];
 
@@ -983,7 +1143,10 @@ function ReceiveModal({ branchId, onClose }: { branchId: string; onClose: () => 
             )}
           </div>
           <div className="space-y-1.5">
-            <Label>{t('inventory.purchase_price')}</Label>
+            <Label>
+              {t('inventory.purchase_price')}
+              {selectedLevel ? ` (${selectedLevel.name_ar})` : ''}
+            </Label>
             <Input
               inputMode="decimal"
               value={price}
@@ -991,6 +1154,20 @@ function ReceiveModal({ branchId, onClose }: { branchId: string; onClose: () => 
               required
             />
           </div>
+          {canEdit && levels.length > 0 && (
+            <div className="space-y-1.5">
+              <Label>
+                {t('inventory.selling_price')}
+                {selectedLevel ? ` (${selectedLevel.name_ar})` : ''}
+              </Label>
+              <Input
+                inputMode="decimal"
+                value={sellingPrice}
+                onChange={(e) => setSellingPrice(e.target.value)}
+              />
+              <p className="text-xs text-slate-500">{t('inventory.selling_price_hint')}</p>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label>{t('inventory.shelf')}</Label>
             <Input
