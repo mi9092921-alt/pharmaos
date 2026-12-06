@@ -49,6 +49,7 @@ export function runCapture(
   cwd: string,
   timeoutMs = 120000,
   env?: NodeJS.ProcessEnv,
+  stdinInput?: string,
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(exe, args, { cwd, env, windowsHide: true });
@@ -58,6 +59,9 @@ export function runCapture(
       child.kill();
       reject(new Error(`${exe} timed out after ${timeoutMs}ms`));
     }, timeoutMs);
+    if (stdinInput !== undefined) {
+      child.stdin?.end(stdinInput);
+    }
     child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()));
     child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
     child.on('error', (e) => {

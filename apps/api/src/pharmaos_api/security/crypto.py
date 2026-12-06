@@ -39,13 +39,14 @@ def encrypt_field(plaintext: str, *, context: str) -> bytes:
     return nonce + ciphertext
 
 
-def decrypt_field(payload: bytes, *, context: str) -> str:
+def decrypt_field(payload: bytes, *, context: str, key: bytes | None = None) -> str:
     """Decrypt a field value previously produced by encrypt_field."""
     if len(payload) <= _NONCE_SIZE:
         raise DecryptionError("payload too short")
     nonce, ciphertext = payload[:_NONCE_SIZE], payload[_NONCE_SIZE:]
+    cipher = AESGCM(key) if key is not None else _aesgcm()
     try:
-        plaintext = _aesgcm().decrypt(nonce, ciphertext, context.encode("utf-8"))
+        plaintext = cipher.decrypt(nonce, ciphertext, context.encode("utf-8"))
     except InvalidTag as exc:
         raise DecryptionError("authentication failed") from exc
     return plaintext.decode("utf-8")

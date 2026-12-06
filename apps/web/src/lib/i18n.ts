@@ -459,6 +459,20 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'settings.backup.invalid_confirmation': 'اكتب عبارة التأكيد بشكل صحيح',
     'settings.backup.restore_success': 'تمت الاستعادة بنجاح. سجّل الدخول مرة أخرى.',
     'settings.backup.desktop_only': 'هذه العملية متاحة من تطبيق PharmaOS المحلي.',
+    'settings.backup.export_key': 'عرض / طباعة مفتاح النسخ الاحتياطي',
+    'settings.backup.export_key_hint':
+      'هذا المفتاح ضروري لفك تشفير النسخ الاحتياطية عند استعادة البيانات على جهاز جديد أو بعد فقدان مفاتيح الجهاز. احفظه مطبوعاً خارج الجهاز.',
+    'settings.backup.export_key_submit': 'إظهار المفتاح',
+    'settings.backup.export_key_loading': 'جارٍ التحقق…',
+    'settings.backup.print_key': 'طباعة المفتاح',
+    'settings.backup.copy_key': 'نسخ المفتاح',
+    'settings.backup.copied': 'تم نسخ المفتاح',
+    'settings.backup.hide_key': 'إخفاء المفتاح',
+    'settings.backup.key_sheet_title': 'ورقة استعادة النسخ الاحتياطي — PharmaOS',
+    'settings.backup.key_sheet_note':
+      'احفظ هذه الورقة في مكان آمن خارج الجهاز. بدون هذا المفتاح لا يمكن استعادة النسخ الاحتياطية.',
+    'settings.backup.key_label': 'مفتاح الاستعادة (64 حرفاً):',
+    'settings.backup.printed_at': 'تاريخ الطباعة:',
     // Software license card (P4 — device licensing, distinct from the
     // pharmacy license_number above)
     'settings.software_license.title': 'ترخيص البرنامج',
@@ -1702,6 +1716,20 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'settings.backup.invalid_confirmation': 'Enter the confirmation phrase exactly',
     'settings.backup.restore_success': 'Restore completed. Sign in again.',
     'settings.backup.desktop_only': 'This operation is available from the local PharmaOS app.',
+    'settings.backup.export_key': 'View / Print backup key',
+    'settings.backup.export_key_hint':
+      'This key is required to decrypt backups on a new device or after device key loss. Keep a printed copy outside this device.',
+    'settings.backup.export_key_submit': 'Reveal key',
+    'settings.backup.export_key_loading': 'Verifying…',
+    'settings.backup.print_key': 'Print key',
+    'settings.backup.copy_key': 'Copy key',
+    'settings.backup.copied': 'Backup key copied',
+    'settings.backup.hide_key': 'Hide key',
+    'settings.backup.key_sheet_title': 'PharmaOS Backup Recovery Key',
+    'settings.backup.key_sheet_note':
+      'Store this printed sheet in a safe place outside this device. Backups cannot be restored without this key.',
+    'settings.backup.key_label': 'Recovery key (64 hex chars):',
+    'settings.backup.printed_at': 'Printed at:',
     // Software license card (P4 — device licensing, distinct from the
     // pharmacy license_number above)
     'settings.software_license.title': 'Software license',

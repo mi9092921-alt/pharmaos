@@ -23,12 +23,35 @@ export interface OrchestratorPaths extends DevicePaths {
   watchdogScript: string;
 }
 
-export type BootStage = 'preflight' | 'postgres' | 'api' | 'migrate' | 'web' | 'setup' | 'ready';
+export type BootStage =
+  | 'preflight'
+  | 'postgres'
+  | 'api'
+  | 'migrate'
+  | 'web'
+  | 'setup'
+  | 'recovery'
+  | 'ready';
+
+export interface BackupFileSummary {
+  name: string;
+  path: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export interface RecoveryInfo {
+  reason: 'keystore_missing' | 'keystore_unavailable' | 'manual_restore';
+  missingKeys: string[];
+  backups: BackupFileSummary[];
+  detail: string;
+}
 
 export interface BootResult {
   ok: boolean;
   stage: BootStage;
   error?: string;
+  recovery?: RecoveryInfo;
   /** The CLI's setup-status JSON when the stack is up (first-run wizard). */
   setup?: {
     users: number;
@@ -36,6 +59,72 @@ export interface BootResult {
     setup_complete: boolean;
     last_completed_step: string;
   };
+}
+
+const REQUIRED_BOOT_KEYS = [
+  'DB_PASSWORD',
+  'JWT_PRIVATE_KEY',
+  'JWT_PUBLIC_KEY',
+  'ENCRYPTION_KEY',
+] as const;
+
+export function listAvailableBackups(backupsDir: string): BackupFileSummary[] {
+  try {
+    if (!fs.existsSync(backupsDir)) return [];
+    return fs
+      .readdirSync(backupsDir, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.pharmaos-backup'))
+      .map((entry) => {
+        const fullPath = path.join(backupsDir, entry.name);
+        const stat = fs.statSync(fullPath);
+        return {
+          name: entry.name,
+          path: fullPath,
+          sizeBytes: stat.size,
+          modifiedAt: stat.mtime.toISOString(),
+        };
+      })
+      .sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt));
+  } catch {
+    return [];
+  }
+}
+
+async function inspectDeviceRecovery(
+  p: DevicePaths,
+  env: NodeJS.ProcessEnv,
+): Promise<RecoveryInfo | null> {
+  try {
+    const res = await runCapture(p.apiExe, ['device-health'], p.dataDir, 30000, env);
+    if (res.code !== 0) {
+      const detail = (res.stderr || res.stdout).trim();
+      if (/keystore|KeystoreUnavailableError|device initialization unavailable/i.test(detail)) {
+        return {
+          reason: 'keystore_unavailable',
+          missingKeys: [...REQUIRED_BOOT_KEYS],
+          backups: listAvailableBackups(p.backupsDir),
+          detail,
+        };
+      }
+      return null;
+    }
+    const parsed = JSON.parse(res.stdout) as {
+      cluster_present?: boolean | null;
+      keystore?: Record<string, boolean>;
+    };
+    if (!parsed.cluster_present || !parsed.keystore) return null;
+    const missingKeys = REQUIRED_BOOT_KEYS.filter((k) => parsed.keystore?.[k] === false);
+    if (missingKeys.length === 0) return null;
+    return {
+      reason: 'keystore_missing',
+      missingKeys,
+      backups: listAvailableBackups(p.backupsDir),
+      detail: `Cluster exists at ${p.pgData}, but keystore is missing: ${missingKeys.join(', ')}`,
+    };
+  } catch (e) {
+    log(`boot: device-health check skipped: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
 }
 
 async function waitHttp(url: string, timeoutMs: number, what: string): Promise<void> {
@@ -191,10 +280,24 @@ export class Orchestrator {
           env,
         );
         if (init.code !== 0) {
+          const detail = (init.stderr || init.stdout).trim();
+          if (init.code === 3 || /missing DB_PASSWORD|keystore/i.test(detail)) {
+            return {
+              ok: false,
+              stage: 'recovery',
+              error: detail,
+              recovery: {
+                reason: 'keystore_missing',
+                missingKeys: [...REQUIRED_BOOT_KEYS],
+                backups: listAvailableBackups(this.p.backupsDir),
+                detail,
+              },
+            };
+          }
           return {
             ok: false,
             stage: 'postgres',
-            error: `device-init failed: ${init.stderr || init.stdout}`,
+            error: `device-init failed: ${detail}`,
           };
         }
       }
@@ -202,6 +305,18 @@ export class Orchestrator {
       // account grant once more after first-run provisioning.
       await ensurePgDataAccess(this.p.dataDir, this.p.pgData);
       await ensureLicenseStoreAccess(this.p.dataDir);
+      const recoveryNeeded = await inspectDeviceRecovery(this.p, env);
+      if (recoveryNeeded) {
+        log(
+          `boot: recovery required (${recoveryNeeded.reason}; missing: ${recoveryNeeded.missingKeys.join(', ')})`,
+        );
+        return {
+          ok: false,
+          stage: 'recovery',
+          error: recoveryNeeded.detail,
+          recovery: recoveryNeeded,
+        };
+      }
       const pgStart = await runCapture(
         path.join(this.p.pgBin, 'pg_ctl.exe'),
         ['-D', this.p.pgData, 'start', '-l', path.join(this.p.logsDir, 'pg.log')],
@@ -299,6 +414,12 @@ export class Orchestrator {
       const err = e instanceof Error ? e.message : String(e);
       log(`boot FAILED: ${err}`);
       await this.shutdown();
+      if (fs.existsSync(path.join(this.p.pgData, 'PG_VERSION'))) {
+        const recovery = await inspectDeviceRecovery(this.p, env);
+        if (recovery) {
+          return { ok: false, stage: 'recovery', error: err, recovery };
+        }
+      }
       return { ok: false, stage: 'preflight', error: err };
     }
   }

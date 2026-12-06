@@ -680,7 +680,12 @@ def _init_staging(
 
 
 async def _verify_staging_async(
-    *, port: int, db_user: str, db_password: str, db_name: str
+    *,
+    port: int,
+    db_user: str,
+    db_password: str,
+    db_name: str,
+    encryption_key: bytes | None = None,
 ) -> dict[str, object]:
     dsn = _dsn(db_user, db_password, port, db_name)
     conn = await asyncpg.connect(dsn)
@@ -707,7 +712,9 @@ async def _verify_staging_async(
             from pharmaos_api.services.customer_service import NATIONAL_ID_CONTEXT
 
             plaintext = decrypt_field(
-                bytes(row["national_id_encrypted"]), context=NATIONAL_ID_CONTEXT
+                bytes(row["national_id_encrypted"]),
+                context=NATIONAL_ID_CONTEXT,
+                key=encryption_key,
             )
             decrypted_sample = plaintext[:3] + "…"  # never log full PII
             encrypted_checked = True
@@ -722,10 +729,21 @@ async def _verify_staging_async(
 
 
 def _verify_staging(
-    *, port: int, db_user: str, db_password: str, db_name: str
+    *,
+    port: int,
+    db_user: str,
+    db_password: str,
+    db_name: str,
+    encryption_key: bytes | None = None,
 ) -> dict[str, object]:
     return run_coro_sync(
-        _verify_staging_async(port=port, db_user=db_user, db_password=db_password, db_name=db_name)
+        _verify_staging_async(
+            port=port,
+            db_user=db_user,
+            db_password=db_password,
+            db_name=db_name,
+            encryption_key=encryption_key,
+        )
     )
 
 
@@ -971,7 +989,11 @@ def restore_to_cluster(
             input=members["db.dump"],
         )
         verification = _verify_staging(
-            port=staging_port, db_user=db_user, db_password=db_password, db_name=db_name
+            port=staging_port,
+            db_user=db_user,
+            db_password=db_password,
+            db_name=db_name,
+            encryption_key=bytes.fromhex(str(keys["encryption_key_hex"])),
         )
         logger.info("staging verification passed: %s", verification)
         # The staging server MUST be down before its contents are moved —

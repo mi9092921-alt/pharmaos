@@ -12,11 +12,12 @@
  * IPC bridge (no remote content).
  */
 
-import { app, BrowserWindow, ipcMain, dialog } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 
 import { log, initLogger } from './runtime/logger';
-import { Orchestrator } from './runtime/orchestrator';
+import { listAvailableBackups, Orchestrator, RecoveryInfo } from './runtime/orchestrator';
 import { childEnv, devicePaths, DevicePaths } from './runtime/paths';
 import { runCapture } from './runtime/procs';
 
@@ -24,6 +25,7 @@ const p: DevicePaths = devicePaths();
 let orchestrator: Orchestrator | null = null;
 let splashWindow: BrowserWindow | null = null;
 let setupWindow: BrowserWindow | null = null;
+let recoveryWindow: BrowserWindow | null = null;
 let shuttingDown = false;
 // True while the first-run wizard is on screen AND during the wizard -> main
 // window handover (a moment with zero windows). While true, window-all-closed
@@ -96,6 +98,18 @@ async function boot(): Promise<void> {
       splashWindow.close();
       splashWindow = null;
     }
+    if (result.stage === 'recovery' && result.recovery) {
+      log(`boot entered recovery mode (${result.recovery.reason})`);
+      isSettingUp = true;
+      const recoveryOutcome = await runRecoveryWindow(result.recovery);
+      if (recoveryOutcome === 'relaunched') {
+        await boot();
+        return;
+      }
+      isSettingUp = false;
+      app.quit();
+      return;
+    }
     log(`boot failed at ${result.stage}: ${result.error}`);
     dialog.showErrorBox('PharmaOS - تعذر التشغيل', `${result.error}\n\nالسجلات: ${p.logsDir}`);
     app.quit();
@@ -109,7 +123,23 @@ async function boot(): Promise<void> {
     }
     log(`first run incomplete (step ${result.setup.last_completed_step}) - opening the wizard`);
     isSettingUp = true;
-    await runSetupWizard();
+    const wizardOutcome = await runSetupWizard();
+    if (wizardOutcome === 'recovery') {
+      await orchestrator.shutdown();
+      const recoveryOutcome = await runRecoveryWindow({
+        reason: 'manual_restore',
+        missingKeys: [],
+        backups: listAvailableBackups(p.backupsDir),
+        detail: 'Manual restore initiated from first-run setup wizard.',
+      });
+      if (recoveryOutcome === 'relaunched') {
+        await boot();
+        return;
+      }
+      isSettingUp = false;
+      app.quit();
+      return;
+    }
   }
 
   createMainWindow();
@@ -177,10 +207,11 @@ function createMainWindow(): void {
 // the DAILY USER with the collected Windows password (never stored).
 // ---------------------------------------------------------------------------
 
-async function runSetupWizard(): Promise<void> {
+async function runSetupWizard(): Promise<'done' | 'recovery'> {
+  let wizardOutcome: 'done' | 'recovery' = 'done';
   setupWindow = new BrowserWindow({
     width: 620,
-    height: 720,
+    height: 760,
     resizable: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -348,11 +379,221 @@ async function runSetupWizard(): Promise<void> {
     }
   });
 
+  ipcMain.handle('setup:open-recovery', () => {
+    wizardOutcome = 'recovery';
+    setImmediate(() => setupWindow?.close());
+    return { ok: true };
+  });
+
   await closed;
   ipcMain.removeHandler('setup:complete');
   ipcMain.removeHandler('setup:finish');
   ipcMain.removeHandler('setup:skip');
+  ipcMain.removeHandler('setup:open-recovery');
   setupWindow = null;
+  return wizardOutcome;
+}
+
+function translateRecoveryError(raw: string): string {
+  const msg = raw.trim();
+  if (/does not match|decryption failed|InvalidTag/i.test(msg)) {
+    return 'مفتاح النسخ الاحتياطي غير صحيح أو لا يطابق ملف النسخة المختار.';
+  }
+  if (/PostgreSQL \d+.*not|incompatible|missing db\.dump/i.test(msg)) {
+    return 'ملف النسخة الاحتياطية غير متوافق مع إصدار قاعدة البيانات الحالي أو غير مكتمل.';
+  }
+  if (/32 bytes|64 hex/i.test(msg)) {
+    return 'صيغة مفتاح النسخ الاحتياطي غير صحيحة — يجب أن يتكون من 64 حرفاً سداسي عشري (Hex).';
+  }
+  if (/busy:|MaintenanceBusyError/i.test(msg)) {
+    return 'توجد عملية صيانة أخرى قيد التنفيذ حالياً. انتظر لحظات ثم أعد المحاولة.';
+  }
+  return msg || 'تعذر إتمام عملية الاستعادة. راجع السجلات للتفاصيل.';
+}
+
+async function stopPgIfRunning(): Promise<void> {
+  try {
+    await runCapture(
+      path.join(p.pgBin, 'pg_ctl.exe'),
+      ['-D', p.pgData, 'stop', '-m', 'fast'],
+      p.dataDir,
+      30000,
+    );
+  } catch {
+    // PostgreSQL may already be stopped; safe to ignore.
+  }
+}
+
+function quarantinePgDataContents(): void {
+  if (!fs.existsSync(p.pgData)) return;
+  const entries = fs.readdirSync(p.pgData);
+  if (entries.length === 0) return;
+  fs.mkdirSync(p.backupsDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const quarantineDir = path.join(p.backupsDir, `pgdata.reset-${stamp}`);
+  fs.mkdirSync(quarantineDir, { recursive: true });
+  for (const entry of entries) {
+    const src = path.join(p.pgData, entry);
+    const dst = path.join(quarantineDir, entry);
+    try {
+      fs.renameSync(src, dst);
+    } catch {
+      fs.cpSync(src, dst, { recursive: true });
+      fs.rmSync(src, { recursive: true, force: true });
+    }
+  }
+}
+
+async function runRecoveryWindow(info: RecoveryInfo): Promise<'relaunched' | 'closed'> {
+  let outcome: 'relaunched' | 'closed' = 'closed';
+  recoveryWindow = new BrowserWindow({
+    width: 650,
+    height: 760,
+    resizable: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      preload: path.join(__dirname, 'recovery-preload.js'),
+    },
+  });
+  await recoveryWindow.loadFile(path.join(p.desktopResources, 'recovery.html'));
+
+  const window = recoveryWindow;
+  const closed = new Promise<void>((resolve) => {
+    window.on('closed', () => resolve());
+  });
+
+  ipcMain.handle('recovery:info', () => ({
+    ...info,
+    backups: listAvailableBackups(p.backupsDir),
+    logsDir: p.logsDir,
+  }));
+
+  ipcMain.handle('recovery:open-logs', async () => {
+    await shell.openPath(p.logsDir);
+  });
+
+  ipcMain.handle('recovery:pick-file', async () => {
+    const picked = await dialog.showOpenDialog(window, {
+      title: 'اختر ملف النسخة الاحتياطية',
+      defaultPath: fs.existsSync(p.backupsDir) ? p.backupsDir : p.dataDir,
+      properties: ['openFile'],
+      filters: [{ name: 'PharmaOS Backup', extensions: ['pharmaos-backup'] }],
+    });
+    if (picked.canceled || picked.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    return { canceled: false, path: picked.filePaths[0] };
+  });
+
+  ipcMain.handle(
+    'recovery:restore',
+    async (_event, input: { backupPath: string; backupKey: string }) => {
+      try {
+        const cleanPath = (input.backupPath || '').trim();
+        const cleanKey = (input.backupKey || '').replace(/[\s-]+/g, '').toLowerCase();
+        if (!cleanPath || !fs.existsSync(cleanPath)) {
+          return { ok: false, error: 'ملف النسخة الاحتياطية المحدد غير موجود.' };
+        }
+        if (!/^[0-9a-f]{64}$/.test(cleanKey)) {
+          return {
+            ok: false,
+            error: 'مفتاح النسخ الاحتياطي غير صحيح — يجب أن يكون 64 حرفاً سداسي عشري.',
+          };
+        }
+
+        const env = childEnv(p);
+        await stopPgIfRunning();
+
+        // Pass the key ONLY via stdin (never argv).
+        const imported = await runCapture(
+          p.apiExe,
+          ['backup', 'import-key', '--stdin'],
+          p.dataDir,
+          60000,
+          env,
+          `${cleanKey}\n`,
+        );
+        if (imported.code !== 0) {
+          return {
+            ok: false,
+            error: translateRecoveryError(imported.stderr || imported.stdout),
+          };
+        }
+
+        const restored = await runCapture(
+          p.apiExe,
+          [
+            'backup',
+            'restore',
+            '--file',
+            cleanPath,
+            '--pgdata',
+            p.pgData,
+            '--live-port',
+            '5433',
+            '--staging-port',
+            '55433',
+          ],
+          p.dataDir,
+          300000,
+          env,
+        );
+        if (restored.code !== 0) {
+          return {
+            ok: false,
+            error: translateRecoveryError(restored.stderr || restored.stdout),
+          };
+        }
+
+        await stopPgIfRunning();
+        log(`recovery: cluster + keys restored from ${path.basename(cleanPath)}`);
+        return { ok: true };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        log(`recovery:restore failed: ${msg}`);
+        return { ok: false, error: translateRecoveryError(msg) };
+      }
+    },
+  );
+
+  ipcMain.handle('recovery:reset', async () => {
+    try {
+      const env = childEnv(p);
+      await stopPgIfRunning();
+      const resetRes = await runCapture(p.apiExe, ['device-reset', '--yes'], p.dataDir, 60000, env);
+      if (resetRes.code !== 0) {
+        return {
+          ok: false,
+          error: resetRes.stderr || resetRes.stdout || 'تعذر مسح مفاتيح الجهاز.',
+        };
+      }
+      quarantinePgDataContents();
+      log('recovery: fresh device reset completed (pgdata quarantined)');
+      return { ok: true };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      log(`recovery:reset failed: ${msg}`);
+      return { ok: false, error: msg };
+    }
+  });
+
+  ipcMain.handle('recovery:relaunch', () => {
+    outcome = 'relaunched';
+    setImmediate(() => recoveryWindow?.close());
+  });
+
+  await closed;
+  ipcMain.removeHandler('recovery:info');
+  ipcMain.removeHandler('recovery:open-logs');
+  ipcMain.removeHandler('recovery:pick-file');
+  ipcMain.removeHandler('recovery:restore');
+  ipcMain.removeHandler('recovery:reset');
+  ipcMain.removeHandler('recovery:relaunch');
+  recoveryWindow = null;
+  return outcome;
 }
 
 async function registerScheduledTasks(winPassword: string): Promise<void> {

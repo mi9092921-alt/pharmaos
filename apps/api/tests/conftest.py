@@ -85,6 +85,9 @@ def _isolated_keystore(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Non
         mp.setattr(keystore, "_DEV_STORE_DIR", Path(tmp_path_factory.mktemp("devkeys")))
         mp.setattr(keystore.keyring, "get_password", _no_backend)
         mp.setattr(keystore.keyring, "set_password", _no_backend)
+        mp.setattr(keystore.keyring, "delete_password", _no_backend)
+        if hasattr(keystore.keyring, "get_credential"):
+            mp.setattr(keystore.keyring, "get_credential", _no_backend)
         yield
 
 

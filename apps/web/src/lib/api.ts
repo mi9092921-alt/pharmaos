@@ -309,6 +309,13 @@ export function restoreBackup(file: File, password: string, confirmation: string
   );
 }
 
+export function exportBackupKey(password: string) {
+  return apiFetch<{ backup_key: string }>('/api/v1/system/backup/export-key', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+}
+
 export function updateBranch(branchId: string, values: Record<string, unknown>) {
   return apiFetch<BranchInfo>(`/api/v1/branches/${branchId}`, {
     method: 'PATCH',

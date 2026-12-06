@@ -57,6 +57,8 @@ extraResources:
     to: task-runner.ps1
   - from: resources/setup.html
     to: setup.html
+  - from: resources/recovery.html
+    to: recovery.html
   - from: resources/splash.html
     to: splash.html
   - from: resources/brand

@@ -19,6 +19,7 @@ import {
   ApiRequestError,
   createBranch,
   createManualBackup,
+  exportBackupKey,
   getLicenseStatus,
   getSettings,
   getTaxProfile,
@@ -277,19 +278,39 @@ export default function SettingsPage() {
 
       <TaxProfileCard branchId={branch.id} canEdit={canEdit} />
 
-      <BackupManagementCard />
+      <BackupManagementCard
+        pharmacyName={form.pharmacy_name || branch.name}
+        branchName={branch.name}
+      />
 
       <SoftwareLicenseCard />
     </div>
   );
 }
 
-function BackupManagementCard() {
+function BackupManagementCard({
+  pharmacyName,
+  branchName,
+}: {
+  pharmacyName: string;
+  branchName: string;
+}) {
+  const qc = useQueryClient();
   const canBackup = useAuth((s) => s.hasPermission('settings.backup'));
   const [showRestore, setShowRestore] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [showExportKey, setShowExportKey] = useState(false);
+  const [keyPassword, setKeyPassword] = useState('');
+  const [revealedKey, setRevealedKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      setRevealedKey(null);
+      setKeyPassword('');
+    };
+  }, []);
 
   const createMut = useMutation({
     mutationFn: createManualBackup,
@@ -304,6 +325,16 @@ function BackupManagementCard() {
     },
     onSuccess: () => {
       window.location.assign('/login');
+    },
+    onError: (e) => toast.error(backupErrorMessage(e)),
+  });
+
+  const exportKeyMut = useMutation({
+    mutationFn: () => exportBackupKey(keyPassword),
+    onSuccess: (result) => {
+      setRevealedKey(result.backup_key);
+      setKeyPassword('');
+      void qc.invalidateQueries({ queryKey: ['setup-status'] });
     },
     onError: (e) => toast.error(backupErrorMessage(e)),
   });
@@ -333,7 +364,113 @@ function BackupManagementCard() {
           >
             {t('settings.backup.restore')}
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={createMut.isPending || restoreMut.isPending}
+            onClick={() => {
+              setShowExportKey((value) => {
+                if (value) {
+                  setRevealedKey(null);
+                  setKeyPassword('');
+                }
+                return !value;
+              });
+            }}
+          >
+            {t('settings.backup.export_key')}
+          </Button>
         </div>
+
+        {showExportKey && (
+          <div className="space-y-4 rounded-[var(--radius-md)] border border-slate-200 bg-slate-50 p-4">
+            <p className="text-sm text-slate-600">{t('settings.backup.export_key_hint')}</p>
+            {!revealedKey ? (
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!keyPassword) return;
+                  exportKeyMut.mutate();
+                }}
+              >
+                <FieldInput
+                  label={t('settings.backup.password')}
+                  value={keyPassword}
+                  onChange={setKeyPassword}
+                  disabled={exportKeyMut.isPending}
+                  type="password"
+                  required
+                />
+                <div className="flex justify-end">
+                  <Button type="submit" disabled={exportKeyMut.isPending || !keyPassword}>
+                    {exportKeyMut.isPending
+                      ? t('settings.backup.export_key_loading')
+                      : t('settings.backup.export_key_submit')}
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="space-y-3">
+                <div
+                  dir="ltr"
+                  className="break-all rounded-[var(--radius-md)] bg-slate-900 p-3 font-mono text-xs text-emerald-300 select-all"
+                >
+                  {revealedKey}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" onClick={() => window.print()}>
+                    {t('settings.backup.print_key')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(revealedKey).then(
+                        () => toast.success(t('settings.backup.copied')),
+                        () => toast.error(t('errors.E-SYS-001')),
+                      );
+                    }}
+                  >
+                    {t('settings.backup.copy_key')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      setRevealedKey(null);
+                      setShowExportKey(false);
+                    }}
+                  >
+                    {t('settings.backup.hide_key')}
+                  </Button>
+                </div>
+
+                {/* Printable recovery sheet (visible only inside @media print via .receipt-print). */}
+                <div className="receipt-print rounded-lg border-2 border-slate-800 p-6 text-slate-900">
+                  <h2 className="text-xl font-bold">{t('settings.backup.key_sheet_title')}</h2>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {pharmacyName} — {branchName}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {t('settings.backup.printed_at')}{' '}
+                    {new Date().toLocaleString(`${getLocale()}-u-nu-latn`)}
+                  </p>
+                  <p className="mt-4 text-sm font-medium">{t('settings.backup.key_sheet_note')}</p>
+                  <p className="mt-4 text-xs font-semibold text-slate-700">
+                    {t('settings.backup.key_label')}
+                  </p>
+                  <div
+                    dir="ltr"
+                    className="mt-2 break-all rounded border border-slate-400 bg-slate-50 p-4 font-mono text-sm tracking-wider"
+                  >
+                    {revealedKey}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {showRestore && (
           <form
@@ -630,6 +767,7 @@ function FieldInput({
   disabled,
   required,
   numeric,
+  type = 'text',
 }: {
   label: string;
   value: string;
@@ -637,11 +775,13 @@ function FieldInput({
   disabled?: boolean;
   required?: boolean;
   numeric?: boolean;
+  type?: string;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
       <Label>{label}</Label>
       <Input
+        type={type}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}

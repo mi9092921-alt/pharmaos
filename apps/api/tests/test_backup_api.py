@@ -169,3 +169,45 @@ async def test_maintenance_gate_rejects_new_requests(
 
     health = await client.get("/api/v1/health")
     assert health.status_code == 200
+
+
+async def test_export_key_requires_csrf_owner_permission_and_reauth(
+    client: httpx.AsyncClient,
+    seeded_user: dict[str, str],
+    db_session: object,
+) -> None:
+    viewer = await _viewer(db_session)
+    viewer_csrf = await _login(client, viewer)
+    denied = await client.post(
+        "/api/v1/system/backup/export-key",
+        headers={"X-CSRF-Token": viewer_csrf},
+        json={"password": viewer["password"]},
+    )
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "E-AUTH-002"
+
+    csrf = await _login(client, seeded_user)
+    missing_csrf = await client.post(
+        "/api/v1/system/backup/export-key",
+        json={"password": seeded_user["password"]},
+    )
+    assert missing_csrf.status_code == 403
+    assert missing_csrf.json()["error"]["code"] == "E-AUTH-004"
+
+    bad_pw = await client.post(
+        "/api/v1/system/backup/export-key",
+        headers={"X-CSRF-Token": csrf},
+        json={"password": "wrong"},
+    )
+    assert bad_pw.status_code == 401
+    assert bad_pw.json()["error"]["code"] == "E-BKP-004"
+
+    ok = await client.post(
+        "/api/v1/system/backup/export-key",
+        headers={"X-CSRF-Token": csrf},
+        json={"password": seeded_user["password"]},
+    )
+    assert ok.status_code == 200
+    key_hex = ok.json()["data"]["backup_key"]
+    assert len(key_hex) == 64
+    bytes.fromhex(key_hex)

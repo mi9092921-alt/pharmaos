@@ -134,3 +134,17 @@ def test_missing_pharmaos_env_is_fail_closed_production(
             _ = settings.resolved_database_url
     finally:
         config.get_settings.cache_clear()
+
+
+def test_isolated_keystore_blocks_real_keyring_delete() -> None:
+    """Regression: tests must never delete real Windows/OS keyring credentials."""
+    from pharmaos_api.security import keystore
+
+    keystore.set_secret("TEST_ISOLATED_KEY", "secret-val")
+    assert keystore.get_secret("TEST_ISOLATED_KEY") == "secret-val"
+
+    with pytest.raises(keystore.KeyringError):
+        keystore.keyring.delete_password(keystore.SERVICE_NAME, "TEST_ISOLATED_KEY")
+
+    keystore.delete_secret("TEST_ISOLATED_KEY")
+    assert keystore.get_secret("TEST_ISOLATED_KEY") is None

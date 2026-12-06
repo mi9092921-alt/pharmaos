@@ -311,11 +311,8 @@ def set_db_password(password: str) -> None:
 
 def delete_secret(name: str) -> None:
     """Remove a secret (restore rollback: undo an import after a failed swap)."""
-    try:
+    with contextlib.suppress(KeyringError):
         _keyring_clear(name)
-        return
-    except KeyringError:
-        pass
     if not get_settings().is_production:
         path = _dev_store_path(name)
         if path.is_file():
