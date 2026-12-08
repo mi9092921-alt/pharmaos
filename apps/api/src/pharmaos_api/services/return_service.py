@@ -65,6 +65,31 @@ class _Computed:
     tax_rate: Decimal
 
 
+def _merge_lines(lines: list[ReturnLine]) -> list[ReturnLine]:
+    """Validate quantities and collapse repeated sale lines into one (first-seen order).
+
+    Two guarantees the per-line checks below cannot give on their own:
+    * the sold-quantity cap is applied to the SUM requested for a sale line — a request
+      naming the same line twice (2 + 2 of a 3-unit line) must not slip past a check
+      that compares each entry to the already-RETURNED quantity only; and
+    * return_items.quantity is NUMERIC(10,3): a quantity with more than 3 decimals would
+      be stored rounded (0.0004 -> 0.000) while the credit is computed from the raw
+      value, so the 'already returned' counter would never move. Refuse it outright.
+    """
+    merged: dict[uuid.UUID, Decimal] = {}
+    for line in lines:
+        if line.quantity <= 0:
+            raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Quantity must be positive.")
+        if line.quantity != line.quantity.quantize(_QTY):
+            raise ApiError(
+                ErrorCode.VALIDATION_FAILED,
+                422,
+                message="Quantity supports at most 3 decimal places.",
+            )
+        merged[line.invoice_item_id] = merged.get(line.invoice_item_id, Decimal(0)) + line.quantity
+    return [ReturnLine(invoice_item_id=i, quantity=q) for i, q in merged.items()]
+
+
 def _paid_ratio(invoice: Invoice) -> Decimal:
     """Fraction of the (pre-discount) line prices the customer actually paid:
     total / (total + loyalty discount). 1 when the invoice has no discount."""
@@ -204,6 +229,7 @@ async def create_return(
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Empty return.")
     if refund_method not in _REFUND_METHODS:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Invalid refund method.")
+    lines = _merge_lines(lines)
 
     invoice = (
         await session.execute(
@@ -254,8 +280,8 @@ async def create_return(
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED, 422, message="Return exceeds the sold quantity."
             )
-        ratio = line.quantity / item.quantity
-        qty_smallest = (item.qty_smallest * ratio).quantize(_QTY)
+        # Multiply before dividing so whole-unit splits stay exact (70 x 1 / 7 = 10).
+        qty_smallest = (item.qty_smallest * line.quantity / item.quantity).quantize(_QTY)
         line_total = (item.unit_price * line.quantity * paid_ratio).quantize(_CENTS)
         _, tax = tax_service.split_inclusive(line_total, item.tax_rate)
         computed.append(

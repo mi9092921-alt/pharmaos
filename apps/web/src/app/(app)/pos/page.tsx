@@ -266,7 +266,7 @@ export default function PosPage() {
     if (idx >= 0) {
       const existing = cart[idx];
       if (existing) {
-        const merged = String((Number(existing.qty) || 0) + qty);
+        const merged = formatQty((Number(existing.qty) || 0) + qty);
         setCart(cart.map((l, i) => (i === idx ? { ...l, qty: merged } : l)));
         setSel(idx);
       }
@@ -331,7 +331,7 @@ export default function PosPage() {
     if (dupIdx >= 0) {
       const dup = cart[dupIdx];
       if (dup) {
-        const merged = String((Number(dup.qty) || 0) + (Number(line.qty) || 0));
+        const merged = formatQty((Number(dup.qty) || 0) + (Number(line.qty) || 0));
         setCart(
           cart.filter((_, idx) => idx !== i).map((l) => (l === dup ? { ...l, qty: merged } : l)),
         );
@@ -505,7 +505,8 @@ export default function PosPage() {
         basket_items: cart.map((line) => ({
           medication_id: line.medicationId,
           packaging_id: line.packagingId,
-          quantity: String(Number(line.qty) || 0),
+          // 3 decimals max — the API rejects more, and float sums (0.1 + 0.2) carry noise.
+          quantity: formatQty(Number(line.qty)),
         })),
         medication_ids: cart.map((line) => line.medicationId),
       });
@@ -1596,7 +1597,7 @@ function PaymentModal({
         lines: cart.map((l) => ({
           medication_id: l.medicationId,
           packaging_id: l.packagingId,
-          quantity: String(Number(l.qty)),
+          quantity: formatQty(Number(l.qty)),
           ...(l.prescriptionItemId ? { prescription_item_id: l.prescriptionItemId } : {}),
         })),
         payment_method: method,

@@ -144,7 +144,7 @@ class SaleLineIn(BaseModel):
     barcode: str | None = Field(default=None, min_length=1, max_length=120)
     medication_id: uuid.UUID | None = None
     packaging_id: uuid.UUID | None = None
-    quantity: Decimal = Field(gt=0, le=Decimal("100000"))
+    quantity: Decimal = Field(gt=0, le=Decimal("100000"), decimal_places=3)
     # P2-M8: required when the resolved medication has requires_prescription=True.
     prescription_item_id: uuid.UUID | None = None
 
@@ -170,7 +170,7 @@ class SaleIn(BaseModel):
 class DdiBasketItemIn(BaseModel):
     medication_id: str
     packaging_id: str
-    quantity: Decimal = Field(gt=0, le=Decimal("100000"))
+    quantity: Decimal = Field(gt=0, le=Decimal("100000"), decimal_places=3)
 
 
 class DdiCheckIn(BaseModel):

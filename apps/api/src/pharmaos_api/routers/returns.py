@@ -28,7 +28,7 @@ _return = Depends(require_permission("sales.return"))
 
 class ReturnLineIn(BaseModel):
     invoice_item_id: uuid.UUID
-    quantity: Decimal = Field(gt=0, le=Decimal("100000"))
+    quantity: Decimal = Field(gt=0, le=Decimal("100000"), decimal_places=3)
 
 
 class ReturnIn(BaseModel):
