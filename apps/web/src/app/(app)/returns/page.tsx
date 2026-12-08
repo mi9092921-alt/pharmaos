@@ -27,6 +27,7 @@ import {
   type ReturnableInvoice,
   type ReturnDetail,
 } from '@/lib/api';
+import { formatMoneyHalfEven } from '@/lib/format';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
@@ -317,7 +318,7 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
         }}
         pending={createMut.isPending}
         title={t('returns.create')}
-        message={t('confirm.create_return.body').replace('{total}', estTotal.toFixed(2))}
+        message={t('confirm.create_return.body').replace('{total}', formatMoneyHalfEven(estTotal))}
         confirmLabel={t('returns.create')}
         cancelLabel={t('users.cancel')}
       />

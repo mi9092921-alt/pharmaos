@@ -44,6 +44,7 @@ import getpass
 import json as _json
 import logging
 import os
+import pathlib
 import sys
 import uuid
 from collections.abc import Sequence
@@ -834,6 +835,43 @@ def _device_health() -> int:
     return 0
 
 
+def _default_pki_dir() -> pathlib.Path:
+    """Where the pharmacy's keys live: ProgramData on Windows, /var/lib elsewhere."""
+    override = os.environ.get("PHARMAOS_PKI_DIR")
+    if override:
+        return pathlib.Path(override)
+    # Windows spells it `ProgramData`; the lookup is case-insensitive there.
+    program_data = os.environ.get("ProgramData")  # noqa: SIM112
+    if os.name == "nt" and program_data:
+        return pathlib.Path(program_data) / "PharmaOS" / "pki"
+    return pathlib.Path("/var/lib/pharmaos/pki")
+
+
+def _pki(args: argparse.Namespace) -> int:
+    """Root CA and gateway certificate operations (plan §4.5, D18-B)."""
+    from pharmaos_api.services import pki_service
+
+    base = pathlib.Path(args.dir) if getattr(args, "dir", None) else _default_pki_dir()
+    try:
+        if args.pki_command == "init":
+            print(pki_service.dumps(pki_service.init_root(base, force=args.force)))
+        elif args.pki_command == "issue-leaf":
+            kwargs = {"hosts": args.host}
+            if args.days is not None:
+                kwargs["days"] = args.days
+            print(pki_service.dumps(pki_service.issue_leaf(base, **kwargs)))
+        elif args.pki_command == "status":
+            print(pki_service.dumps(pki_service.status(base)))
+        elif args.pki_command == "caddyfile":
+            print(pki_service.caddyfile(base, listen=args.listen, upstream=args.upstream))
+        else:  # pragma: no cover - argparse enforces the choices
+            return 2
+    except pki_service.PkiError as exc:
+        print(f"pki: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pharmaos-api")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -882,6 +920,29 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     b_import_keys.add_argument("--file", required=True)
+
+    pki = sub.add_parser("pki", help="The app's own root CA and gateway certificate.")
+    pki_sub = pki.add_subparsers(dest="pki_command", required=True)
+    p_init = pki_sub.add_parser("init", help="Create the P-256 root CA (once per pharmacy).")
+    p_init.add_argument("--dir", default=None, help="PKI directory (default: system data dir).")
+    p_init.add_argument("--force", action="store_true", help="Replace an existing root.")
+    p_leaf = pki_sub.add_parser(
+        "issue-leaf", help="Issue the 90-day gateway certificate for a LAN address."
+    )
+    p_leaf.add_argument("--dir", default=None)
+    p_leaf.add_argument(
+        "--host",
+        action="append",
+        required=True,
+        help="LAN IP or DNS name the phone will dial (repeatable).",
+    )
+    p_leaf.add_argument("--days", type=int, default=None, help="Validity in days (default 90).")
+    p_status = pki_sub.add_parser("status", help="Show the root and leaf state as JSON.")
+    p_status.add_argument("--dir", default=None)
+    p_caddy = pki_sub.add_parser("caddyfile", help="Print the gateway Caddyfile.")
+    p_caddy.add_argument("--dir", default=None)
+    p_caddy.add_argument("--listen", default=":8443")
+    p_caddy.add_argument("--upstream", default="127.0.0.1:8000")
 
     b_branch = sub.add_parser("bootstrap-branch", help="Create the first branch.")
     b_branch.add_argument("--name", required=True)
@@ -1038,6 +1099,8 @@ def _dispatch(args: argparse.Namespace) -> int:  # noqa: C901 (flat CLI dispatch
         return _postgres_settings(args.assert_expected)
     if args.command == "device-init":
         return _device_init(args.pgdata)
+    if args.command == "pki":
+        return _pki(args)
     if args.command == "bootstrap-branch":
         return asyncio.run(_bootstrap_branch(args.name))
     if args.command == "skeleton-demo-data":

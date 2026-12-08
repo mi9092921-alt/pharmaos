@@ -59,7 +59,7 @@ STATUS_FILENAME = "backup_status.json"
 BACKUP_FORMAT = "pharmaos.backup.v1"
 # Newest schema this runtime understands (keep in lockstep with migrations —
 # a backup from a NEWER device must be rejected, not half-restored).
-SUPPORTED_SCHEMA_VERSION = "20261207000100"
+SUPPORTED_SCHEMA_VERSION = "20261208000100"
 # PG 17 per docs/versions.md — pg_restore/dump are major-locked.
 EXPECTED_PG_MAJOR = 17
 LIVE_PORT = 5433
@@ -476,6 +476,9 @@ def _parse_keys(
 _STAGING_PREFIX = ".restore-staging-"
 _INPLACE_PREVIOUS_NAME = ".pgdata.previous"
 _PREPARING_MARKER_NAME = ".restore-preparing"
+# The post-restore mobile review marker (plan §5.4). It lives in pgdata, is
+# written before the swap and cleared by the API boot path once the review ran.
+_RESTORE_REVIEW_MARKER_NAME = ".restore-review-pending"
 _PROMOTING_MARKER_NAME = ".restore-promoting"
 _OBSOLETE_PREFIX = ".restore-obsolete-"
 
@@ -829,6 +832,18 @@ def _resolve_restore_log_dir(pgdata_dir: Path) -> Path:
     return Path(tempfile.gettempdir())
 
 
+def _mark_restore_review_pending(pgdata_dir: Path) -> None:
+    from pharmaos_api.services import restore_marker
+
+    restore_marker.mark_pending(pgdata_dir)
+
+
+def _clear_restore_review_marker(pgdata_dir: Path) -> None:
+    from pharmaos_api.services import restore_marker
+
+    restore_marker.clear(pgdata_dir)
+
+
 def _is_internal_restore_entry(name: str) -> bool:
     return (
         name
@@ -836,6 +851,7 @@ def _is_internal_restore_entry(name: str) -> bool:
             _INPLACE_PREVIOUS_NAME,
             _PREPARING_MARKER_NAME,
             _PROMOTING_MARKER_NAME,
+            _RESTORE_REVIEW_MARKER_NAME,
         }
         or name.startswith(_STAGING_PREFIX)
         or name.startswith(_OBSOLETE_PREFIX)
@@ -1002,6 +1018,10 @@ def restore_to_cluster(
         _stop_cluster(staging_dir, tolerate_not_running=True)
 
         # --- Phase 3: swap (the only moment the live cluster is down) -------
+        # From here on the database may be older than the mobile device rows the
+        # pharmacy approved, so the marker must survive any crash: the API boot
+        # path parks every device before it serves a single request.
+        _mark_restore_review_pending(pgdata_dir)
         if stop_api is not None:
             stop_api()
         _stop_cluster(pgdata_dir, tolerate_not_running=True)
@@ -1043,6 +1063,8 @@ def restore_to_cluster(
                 _pg_ctl_start(pgdata_dir, live_logfile)
                 _wait_ready(live_port)
             _restore_live_secrets(saved_secrets)
+            # The live data is back as it was, so no review is owed.
+            _clear_restore_review_marker(pgdata_dir)
             if start_api is not None:
                 start_api()
             raise
@@ -1058,6 +1080,7 @@ def restore_to_cluster(
         if not swapped:
             preparing_marker.unlink(missing_ok=True)
             promoting_marker.unlink(missing_ok=True)
+            _clear_restore_review_marker(pgdata_dir)
             logger.info("restore aborted before promotion — live cluster untouched")
 
 
@@ -1082,31 +1105,38 @@ def restore_drill(backup_file: Path, *, drill_database_url: str) -> dict[str, in
         input=members["db.dump"],
     )
 
+    # ONE statement returning five named rows, not five statements in one `-c`.
+    # psql 14 prints only the LAST result of a multi-statement `-c` while psql 15+
+    # prints them all, so on a machine whose PATH psql is older the drill read one
+    # line, failed the five-count check, and reported a healthy backup as broken.
+    # A UNION ALL is one result set on every version, and the counts stay named.
     out = _run(
         [
             str(pg_bin.resolve("psql")),
             drill_database_url,
             "-tA",
+            "-F",
+            "|",
             "-c",
-            "SELECT COUNT(*) FROM users; "
-            "SELECT COUNT(*) FROM permissions; "
-            "SELECT COUNT(*) FROM medications; "
-            "SELECT COUNT(*) FROM invoices; "
-            "SELECT COUNT(*) FROM audit_logs;",
+            "SELECT 'users', COUNT(*) FROM users "
+            "UNION ALL SELECT 'permissions', COUNT(*) FROM permissions "
+            "UNION ALL SELECT 'medications', COUNT(*) FROM medications "
+            "UNION ALL SELECT 'invoices', COUNT(*) FROM invoices "
+            "UNION ALL SELECT 'audit_logs', COUNT(*) FROM audit_logs",
         ]
     ).stdout
-    values = [int(line) for line in out.decode().strip().splitlines()]
-    if len(values) != 5:
-        raise BackupError("restore drill returned an unexpected count set")
-    users_count, permissions_count, medications_count, invoices_count, audit_logs_count = values
+    counts: dict[str, int] = {}
+    for line in out.decode().strip().splitlines():
+        if not line.strip():
+            continue
+        name, _, raw = line.partition("|")
+        counts[name.strip()] = int(raw.strip())
+    expected = ("users", "permissions", "medications", "invoices", "audit_logs")
+    missing = [name for name in expected if name not in counts]
+    if missing:
+        raise BackupError(f"restore drill returned an unexpected count set (missing {missing})")
     _parse_keys(members, require_db_password=False)  # keys bundle must parse
-    return {
-        "users": users_count,
-        "permissions": permissions_count,
-        "medications": medications_count,
-        "invoices": invoices_count,
-        "audit_logs": audit_logs_count,
-    }
+    return {name: counts[name] for name in expected}
 
 
 def upload_to_cloud(backup_file: Path) -> bool:

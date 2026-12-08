@@ -769,6 +769,9 @@ AUDITED_OPERATIONS = [
     # المبيعات
     'invoice.created', 'invoice.cancelled', 'invoice.discount_applied',
     'invoice.price_overridden', 'return.created',
+    # المشتريات
+    'purchase_order.created', 'purchase_order.submitted', 'purchase_order.approved',
+    'purchase_order.received', 'purchase_order.cancelled',
     # المخزون
     'stock.adjusted', 'medication.deleted', 'batch.expired_dispensed',
     'batch.quarantined', 'controlled_substance.dispensed',
@@ -777,7 +780,10 @@ AUDITED_OPERATIONS = [
     'ereceipt.submitted', 'ereceipt.failed', 'tt_event.reported',
     # الإعدادات
     'user.created', 'user.role_changed', 'user.deactivated',
+    'user.password_reset', 'user.profile_changed',
     'settings.changed', 'backup.created', 'backup.restored',
+    # المالية
+    'expense.deleted',
     # الكاشير
     'cash_session.opened', 'cash_session.closed', 'cash_session.discrepancy',
     # المزامنة

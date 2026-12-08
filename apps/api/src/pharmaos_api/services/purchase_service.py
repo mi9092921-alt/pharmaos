@@ -12,9 +12,9 @@ the line was written in — box/strip/tablet), like invoice_items store the
 sale-level display quantity; unit_cost is per that level. The BATCH LEDGER
 stays in the smallest unit (CLAUDE.md): receiving converts via
 catalog_service.smallest_unit_factor (qty x factor into the batch,
-unit_cost / factor as the per-smallest purchase price). No dedicated
-audit action exists for POs in CLAUDE.md's AUDITED_OPERATIONS — the
-stock_movements ledger is the receipt trail. Permissions (router):
+unit_cost / factor as the per-smallest purchase price). The PO lifecycle is
+audited (purchase_order.created/submitted/approved/received/cancelled): a
+status column alone cannot say who did what, and receiving writes stock value. Permissions (router):
 create/submit/cancel = purchases.create, approve = purchases.approve,
 receive = purchases.receive.
 """
@@ -29,16 +29,18 @@ from sqlalchemy import ColumnElement, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import (
     Branch,
     MedicationPackaging,
     PurchaseItem,
     PurchaseOrder,
+    PurchaseReceiptKey,
     Supplier,
     User,
 )
-from pharmaos_api.services import catalog_service, inventory_service
+from pharmaos_api.services import audit_service, catalog_service, inventory_service
 from pharmaos_api.timeutil import pharmacy_today
 
 MAX_PAGE_SIZE = 100
@@ -253,6 +255,15 @@ async def create_purchase_order(
                 created_by=actor.id,
             )
         )
+    await audit_service.record(
+        session,
+        AuditAction.PURCHASE_ORDER_CREATED,
+        actor=actor,
+        branch_id=po.branch_id,
+        entity_type="purchase_order",
+        entity_id=po.id,
+        metadata={"po_number": po.po_number, "status": po.status},
+    )
     await session.commit()
     await session.refresh(po)
     return po, await get_items(session, po.id)
@@ -310,6 +321,15 @@ async def submit(session: AsyncSession, *, actor: User, po: PurchaseOrder) -> Pu
     _require_status(po, {"draft"})
     po.status = "pending_approval"
     po.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.PURCHASE_ORDER_SUBMITTED,
+        actor=actor,
+        branch_id=po.branch_id,
+        entity_type="purchase_order",
+        entity_id=po.id,
+        metadata={"po_number": po.po_number, "status": po.status},
+    )
     await session.commit()
     await session.refresh(po)
     return po
@@ -321,6 +341,15 @@ async def approve(session: AsyncSession, *, actor: User, po: PurchaseOrder) -> P
     po.approved_by = actor.id
     po.approved_at = dt.datetime.now(dt.UTC)
     po.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.PURCHASE_ORDER_APPROVED,
+        actor=actor,
+        branch_id=po.branch_id,
+        entity_type="purchase_order",
+        entity_id=po.id,
+        metadata={"po_number": po.po_number, "status": po.status},
+    )
     await session.commit()
     await session.refresh(po)
     return po
@@ -330,13 +359,27 @@ async def cancel(session: AsyncSession, *, actor: User, po: PurchaseOrder) -> Pu
     _require_status(po, _CANCELLABLE)
     po.status = "cancelled"
     po.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.PURCHASE_ORDER_CANCELLED,
+        actor=actor,
+        branch_id=po.branch_id,
+        entity_type="purchase_order",
+        entity_id=po.id,
+        metadata={"po_number": po.po_number, "status": po.status},
+    )
     await session.commit()
     await session.refresh(po)
     return po
 
 
 async def receive(
-    session: AsyncSession, *, actor: User, po: PurchaseOrder, receipts: list[ReceiptLineIn]
+    session: AsyncSession,
+    *,
+    actor: User,
+    po: PurchaseOrder,
+    receipts: list[ReceiptLineIn],
+    idempotency_key: str | None = None,
 ) -> tuple[PurchaseOrder, list[PurchaseItem]]:
     """Receive one or more lines against an approved PO — ONE atomic transaction.
 
@@ -347,18 +390,88 @@ async def receive(
     Receipt quantities and the PO's unit_cost are at the line's ordered
     packaging level (e.g. boxes); the batch is written in the SMALLEST unit:
     quantity = qty x factor, purchase_price = unit_cost / factor (mirrors the
-    sale flow's conversion through catalog_service.smallest_unit_factor)."""
+    sale flow's conversion through catalog_service.smallest_unit_factor).
+
+    Two guards the first version lacked:
+
+    - The CUMULATIVE received quantity is capped at qty_ordered. Without it a PO
+      for 20 could be received 15 + 15: the first receipt sets
+      partially_received, which is still open for receiving, so the guard that
+      protects a second full receipt never fired. That invented 120.00 of stock
+      value and a batch the supplier never invoiced.
+    - An idempotency key makes a repeated receipt (double-click, retried request
+      after a lost response) a no-op answer instead of a second receipt.
+    """
     _require_status(po, _OPEN_FOR_RECEIVE)
     if not receipts:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="No receipt lines.")
 
+    if idempotency_key is not None:
+        already = (
+            await session.execute(
+                select(PurchaseReceiptKey.id).where(
+                    PurchaseReceiptKey.purchase_order_id == po.id,
+                    PurchaseReceiptKey.key == idempotency_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if already is not None:
+            # The same receipt already applied: answer with the PO as it stands.
+            return po, await get_items(session, po.id)
+
     items = {item.id: item for item in await get_items(session, po.id)}
+
+    # A request may name the same line twice; the cap is on the CUMULATIVE
+    # received quantity, so aggregate the request first and check it once.
+    requested: dict[uuid.UUID, Decimal] = {}
     for line in receipts:
         item = items.get(line.purchase_item_id)
         if item is None:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Line is not on this PO.")
         if line.quantity <= 0:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Quantity must be positive.")
+        requested[item.id] = requested.get(item.id, Decimal("0")) + line.quantity
+
+    for item_id, qty in requested.items():
+        item = items[item_id]
+        if item.qty_received + qty > item.qty_ordered:
+            raise ApiError(
+                ErrorCode.VALIDATION_FAILED,
+                422,
+                message=(
+                    "Receiving more than was ordered: "
+                    f"{item.qty_received} already received of {item.qty_ordered}, "
+                    f"this receipt adds {qty}."
+                ),
+                details=[
+                    {
+                        "purchase_item_id": str(item_id),
+                        "qty_ordered": str(item.qty_ordered),
+                        "qty_received": str(item.qty_received),
+                        "requested": str(qty),
+                    }
+                ],
+            )
+
+    if idempotency_key is not None:
+        # Claim the key BEFORE writing anything, inside a savepoint: two identical
+        # requests in flight serialize on the unique index, and the loser falls
+        # through to the no-op answer instead of receiving the goods twice.
+        try:
+            async with session.begin_nested():
+                session.add(
+                    PurchaseReceiptKey(
+                        purchase_order_id=po.id,
+                        key=idempotency_key,
+                        created_by=actor.id,
+                    )
+                )
+                await session.flush()
+        except IntegrityError:
+            return po, await get_items(session, po.id)
+
+    for line in receipts:
+        item = items[line.purchase_item_id]
         pkg = (
             await session.execute(
                 select(MedicationPackaging).where(
@@ -398,6 +511,19 @@ async def receive(
     fully = all(item.qty_received >= item.qty_ordered for item in items.values())
     po.status = "received" if fully else "partially_received"
     po.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.PURCHASE_ORDER_RECEIVED,
+        actor=actor,
+        branch_id=po.branch_id,
+        entity_type="purchase_order",
+        entity_id=po.id,
+        metadata={
+            "po_number": po.po_number,
+            "lines": len(receipts),
+            "status": po.status,
+        },
+    )
     await session.commit()
     await session.refresh(po)
     return po, await get_items(session, po.id)

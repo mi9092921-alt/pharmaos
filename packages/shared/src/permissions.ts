@@ -99,6 +99,10 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   // notifications are manager/pharmacist material — cashiers are deliberately
   // outside this tier).
   'notifications.view': ['super_admin', 'branch_manager', 'pharmacist'],
+  // =================== الموبايل (R1) ===================
+  // بوابة الموبايل: صلاحية دخول مستقلة لأن inventory.view ممنوحة لكل الأدوار
+  // (ومنها cashier/data_entry) — إخفاء الشاشة في التطبيق ليس حماية.
+  'mobile.access': ['super_admin', 'branch_manager', 'pharmacist'],
   'notifications.manage': ['super_admin', 'branch_manager', 'pharmacist'],
 
   // =================== الإعدادات ===================

@@ -165,6 +165,12 @@ class SaleIn(BaseModel):
     ddi_ack_token: str | None = Field(default=None, max_length=128)
     # F-004: client-generated retry key; a repeat returns the original invoice.
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=80)
+    # The total the screen showed when the cashier took the money. The sale
+    # carries no prices (the server prices at submit), so without this a price
+    # that moved under a full cart posts silently and the difference only shows
+    # up at the drawer count. Optional: a client that does not send it is
+    # unaffected, and tendered-only cash sales still compare against `tendered`.
+    expected_total: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
 
 
 class DdiBasketItemIn(BaseModel):
@@ -411,6 +417,7 @@ async def create_sale(
         cashier=current_user,
         payment_method=body.payment_method,
         tendered=body.tendered,
+        expected_total=body.expected_total,
         serials=body.serials,
         customer_id=body.customer_id,
         redeem_points=body.redeem_points,

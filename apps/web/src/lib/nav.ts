@@ -33,6 +33,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
     ready: true,
   },
   { href: '/finance', labelKey: 'nav.finance', permission: 'finance.expenses', ready: true },
+  // Mobile devices (plan §5.2): pairing and revocation live beside settings,
+  // because approving a phone is a settings-level act, not a daily task.
+  { href: '/devices', labelKey: 'nav.devices', permission: 'settings.edit', ready: true },
   {
     href: '/compliance',
     labelKey: 'nav.compliance',

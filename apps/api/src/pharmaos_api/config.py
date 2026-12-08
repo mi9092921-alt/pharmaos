@@ -102,6 +102,11 @@ class Settings(BaseSettings):
     # <install>\\resources\\pg\\bin). Empty = resolve from PATH (dev/CI).
     pg_bin_dir: str = ""
 
+    # Minimum Android build the API will serve (plan §7.4, G16). Empty = no gate.
+    # Checked at mobile login and refresh; an older build gets E-MOB-007 (426).
+    # Set it below the version actually published, or the app locks itself out.
+    min_app_version: str = ""
+
     # The pharmacy's LOCAL time zone (P3-M7 root fix). Every local-day semantic
     # in the product (Z-report, daily invoice sequences, report date windows,
     # CURRENT_DATE) resolves through the DB session's TimeZone — a docker PG
@@ -154,6 +159,12 @@ class Settings(BaseSettings):
     # network-backed folder). It is deliberately a path, not a secret.
     backup_secondary_path: Path | None = None
 
+    # --- Mobile gateway (plan §4.3, §5.2) -----------------------------------
+    #: The LAN URL the phone dials (Caddy terminates TLS on :8443). Empty until
+    #: M0ب provisions the gateway; pairing cannot build a QR before it is set.
+    mobile_gateway_url: str = ""
+    #: PEM file of the PharmaOS root certificate the phone must pin.
+    mobile_root_cert_path: Path | None = None
     # Local offline DDI package. Empty means the API reports the check as
     # unavailable/incomplete; it never falls back to a network lookup.
     ddi_dataset_dir: str = ""

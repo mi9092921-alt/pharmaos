@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
 import {
-  ApiRequestError,
   catalogImportTemplateUrl,
   importCatalog,
   listInventoryBranches,
@@ -14,7 +13,30 @@ import {
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
 
-const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+// Mirrors CATALOG_IMPORT_MAX_BYTES in apps/api/.../services/catalog_io_service.py.
+// The server is the authority; this only saves the user a doomed upload.
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+
+/** Which spreadsheet column a rejection is about — the reason code names the
+ *  rule, the user needs the column to go and fix the cell. */
+const REJECT_COLUMN: Record<string, string> = {
+  empty_name: 'trade_name_en',
+  trade_name_too_long: 'trade_name_en',
+  bad_price: 'price_egp',
+  invalid_shelf: 'shelf_location',
+  missing_expiry: 'expiry_date',
+  bad_expiry: 'expiry_date',
+  expired_batch: 'expiry_date',
+  missing_batch_number: 'batch_number',
+  batch_number_too_long: 'batch_number',
+  duplicate_batch_in_file: 'batch_number',
+  bad_quantity: 'quantity',
+  bad_purchase_price: 'purchase_price',
+  bad_reorder_point: 'reorder_point',
+  bad_min_stock_level: 'min_stock_level',
+  bad_max_stock_level: 'max_stock_level',
+  branch_mismatch: 'branch',
+};
 
 /**
  * Catalog import (super_admin only): branch + file, PREVIEW (dry_run) first —
@@ -32,6 +54,9 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
   // One successful execution per file — re-running the same file would double
   // the batch quantities (the DB deliberately has no batch-number uniqueness).
   const [applied, setApplied] = useState(false);
+  // The server's own message, kept on screen (a toast vanishes before the
+  // user can read a long reason, and 'E-VAL-001' told them nothing).
+  const [error, setError] = useState<string | null>(null);
 
   const branchesQuery = useQuery({
     queryKey: ['inv-branches'],
@@ -45,10 +70,14 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
     mutationFn: () => importCatalog(file as File, effectiveBranch, true),
     onSuccess: (data) => {
       setReport(data);
+      setError(null);
       if (data.rejected.length === 0) toast.success(t('catalog.import_preview') + ' ✓');
     },
-    onError: (e) =>
-      toast.error(e instanceof ApiRequestError ? t(`errors.${e.code}`) : formatApiErrorMessage(e)),
+    onError: (e) => {
+      const message = formatApiErrorMessage(e);
+      setError(message);
+      toast.error(message);
+    },
   });
 
   const applyMut = useMutation({
@@ -66,8 +95,11 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['inv-branches'] });
     },
-    onError: (e) =>
-      toast.error(e instanceof ApiRequestError ? t(`errors.${e.code}`) : formatApiErrorMessage(e)),
+    onError: (e) => {
+      const message = formatApiErrorMessage(e);
+      setError(message);
+      toast.error(message);
+    },
   });
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -75,9 +107,16 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
     e.target.value = '';
     if (!chosen) return;
     if (chosen.size > MAX_IMPORT_BYTES) {
-      toast.error(t('errors.E-VAL-001'));
+      const message = `${t('errors.E-VAL-001')} (${(chosen.size / 1024 / 1024).toFixed(1)} MB > ${(
+        MAX_IMPORT_BYTES /
+        1024 /
+        1024
+      ).toFixed(0)} MB)`;
+      setError(message);
+      toast.error(message);
       return;
     }
+    setError(null);
     setFile(chosen);
     setReport(null); // a new file invalidates the previous preview
     setApplied(false);
@@ -163,6 +202,15 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
           </div>
         </div>
 
+        {error && (
+          <p
+            role="alert"
+            className="whitespace-pre-line rounded-[var(--radius-sm)] border border-danger-200 bg-danger-50 p-2.5 text-sm leading-6 text-danger-700"
+          >
+            {error}
+          </p>
+        )}
+
         {report && (
           <div className="space-y-3 rounded-[var(--radius-md)] border border-border p-3 text-sm">
             {report.dry_run && (
@@ -192,12 +240,24 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                   {t('catalog.import_rejected')} ({report.rejected.length}
                   {report.rejected.length >= 50 ? '+' : ''})
                 </p>
+                <p className="mb-1 text-xs leading-5 text-slate-600">
+                  {Array.from(
+                    report.rejected.reduce((m, r) => m.set(r.reason, (m.get(r.reason) ?? 0) + 1), new Map<string, number>()),
+                  )
+                    .map(([reason, count]) =>
+                      `${count} × ${t(`catalog.reject.${reason}`)}${
+                        REJECT_COLUMN[reason] ? ` (${REJECT_COLUMN[reason]})` : ''
+                      }`,
+                    )
+                    .join(' · ')}
+                </p>
                 <div className="max-h-48 overflow-y-auto rounded-[var(--radius-sm)] border border-border">
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="border-b border-border text-slate-500">
                         <th className="p-1.5 text-start">{t('catalog.import_row')}</th>
                         <th className="p-1.5 text-start">{t('catalog.import_name')}</th>
+                        <th className="p-1.5 text-start">{t('catalog.import_column')}</th>
                         <th className="p-1.5 text-start"></th>
                       </tr>
                     </thead>
@@ -208,6 +268,9 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                             {r.row}
                           </td>
                           <td className="max-w-40 truncate p-1.5">{r.trade_name ?? '—'}</td>
+                          <td className="p-1.5 font-mono text-[11px] text-slate-500" dir="ltr">
+                            {REJECT_COLUMN[r.reason] ?? '—'}
+                          </td>
                           <td className="p-1.5 text-slate-600">
                             {t(`catalog.reject.${r.reason}`)}
                           </td>

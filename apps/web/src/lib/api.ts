@@ -2674,3 +2674,92 @@ export function importCatalog(file: File, branchId: string, dryRun: boolean) {
     body: form,
   });
 }
+
+// ---- Mobile devices: pairing + administration (plan §5.2) ----
+
+export interface PairingQr {
+  base_url: string;
+  /** the pairing code, inside the QR so the phone needs nothing typed */
+  pair_code: string;
+  root_pem: string;
+  spki_sha256: string;
+}
+
+export interface PairingStart {
+  pair_code: string;
+  expires_at: string;
+  qr: PairingQr | null;
+  /** false when the LAN gateway/root is not provisioned yet (M0ب) */
+  qr_ready: boolean;
+}
+
+export interface PendingPairing {
+  pairing_id: string;
+  key_thumbprint: string;
+  platform: string | null;
+  model: string | null;
+  created_at: string;
+  expires_at: string;
+  /** the six digits the manager compares with the phone screen */
+  verification_code: string;
+}
+
+export interface MobileDevice {
+  device_id: string;
+  key_thumbprint: string;
+  state: 'pending' | 'approved' | 'revoked' | 'pending_reapproval';
+  label: string | null;
+  platform: string | null;
+  model: string | null;
+  approved_at: string | null;
+  approved_by: string | null;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+}
+
+export function startPairing() {
+  return apiFetch<PairingStart>('/api/v1/devices/pairing/start', { method: 'POST' });
+}
+
+export function listPendingPairings() {
+  return apiFetch<{ items: PendingPairing[] }>('/api/v1/devices/pairing/pending');
+}
+
+export function approvePairing(pairingId: string) {
+  return apiFetch<{ device_id: string; state: string }>(
+    `/api/v1/devices/pairing/${pairingId}/approve`,
+    { method: 'POST' },
+  );
+}
+
+export function rejectPairing(pairingId: string) {
+  return apiFetch<{ device_id: string | null; state: string }>(
+    `/api/v1/devices/pairing/${pairingId}/reject`,
+    { method: 'POST' },
+  );
+}
+
+export function listMobileDevices() {
+  return apiFetch<{ items: MobileDevice[] }>('/api/v1/devices');
+}
+
+export function revokeMobileDevice(deviceId: string) {
+  return apiFetch<{ revoked: number }>(`/api/v1/devices/${deviceId}/revoke`, { method: 'POST' });
+}
+
+export function revokeAllMobileDevices() {
+  return apiFetch<{ revoked: number }>('/api/v1/devices/revoke-all', { method: 'POST' });
+}
+
+export interface ReapprovalCode {
+  device_id: string;
+  code: string;
+  expires_at: string;
+}
+
+/** After a restore the device is parked; the manager reads these six digits out. */
+export function startDeviceReapproval(deviceId: string) {
+  return apiFetch<ReapprovalCode>(`/api/v1/devices/${deviceId}/reapprove/start`, {
+    method: 'POST',
+  });
+}

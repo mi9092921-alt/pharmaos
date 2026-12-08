@@ -121,3 +121,24 @@ export function formatQty(value: string | number | null | undefined): string {
   if (raw === '' || !Number.isFinite(Number(raw))) return raw;
   return String(Number(raw));
 }
+
+/**
+ * Money formatted the way the SERVER rounds it.
+ *
+ * Python's `Decimal.quantize` defaults to ROUND_HALF_EVEN; JavaScript's
+ * `toFixed` rounds half AWAY from zero. They agree everywhere except an exact
+ * half piaster, where the screen quoted one piaster more than the refund the API
+ * actually computes (returns screen: half a box at 24.69 shows 12.35, the server
+ * refunds 12.34). Round in integer piasters, half to even, then format.
+ */
+export function formatMoneyHalfEven(value: number): string {
+  const piasters = value * 100;
+  const floor = Math.floor(piasters);
+  const rest = piasters - floor;
+  let rounded = floor;
+  if (rest > 0.5 + 1e-9) rounded = floor + 1;
+  else if (Math.abs(rest - 0.5) <= 1e-9) rounded = floor % 2 === 0 ? floor : floor + 1;
+  const sign = rounded < 0 ? '-' : '';
+  const abs = Math.abs(rounded);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}

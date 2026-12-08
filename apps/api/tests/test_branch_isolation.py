@@ -223,6 +223,8 @@ GLOBAL_PATH_IDS = {
     "supplier_id",
     "category_id",
     "profile_id",  # country tax profile
+    "device_id",  # device admin is branch-independent (plan §5.2)
+    "pairing_id",  # pairing request, decided by a desktop session
 }
 
 
@@ -295,6 +297,11 @@ async def test_every_branch_endpoint_refuses_a_foreign_branch(
     dummy = str(uuid.uuid4())
     checked = 0
     for method, path, op in _operations():
+        if path.startswith("/api/v1/mobile"):
+            # Bearer-only surface (plan §5.1): a cookie session is refused with 401
+            # before any branch check, so this loop cannot exercise it. The mobile
+            # equivalent is tests/test_mobile_api.py::test_mobile_branch_isolation.
+            continue
         params = op.get("parameters", [])
         names = {p["name"] for p in params}  # type: ignore[attr-defined]
         props, ctype = _body_props(spec, op)

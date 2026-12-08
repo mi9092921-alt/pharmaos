@@ -70,6 +70,18 @@ class ErrorCode:
     DDI_ACK_INVALID = "E-DDI-006"
     DDI_REAUTH_LOCKED = "E-DDI-007"
 
+    # Mobile (R1) — plan Rev 5.9 §5.6. Append-only: nothing above is redefined.
+    MOB_TOKEN_EXPIRED = "E-MOB-001"  # noqa: S105 - error code, not a secret
+    MOB_PROOF_REJECTED = "E-MOB-002"
+    MOB_DEVICE_NOT_APPROVED = "E-MOB-003"
+    MOB_DEVICE_REVOKED = "E-MOB-004"
+    MOB_NO_ACCESS = "E-MOB-005"
+    MOB_BRANCH_REQUIRED = "E-MOB-006"
+    MOB_APP_OUTDATED = "E-MOB-007"
+    MOB_PAIRING_INVALID = "E-MOB-008"
+    MOB_REAPPROVAL_REQUIRED = "E-MOB-009"
+    MOB_REAPPROVAL_CODE_INVALID = "E-MOB-010"
+
 
 # Fallback messages in English (the neutral request-language fallback; the
 # frontend translates codes via i18n — ar is the default locale there).
@@ -128,6 +140,16 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.DDI_REAUTH_FAILED: "Pharmacist re-authentication failed.",
     ErrorCode.DDI_ACK_INVALID: "Interaction acknowledgment token is invalid, expired, or used.",
     ErrorCode.DDI_REAUTH_LOCKED: "Too many failed re-authentication attempts.",
+    ErrorCode.MOB_TOKEN_EXPIRED: "Session expired. Sign in again.",
+    ErrorCode.MOB_PROOF_REJECTED: "Device proof was rejected.",
+    ErrorCode.MOB_DEVICE_NOT_APPROVED: "This device is waiting for approval.",
+    ErrorCode.MOB_DEVICE_REVOKED: "This device was revoked. Pair it again.",
+    ErrorCode.MOB_NO_ACCESS: "This account is not allowed to use the mobile app.",
+    ErrorCode.MOB_BRANCH_REQUIRED: "Choose a branch.",
+    ErrorCode.MOB_APP_OUTDATED: "This app version is no longer supported. Update it.",
+    ErrorCode.MOB_PAIRING_INVALID: "The pairing code is invalid or expired.",
+    ErrorCode.MOB_REAPPROVAL_REQUIRED: "A backup was restored. Re-approve this device.",
+    ErrorCode.MOB_REAPPROVAL_CODE_INVALID: "The re-approval code is invalid or expired.",
 }
 
 

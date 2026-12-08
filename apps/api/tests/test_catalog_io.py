@@ -507,6 +507,9 @@ async def test_import_permission_and_csrf(client, db_session: AsyncSession, bran
 
 async def test_import_caps(admin, branch):
     client, csrf = admin
+    # The cap must clear a real pharmacy catalog: 33,374 rows is a live file.
+    assert catalog_io.CATALOG_IMPORT_MAX_ROWS == 60_000  # noqa: SLF001
+    assert catalog_io.CATALOG_IMPORT_MAX_BYTES == 25 * 1024 * 1024  # noqa: SLF001
     payload = _csv_bytes(
         [
             {"trade_name_en": f"CapRow {i}", "branch": branch.name}
@@ -515,6 +518,63 @@ async def test_import_caps(admin, branch):
     )
     resp = await _post_import(client, csrf, branch.id, payload, name="big.csv")
     assert resp.status_code == 422
+    # The screen shows the server's words, so they must name the real limit.
+    assert "60,000" in resp.json()["error"]["message"]
+
+
+async def test_import_bytes_cap(admin, branch):
+    client, csrf = admin
+    oversized = b"trade_name_en\n" + b"x" * (catalog_io.CATALOG_IMPORT_MAX_BYTES + 1)  # noqa: SLF001
+    resp = await _post_import(client, csrf, branch.id, oversized, name="huge.csv")
+    assert resp.status_code == 422
+
+
+async def test_import_accepts_two_letter_shelf(admin, branch):
+    """AA1/AB12/ZZ9 are real aisle+rack codes: the import must slot them, not
+    reject the row as invalid_shelf (33,296 rows of a live catalog died here)."""
+    client, csrf = admin
+    rows = [
+        _row(f"TwoLetter A {uuid.uuid4().hex[:6]}", price_egp="5.00", quantity="1",
+             batch_number="B-AA-1", shelf_location="AA1"),
+        _row(f"TwoLetter B {uuid.uuid4().hex[:6]}", price_egp="5.00", quantity="1",
+             batch_number="B-AB-12", shelf_location="AB12"),
+        _row(f"TwoLetter C {uuid.uuid4().hex[:6]}", price_egp="5.00", quantity="1",
+             batch_number="B-ZZ-9", shelf_location="ZZ9"),
+    ]
+    preview = await _post_import(client, csrf, branch.id, _xlsx(rows), dry_run=True)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["data"]["rejected"] == []
+
+    execute = await _post_import(client, csrf, branch.id, _xlsx(rows), dry_run=False)
+    assert execute.status_code == 200, execute.text
+    report = execute.json()["data"]
+    assert report["aborted"] is False
+    assert report["rejected"] == []
+
+    inv = await client.get("/api/v1/inventory", params={"branch_id": str(branch.id)})
+    assert inv.status_code == 200, inv.text
+    slotted = {
+        str(x["trade_name"]): x["shelf_location"]
+        for x in inv.json()["data"]
+        if str(x["trade_name"]).startswith("TwoLetter ") and x["shelf_location"]
+    }
+    assert sorted(slotted.values()) == ["AA1", "AB12", "ZZ9"]
+
+
+async def test_import_rejects_three_letters_and_leading_zero(admin, branch):
+    client, csrf = admin
+    payload = _xlsx(
+        [
+            _row("Bad A0", shelf_location="A0"),
+            _row("Bad 1A", shelf_location="1A"),
+            _row("Bad AAA1", shelf_location="AAA1"),
+        ]
+    )
+    preview = await _post_import(client, csrf, branch.id, payload, dry_run=True)
+    assert preview.status_code == 200, preview.text
+    assert [r["reason"] for r in preview.json()["data"]["rejected"]] == ["invalid_shelf"] * 3
+    # every rejection carries its spreadsheet row number so the user can find it
+    assert [r["row"] for r in preview.json()["data"]["rejected"]] == [2, 3, 4]
 
 
 async def test_import_unsupported_type(admin, branch):

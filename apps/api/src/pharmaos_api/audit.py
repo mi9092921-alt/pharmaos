@@ -13,6 +13,12 @@ class AuditAction:
     INVOICE_DISCOUNT_APPLIED = "invoice.discount_applied"
     INVOICE_PRICE_OVERRIDDEN = "invoice.price_overridden"
     RETURN_CREATED = "return.created"
+    # Purchasing
+    PURCHASE_ORDER_CREATED = "purchase_order.created"
+    PURCHASE_ORDER_SUBMITTED = "purchase_order.submitted"
+    PURCHASE_ORDER_APPROVED = "purchase_order.approved"
+    PURCHASE_ORDER_RECEIVED = "purchase_order.received"
+    PURCHASE_ORDER_CANCELLED = "purchase_order.cancelled"
     # Inventory
     STOCK_ADJUSTED = "stock.adjusted"
     MEDICATION_DELETED = "medication.deleted"
@@ -39,6 +45,10 @@ class AuditAction:
     USER_ROLE_CHANGED = "user.role_changed"
     USER_DEACTIVATED = "user.deactivated"
     USER_BRANCHES_CHANGED = "user.branches_changed"
+    USER_PASSWORD_RESET = "user.password_reset"
+    USER_PROFILE_CHANGED = "user.profile_changed"
+    # Finance
+    EXPENSE_DELETED = "expense.deleted"
     CUSTOMER_BRANCHES_CHANGED = "customer.branches_changed"
     SETTINGS_CHANGED = "settings.changed"
     BACKUP_CREATED = "backup.created"

@@ -59,7 +59,7 @@ class ReceiveIn(BaseModel):
     medication_id: uuid.UUID
     batch_number: str = Field(min_length=1, max_length=50)
     expiry_date: dt.date
-    quantity: Decimal = Field(gt=0, le=Decimal("1000000"))
+    quantity: Decimal = Field(gt=0, le=Decimal("1000000"), decimal_places=3)
     # 4 dp max; more precision is REJECTED (422), never silently rounded.
     purchase_price: Decimal = Field(ge=0, le=Decimal("1000000"), decimal_places=4)
     # Optional updated selling price at the selected packaging level (or default
@@ -80,7 +80,9 @@ class ReceiveIn(BaseModel):
 
 
 class AdjustIn(BaseModel):
-    quantity_delta: Decimal = Field(le=Decimal("1000000"), ge=Decimal("-1000000"))
+    quantity_delta: Decimal = Field(
+        le=Decimal("1000000"), ge=Decimal("-1000000"), decimal_places=3
+    )
     reason: str = Field(min_length=1, max_length=500)
 
 

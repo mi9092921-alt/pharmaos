@@ -142,7 +142,7 @@ class ReceiptLineIn(BaseModel):
     purchase_item_id: uuid.UUID
     batch_number: str = Field(min_length=1, max_length=50)
     expiry_date: date
-    quantity: Decimal = Field(gt=0, le=_MAX)
+    quantity: Decimal = Field(gt=0, le=_MAX, decimal_places=3)
     # P2-M3: 2D-scanned pack serials + their GTIN (both optional).
     gtin: str | None = Field(default=None, max_length=14)
     serials: list[str] = Field(default_factory=list, max_length=1000)
@@ -150,6 +150,10 @@ class ReceiptLineIn(BaseModel):
 
 class ReceiveIn(BaseModel):
     receipts: list[ReceiptLineIn] = Field(min_length=1)
+    # Goods-in idempotency: send the same key when retrying a receipt (or from
+    # both edges of a double-click) and the second request answers with the PO as
+    # it stands instead of receiving the goods again.
+    idempotency_key: str | None = Field(default=None, min_length=8, max_length=80)
 
 
 async def _order_response(session: AsyncSession, po_id: uuid.UUID) -> dict[str, object]:
@@ -288,5 +292,6 @@ async def receive_order(
             )
             for line in body.receipts
         ],
+        idempotency_key=body.idempotency_key,
     )
     return await _order_response(session, po_id)

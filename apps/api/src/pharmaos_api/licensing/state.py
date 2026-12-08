@@ -24,6 +24,7 @@ state (retryable), never a silent pass.
 import logging
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -31,6 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pharmaos_api.licensing import chain as chain_mod
+from pharmaos_api.licensing import highwater
 from pharmaos_api.licensing.canonical import iso_z
 from pharmaos_api.licensing.errors import LicensingError
 from pharmaos_api.licensing.event import LicenseClockEventV1
@@ -72,6 +74,13 @@ class EvaluationOutcome:
     key_lost: bool
     incidents: tuple[tuple[str, str], ...]
     resynced: tuple[str, ...]
+
+
+def _highwater_dir() -> Path:
+    """The pgdata directory: outside the database, so a restore cannot replace it."""
+    from pharmaos_api.config import default_data_dir
+
+    return default_data_dir() / "pgdata"
 
 
 def decide_status(
@@ -276,6 +285,16 @@ async def _evaluate(
         # new-file activation is its only cure)
         high_water = max([*highs, now])
 
+        # --- durable mirror: a RESTORE must not lower this ---------------------
+        # The high-water used to live only in the database, so restoring an older
+        # backup rolled it back and a restore could un-expire a lapsed licence.
+        # The file in pgdata survives the restore; a database value behind it is a
+        # restore rollback, not a legitimate lower value.
+        durable_high_water = highwater.read(_highwater_dir())
+        if durable_high_water is not None and durable_high_water > high_water:
+            incidents.append(("rollback_detected", "restore:high_water"))
+            high_water = durable_high_water
+
         # --- per-source regression vs its own last-synced snapshot ------------
         anomaly_count = row.anomaly_count if row is not None else 0
         for name, record in records.items():
@@ -325,7 +344,12 @@ async def _evaluate(
             fresh_row.license_id = stored_payload.license_id
             fresh_row.customer_name = stored_payload.customer
             fresh_row.hwid = stored_payload.hwid
+        persisted_high_water = fresh_row.high_water_utc
         await session.commit()
+        # Only after the commit: the durable file follows committed state, and it
+        # never moves backwards, so a restore that rolls the row back leaves the
+        # file where it was.
+        highwater.record(_highwater_dir(), persisted_high_water)
 
         # --- chain events (incidents always; boot_seen throttled; P4 §1) ------
         if verification.ok:

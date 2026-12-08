@@ -395,7 +395,9 @@ def _rows_from_xlsx_bytes(raw: bytes) -> list[dict[str, str]]:
             row[name] = "" if value is None else str(value).strip()
         rows.append(row)
         if len(rows) > catalog_io.CATALOG_IMPORT_MAX_ROWS:  # noqa: SLF001
-            raise ValueError("too many rows")
+            raise ValueError(
+                f"too many rows — the limit is {catalog_io.CATALOG_IMPORT_MAX_ROWS:,} rows per file"
+            )
     wb.close()
     return rows
 
@@ -416,7 +418,9 @@ def _rows_from_csv_bytes(raw: bytes) -> list[dict[str, str]]:
             {k: (v or "").strip() for k, v in raw_row.items() if k is not None and k in wanted}
         )
         if len(rows) > catalog_io.CATALOG_IMPORT_MAX_ROWS:  # noqa: SLF001
-            raise ValueError("too many rows")
+            raise ValueError(
+                f"too many rows — the limit is {catalog_io.CATALOG_IMPORT_MAX_ROWS:,} rows per file"
+            )
     return rows
 
 
@@ -475,7 +479,9 @@ async def import_catalog(
 ) -> dict[str, object]:
     """Bulk catalog import (.xlsx/.csv) — dry_run=true previews without
     writing; execute re-validates fully in THIS call. Matching is barcode/gtin
-    exact then exact-name-or-create (never fuzzy). Caps: 10MB, 30k rows.
+    exact then exact-name-or-create (never fuzzy). Caps come from
+    catalog_io.CATALOG_IMPORT_MAX_BYTES / CATALOG_IMPORT_MAX_ROWS (one source of
+    truth for both parsers) — never restate the numbers here.
     catalog.import + CSRF."""
     enforce_csrf(request)
     raw = await read_capped(request, file, catalog_io.CATALOG_IMPORT_MAX_BYTES)

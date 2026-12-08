@@ -142,6 +142,47 @@ async def _returned_qty(session: AsyncSession, invoice_item_id: uuid.UUID) -> De
     return Decimal(total)
 
 
+def _allocate_cents(total: Decimal, weights: list[Decimal]) -> list[Decimal]:
+    """Split `total` (already an exact number of cents) across `weights` by largest
+    remainder, so the parts sum to `total` exactly and no part drifts a piaster."""
+    if not weights:
+        return []
+    cents = int((total * 100).to_integral_value())
+    weight_sum = sum(weights, Decimal("0"))
+    if cents <= 0 or weight_sum <= 0:
+        return [Decimal("0.00") for _ in weights]
+    raw = [Decimal(cents) * weight / weight_sum for weight in weights]
+    floors = [int(value) for value in raw]
+    leftover = cents - sum(floors)
+    order = sorted(range(len(raw)), key=lambda i: raw[i] - floors[i], reverse=True)
+    for index in order[:leftover]:
+        floors[index] += 1
+    return [Decimal(value) / Decimal(100) for value in floors]
+
+
+async def _prior_gross_returned(session: AsyncSession, invoice: Invoice) -> Decimal:
+    """Gross value (before any invoice-level discount) of everything already returned
+    against this invoice, derived from the sold slices themselves so it stays exact
+    even for returns recorded before the cumulative-rounding fix."""
+    items = (
+        (
+            await session.execute(
+                select(InvoiceItem).where(
+                    InvoiceItem.invoice_id == invoice.id, InvoiceItem.is_deleted.is_(False)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    gross = Decimal("0")
+    for item in items:
+        returned = await _returned_qty(session, item.id)
+        if returned:
+            gross += item.line_total * returned / item.quantity
+    return gross
+
+
 async def get_returnable_by_number(
     session: AsyncSession, *, branch_id: uuid.UUID, invoice_number: str
 ) -> dict[str, object]:
@@ -252,12 +293,14 @@ async def create_return(
 
     # Pass 1: validate every line and compute credits BEFORE touching stock, so a
     # bad line rejects the whole return cleanly (no partial state).
+    #
+    # Money rule: the credit is derived from the CUMULATIVE gross returned and
+    # rounded ONCE, then split across the lines by largest remainder. Rounding each
+    # line on its own drifts a piaster against what the customer paid: three 4.45
+    # slices of a 13.35 line with a 0.20 loyalty discount refund 13.14 instead of
+    # 13.15, and the same shape refunds a piaster too much in other directions.
     computed: list[_Computed] = []
-    subtotal = Decimal("0.00")
-    tax_total = Decimal("0.00")
-    total = Decimal("0.00")
-    prior_refunded = Decimal("0.00")
-    prior_gross = Decimal("0.00")
+    gross_request = Decimal("0")
     # A loyalty redemption discount is spread pro rata over the invoice's lines, so a
     # return refunds what was actually PAID (never more than the customer paid).
     paid_ratio = _paid_ratio(invoice)
@@ -282,20 +325,36 @@ async def create_return(
             )
         # Multiply before dividing so whole-unit splits stay exact (70 x 1 / 7 = 10).
         qty_smallest = (item.qty_smallest * line.quantity / item.quantity).quantize(_QTY)
-        line_total = (item.unit_price * line.quantity * paid_ratio).quantize(_CENTS)
-        _, tax = tax_service.split_inclusive(line_total, item.tax_rate)
+        # This slice's own recorded total is the amount it was charged before the
+        # invoice-level discount; a FULL slice takes it verbatim, a partial slice
+        # takes its share of it.
+        gross = item.line_total * line.quantity / item.quantity
+        gross_request += gross
         computed.append(
             _Computed(
                 item=item,
                 qty=line.quantity,
                 qty_smallest=qty_smallest,
-                line_total=line_total,
-                tax=tax,
+                line_total=gross,
+                tax=Decimal("0.00"),
                 tax_rate=item.tax_rate,
             )
         )
-        total += line_total
-        tax_total += tax
+
+    prior_gross_returned = await _prior_gross_returned(session, invoice)
+    paid_before = (prior_gross_returned * paid_ratio).quantize(_CENTS)
+    paid_after = ((prior_gross_returned + gross_request) * paid_ratio).quantize(_CENTS)
+    total = paid_after - paid_before
+    if total < 0:  # a pre-existing return already refunded more than was paid
+        total = Decimal("0.00")
+    for c, share in zip(
+        computed, _allocate_cents(total, [c.line_total for c in computed]), strict=True
+    ):
+        c.line_total = share
+        _, c.tax = tax_service.split_inclusive(share, c.tax_rate)
+    tax_total = sum((c.tax for c in computed), Decimal("0.00"))
+    prior_refunded = Decimal("0.00")
+    prior_gross = Decimal("0.00")
     if invoice.discount_amount > 0 or invoice.customer_id is not None:
         prior_refunded = Decimal(
             (
@@ -431,6 +490,7 @@ async def create_return(
             customer_id=invoice.customer_id,
             refunded_total=total,
             return_id=credit_note.id,
+            already_refunded=prior_refunded,
         )
         redeem_refunded = min(invoice.total, prior_refunded + total)
         redeem_original = invoice.total

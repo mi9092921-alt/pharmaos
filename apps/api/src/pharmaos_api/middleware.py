@@ -7,6 +7,7 @@ own gateway limits).
 
 import contextlib
 import json
+import re
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -38,7 +39,10 @@ class MaintenanceGateMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if is_active() and request.url.path.rstrip("/") != "/api/v1/health":
+        if is_active() and request.url.path.rstrip("/") not in (
+            "/api/v1/health",
+            "/api/v1/health/ready",
+        ):
             return JSONResponse(
                 status_code=503,
                 content=error_envelope(
@@ -100,6 +104,44 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+# READ_ONLY_CONTROL_PLANE_POSTS (plan §6.5). Read-only means the pharmacy keeps
+# looking things up; it does not mean the staff lose the ability to sign in. So
+# the control plane stays reachable in READ_ONLY: web session login/refresh/
+# logout (a pre-existing gap: they were blocked), the whole mobile session
+# (login/refresh/logout/nonce), barcode lookup, and both device re-approval
+# paths — a restore parks every phone in `pending_reapproval`, and leaving that
+# repair behind an expired licence would strand the whole pharmacy's phones at
+# the exact moment they need fixing. New pairing stays blocked: no new device
+# enters in READ_ONLY.
+_READ_ONLY_CONTROL_PLANE_POSTS = frozenset(
+    {
+        ("POST", "/api/v1/auth/login"),
+        ("POST", "/api/v1/auth/refresh"),
+        ("POST", "/api/v1/auth/logout"),
+        ("POST", "/api/v1/auth/mobile/login"),
+        ("POST", "/api/v1/auth/mobile/refresh"),
+        ("POST", "/api/v1/auth/mobile/logout"),
+        ("POST", "/api/v1/auth/mobile/nonce"),
+        ("POST", "/api/v1/mobile/barcode/lookup"),
+        ("POST", "/api/v1/mobile/device/reapprove"),
+    }
+)
+_REAPPROVE_START = re.compile(r"^/api/v1/devices/[0-9a-fA-F-]{36}/reapprove/start$")
+
+
+def _read_only_control_plane(method: str, path: str) -> bool:
+    """Is this the control plane that must keep working past licence expiry?
+
+    Checked in the READ_ONLY branch and the dynamic-expiry branch only. In
+    UNLICENSED/TAMPER/KEY_LOST/CLOCK_ERROR the gate still refuses everything
+    before the handler (plan §6.5), because a restore that brings back a broken
+    licence state is repaired through the licence path, not through re-approval.
+    """
+    if (method, path) in _READ_ONLY_CONTROL_PLANE_POSTS:
+        return True
+    return method == "POST" and _REAPPROVE_START.match(path) is not None
+
+
 class LicenseGateMiddleware:
     """Pure ASGI gate enforcing device license state (P4 §4 + §6).
 
@@ -125,7 +167,7 @@ class LicenseGateMiddleware:
             return
 
         # 2. Always allowed health check
-        if path == "/api/v1/health":
+        if path in ("/api/v1/health", "/api/v1/health/ready"):
             await self.app(scope, receive, send)
             return
 
@@ -236,8 +278,10 @@ class LicenseGateMiddleware:
 
         # 6. Read-only state (expired past grace)
         elif status == runtime.STATUS_READ_ONLY:
-            if method in ("POST", "PUT", "PATCH", "DELETE") and not (
-                path == "/api/v1/license/activate" and method == "POST"
+            if (
+                method in ("POST", "PUT", "PATCH", "DELETE")
+                and not (path == "/api/v1/license/activate" and method == "POST")
+                and not _read_only_control_plane(method, path)
             ):
                 await self._send_json(
                     send,
@@ -259,6 +303,7 @@ class LicenseGateMiddleware:
                     and eff_now >= state.grace_until
                     and method in ("POST", "PUT", "PATCH", "DELETE")
                     and not (path == "/api/v1/license/activate" and method == "POST")
+                    and not _read_only_control_plane(method, path)
                 ):
                     await self._send_json(
                         send,

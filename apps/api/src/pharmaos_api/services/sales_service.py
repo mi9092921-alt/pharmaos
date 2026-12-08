@@ -62,6 +62,8 @@ from pharmaos_api.services import (
 from pharmaos_api.services.compliance import ereceipt_service
 from pharmaos_api.timeutil import pharmacy_today
 
+_QTY = Decimal("0.001")
+
 
 @dataclass(frozen=True)
 class ScanResult:
@@ -350,6 +352,7 @@ async def create_sale(
     cashier: User,
     payment_method: str = "cash",
     tendered: Decimal | None = None,
+    expected_total: Decimal | None = None,
     serials: list[str] | None = None,
     customer_id: uuid.UUID | None = None,
     redeem_points: int = 0,
@@ -465,12 +468,31 @@ async def create_sale(
     for line in lines:
         if line.quantity <= 0:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Quantity must be positive.")
+        # invoice_items.quantity / qty_smallest are NUMERIC(…,3): a quantity the
+        # column cannot hold would be stored rounded while the money was computed
+        # from the raw value, and a quantity that rounds to 0.000 smallest units
+        # would charge the customer for a line that never moves stock.
+        if line.quantity != line.quantity.quantize(_QTY):
+            raise ApiError(
+                ErrorCode.VALIDATION_FAILED,
+                422,
+                message="Quantity supports at most 3 decimal places.",
+            )
         scan = await _resolve_line(session, line)
         resolved_basket_items.append(
             (str(scan.medication_id), str(scan.packaging_id), line.quantity)
         )
         factor = await catalog_service.smallest_unit_factor(session, scan.medication_id, scan.level)
-        needed = (line.quantity * factor).quantize(Decimal("0.001"))
+        needed = (line.quantity * factor).quantize(_QTY)
+        if needed <= 0:
+            # The pack factor can shrink the line below the stored precision even
+            # when the quantity itself was valid (a 0.0002 box of 5). Refuse it
+            # instead of writing an invoice with no line and no stock movement.
+            raise ApiError(
+                ErrorCode.VALIDATION_FAILED,
+                422,
+                message="Quantity is too small to sell at this packaging level.",
+            )
 
         # P2-M8 — a prescription-required medication must link a prescription
         # item with enough remaining quantity; the item's dispensed total is
@@ -621,6 +643,22 @@ async def create_sale(
                 ErrorCode.VALIDATION_FAILED, 422, message="Redemption exceeds the sale total."
             )
     total = (gross_total - discount_amount).quantize(Decimal("0.01"))
+
+    # The price that was on the screen when the cashier took the money. Without
+    # this a price that moved under a full cart posts silently (the request
+    # carries no prices, the server prices at submit) and the gap only surfaces
+    # at the drawer count. Refusing is better than warning: the cashier has
+    # already taken the cash, so the sale must not post at a different total than
+    # the customer was told. 409 lets the client re-price and re-confirm.
+    if expected_total is not None:
+        shown_total = expected_total.quantize(Decimal("0.01"))
+        if shown_total != total:
+            raise ApiError(
+                ErrorCode.SYNC_CONFLICT,
+                409,
+                message="The total changed since the cart was priced - re-check it.",
+                details=[{"expected_total": str(shown_total), "server_total": str(total)}],
+            )
 
     # M10 — customer cash carry-through (validated against the AUTHORITATIVE total).
     tendered_amount: Decimal | None = None

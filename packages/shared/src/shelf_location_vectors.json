@@ -1,11 +1,11 @@
 {
-  "_comment": "M0 shared vectors — single source of truth for shelf-code normalization. Tested by all three layers (SQL/Python/JS). ASCII-only by design: fullwidth and Arabic letters are REJECTED, Arabic-Indic digits are MAPPED to ASCII before validation. NBSP appears ONLY as \u00a0 escape (never a pasted byte).",
+  "_comment": "M0 shared vectors — single source of truth for shelf-code normalization. Tested by all three layers (SQL/Python/JS). ASCII-only by design: fullwidth and Arabic letters are REJECTED, Arabic-Indic digits are MAPPED to ASCII before validation. NBSP appears ONLY as   escape (never a pasted byte).",
   "spec": {
     "strip_chars": "space, TAB (\\t), CR (\\r), LF (\\n), NBSP (U+00A0), hyphen-minus, underscore; all removed from the interior, stripped at the edges",
     "case_mapping": "ASCII a-z -> A-Z ONLY via explicit translate (no locale-dependent UPPER)",
     "digit_mapping": "Arabic-Indic digits -> 0-9 before validation",
     "empty_rule": "empty after normalization -> NULL (clear, not an error)",
-    "final_pattern": "^[A-Z][1-9][0-9]?$ (one letter + 1..99, no leading zero)",
+    "final_pattern": "^[A-Z]{1,2}[1-9][0-9]?$ (one or two letters + 1..99, no leading zero)",
     "reserved_zones": "R=fridge, C=safe, F=backstore (interpretive only, not a grammar restriction)",
     "print_contract": "window.print() A4 via @page (receipt-screen pattern); no new Electron IPC; no barcode — large code text only"
   },
@@ -53,7 +53,7 @@
       "note": "Excel CR paste"
     },
     {
-      "in": "A\u00a03",
+      "in": "A 3",
       "out": "A3",
       "verdict": "normalize",
       "note": "NBSP U+00A0 paste from spreadsheet"
@@ -75,7 +75,7 @@
       "verdict": "clear"
     },
     {
-      "in": "\u00a0",
+      "in": " ",
       "out": null,
       "verdict": "clear",
       "note": "lone NBSP -> clear"
@@ -100,9 +100,9 @@
     },
     {
       "in": "AB12",
-      "out": null,
-      "verdict": "reject",
-      "reason": "single letter only"
+      "out": "AB12",
+      "verdict": "accept",
+      "note": "two-letter aisle+rack — legal since 20261208000400"
     },
     {
       "in": "1A",
@@ -139,6 +139,26 @@
       "out": "F12",
       "verdict": "accept",
       "note": "reserved zone backstore"
+    },
+    {
+      "in": "AA1",
+      "out": "AA1",
+      "verdict": "accept"
+    },
+    {
+      "in": "ZZ9",
+      "out": "ZZ9",
+      "verdict": "accept"
+    },
+    {
+      "in": "ab١٢",
+      "out": "AB12",
+      "verdict": "normalize"
+    },
+    {
+      "in": "AAA1",
+      "out": null,
+      "verdict": "reject"
     }
   ]
 }

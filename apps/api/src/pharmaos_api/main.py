@@ -37,8 +37,12 @@ from pharmaos_api.routers import (
     compliance,
     config,
     customers,
+    devices,
     finance,
     inventory,
+    mobile,
+    mobile_auth,
+    mobile_pairing,
     notifications,
     pos,
     prescriptions,
@@ -300,9 +304,31 @@ async def _license_periodic_task() -> None:
                 )
 
 
+async def _apply_pending_restore_review() -> None:
+    """After a backup restore, park every mobile device before serving (plan §5.4).
+
+    Runs in the boot path, before the app accepts a request: a restored database
+    still says its devices are approved, and they are not — the owner has to
+    re-approve each one (E-MOB-009).
+    """
+    from pharmaos_api.config import default_data_dir, get_settings
+    from pharmaos_api.db import get_session_factory
+    from pharmaos_api.services import restore_marker
+    from pharmaos_api.services.mobile_auth import apply_pending_restore_review
+
+    if get_settings().pharmaos_env == "test":
+        return
+    pgdata_dir = default_data_dir() / "pgdata"
+    if not restore_marker.is_pending(pgdata_dir):
+        return
+    async with get_session_factory()() as session:
+        await apply_pending_restore_review(session, pgdata_dir)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     await _run_boot_migrations()
+    await _apply_pending_restore_review()
 
     # P4-M2: evaluate license at boot (fail-closed)
     await _boot_license_evaluation()
@@ -367,6 +393,10 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     app.include_router(finance.router)
     app.include_router(compliance.router)
     app.include_router(reports.router)
+    app.include_router(mobile.router)
+    app.include_router(mobile_pairing.router)
+    app.include_router(mobile_auth.router)
+    app.include_router(devices.router)
 
     @app.exception_handler(ApiError)
     async def api_error_handler(_request: Request, exc: ApiError) -> JSONResponse:
@@ -423,6 +453,15 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     @app.head("/api/v1/health", include_in_schema=False)
     async def health_head() -> Response:
         return Response(status_code=200)
+
+    @app.get("/api/v1/health/ready", operation_id="health_ready_get")
+    async def health_ready() -> JSONResponse:
+        """G12: usable means database reachable AND schema at this build's version."""
+        from pharmaos_api.services.readiness import check_readiness
+
+        report = await check_readiness()
+        status_code = 200 if report.get("status") == "ready" else 503
+        return JSONResponse(status_code=status_code, content=success_envelope(report))
 
     @app.get("/api/v1/system/setup-status")
     async def system_setup_status() -> dict[str, object]:

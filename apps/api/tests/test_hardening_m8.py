@@ -145,7 +145,23 @@ def test_every_mutation_endpoint_enforces_csrf() -> None:
     # Pre-auth endpoints: no session cookie exists yet for CSRF to protect;
     # login is additionally rate-limited (5/min/IP); license activation accepts
     # raw signed .license container before authentication/licensing gate.
-    exempt = {("auth", "/login"), ("auth", "/refresh"), ("license", "/activate")}
+    # Mobile pre-auth and read-only POSTs are exempt because they cannot be
+    # driven by a cookie: every mobile route declares an auth_mode, and
+    # mobile_access refuses the cookie outright (plan §5.1), so there is no
+    # ambient credential for a cross-site request to ride. barcode/lookup is a
+    # POST that reads (no mutation).
+    exempt = {
+        ("auth", "/login"),
+        ("auth", "/refresh"),
+        ("license", "/activate"),
+        ("mobile_auth", "/api/v1/auth/mobile/login"),
+        ("mobile_auth", "/api/v1/auth/mobile/refresh"),
+        ("mobile_auth", "/api/v1/auth/mobile/logout"),
+        ("mobile_pairing", "/api/v1/mobile/pair/complete"),
+        ("mobile_pairing", "/api/v1/mobile/device/reapprove"),
+        ("mobile_pairing", "/api/v1/auth/mobile/nonce"),
+        ("mobile", "/barcode/lookup"),
+    }
     missing: list[str] = []
 
     for path in sorted(routers_dir.glob("*.py")):
