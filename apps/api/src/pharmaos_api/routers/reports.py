@@ -11,8 +11,8 @@ P3-M3 — expiry & waste analytics: near-expiry buckets (reused verbatim from
          batch_status_report). Same reports.inventory gate as M2 — this is
          the same inventory-analytics audience, not a new permission domain.
 P3-M4 — profit & loss: net revenue (invoices.subtotal net of VAT, minus
-         credit notes), COGS from the batch's own purchase_price via
-         invoice_items.batch_id (decision D3), gross margin per
+         credit notes), COGS from the unit cost frozen on each
+         sale line, invoice_items.unit_cost (decision D3), gross margin per
          item/category/period, and operating net after expenses. Gated by
          `reports.financial` (super_admin, branch_manager) — margins are
          commercially sensitive pricing data, the same tier as reports.sales.

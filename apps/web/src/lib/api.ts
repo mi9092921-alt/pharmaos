@@ -1955,7 +1955,7 @@ export function getExpiryWasteReport(opts: { branchId: string; dateFrom: string;
 }
 
 // ---- Reports: profit & loss (P3-M4) ----
-// COGS comes from the batch's own purchase_price via invoice_items.batch_id
+// COGS comes from the unit cost frozen on each sale line, invoice_items.unit_cost
 // (decision D3); revenue is invoices.subtotal (net of VAT) minus credit notes;
 // margin_percent is null whenever revenue is 0 (empty range / fully refunded).
 

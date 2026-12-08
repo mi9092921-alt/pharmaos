@@ -945,11 +945,13 @@ function ReceiveModal({
   const receiveMut = useMutation({
     mutationFn: () => {
       const trimmedSelling = sellingPrice.trim();
+      // The server prices exactly the SELECTED level and rejects a selling price sent
+      // without one, so it is only ever sent together with a chosen level.
       const shouldUpdateSelling =
         canEdit &&
-        levels.length > 0 &&
+        !!selectedLevel &&
         trimmedSelling !== '' &&
-        (!selectedLevel || Number(trimmedSelling) !== Number(selectedLevel.selling_price));
+        Number(trimmedSelling) !== Number(selectedLevel.selling_price);
       return receiveStock({
         branch_id: branchId,
         medication_id: med!.id,
@@ -1158,7 +1160,7 @@ function ReceiveModal({
               required
             />
           </div>
-          {canEdit && levels.length > 0 && (
+          {canEdit && selectedLevel && (
             <div className="space-y-1.5">
               <Label>
                 {t('inventory.selling_price')}

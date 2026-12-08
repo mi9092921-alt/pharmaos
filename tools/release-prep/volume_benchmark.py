@@ -134,8 +134,8 @@ async def _seed() -> tuple[str, str]:
             """
             INSERT INTO invoice_items
                 (branch_id, invoice_id, medication_id, packaging_id, batch_id,
-                 quantity, qty_smallest, unit_price, line_total, created_by)
-            SELECT $1, i.id, $2, $3, $4, 1, 1, 5.00, 5.00, $5
+                 quantity, qty_smallest, unit_price, line_total, unit_cost, created_by)
+            SELECT $1, i.id, $2, $3, $4, 1, 1, 5.00, 5.00, 2.00, $5
             FROM invoices i
             WHERE i.invoice_number LIKE 'GEN-PERF-INV-%'
             """,
