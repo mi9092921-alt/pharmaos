@@ -143,6 +143,11 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          # setup-node >= v5 turns package-manager caching ON by default whenever
+          # package.json has a "packageManager" field (pnpm@10.x here) and then needs
+          # `pnpm` on PATH. This job only runs plain node + psql scripts and never
+          # installs pnpm, so the automatic cache must be off.
+          package-manager-cache: false
       - name: RBAC seed freshness (regenerate from permissions.ts — no drift allowed)
         run: |
           node --experimental-strip-types packages/db/scripts/generate-rbac-seed.ts
