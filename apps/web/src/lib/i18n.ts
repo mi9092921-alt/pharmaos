@@ -673,6 +673,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'inventory.adjust_delta': 'التغيير (+/−)',
     'inventory.reason': 'السبب',
     'inventory.reason_required': 'السبب إلزامي لكل تسوية',
+    'inventory.price_reason_hint':
+      'السبب إلزامي ويُسجَّل في سجل التدقيق. المبيعات السابقة تحتفظ بتكلفتها الأصلية.',
     'inventory.adjusted_ok': 'تم تسجيل التسوية',
     'inventory.quarantine': 'حجْر',
     'inventory.release': 'إعادة تفعيل',
@@ -1953,6 +1955,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'inventory.adjust_delta': 'Change (+/−)',
     'inventory.reason': 'Reason',
     'inventory.reason_required': 'A reason is required for every adjustment',
+    'inventory.price_reason_hint':
+      'A reason is required and is audited. Past sales keep their original cost.',
     'inventory.adjusted_ok': 'Adjustment recorded',
     'inventory.quarantine': 'Quarantine',
     'inventory.release': 'Release',

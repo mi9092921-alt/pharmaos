@@ -373,8 +373,8 @@ CREATE TABLE stock_movements (
 
 ✅ Sales:
   - customers, prescriptions
-  - invoices, invoice_items (تربط بـ batch_id للتتبع وFEFO)
-  - returns, return_items, payments
+  - invoices, invoice_items (تربط بـ batch_id للتتبع وFEFO؛ `unit_cost` NUMERIC(14,4) = لقطة تكلفة الوحدة الأصغر وقت البيع — أساس COGS ولا تُقرأ من الدفعة وقت التقرير؛ 20261207000100)
+  - returns, return_items (`unit_cost` منسوخ من بند البيع الأصلي), payments
 
 ✅ Financial:
   - cash_sessions, expenses, expense_categories

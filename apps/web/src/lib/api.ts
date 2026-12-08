@@ -601,7 +601,7 @@ export function adjustBatch(batchId: string, quantityDelta: string, reason: stri
 
 export function updateBatchPurchasePrice(
   batchId: string,
-  input: { purchase_price: string; packaging_id?: string | null; reason?: string },
+  input: { purchase_price: string; packaging_id?: string | null; reason: string },
 ) {
   return apiFetch<Batch>(`/api/v1/inventory/batches/${batchId}`, {
     method: 'PATCH',

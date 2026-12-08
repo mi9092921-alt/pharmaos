@@ -566,6 +566,9 @@ async def create_sale(
                     qty_smallest=slice_qty,
                     unit_price=scan.selling_price,
                     line_total=slice_total,
+                    # COGS snapshot: freeze this batch's CURRENT unit cost into the
+                    # slice — later price corrections must not rewrite this sale.
+                    unit_cost=batch.purchase_price,
                     tax_rate=line_rate,
                     tax_amount=slice_vat,
                     created_by=cashier.id,

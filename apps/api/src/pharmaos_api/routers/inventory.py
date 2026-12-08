@@ -87,7 +87,9 @@ class AdjustIn(BaseModel):
 class BatchPatchIn(BaseModel):
     purchase_price: Decimal = Field(ge=0, le=Decimal("1000000"), decimal_places=4)
     packaging_id: uuid.UUID | None = None
-    reason: str = Field(default="", max_length=500)
+    # A purchase-price correction is a financial change: the WHY is mandatory (same
+    # rule as quantity adjustments) and must contain a non-blank character.
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
 
 
 class StatusIn(BaseModel):
@@ -214,7 +216,11 @@ async def update_batch_purchase_price(
     actor: User = Depends(get_current_user),
     _: None = _receive,
 ) -> dict[str, object]:
-    """Update a batch's unit purchase price (audited; optionally converts from packaging_id)."""
+    """Correct a batch's unit purchase price (inventory.purchase; reason mandatory; audited).
+
+    Forward-looking only: sales already made keep the unit cost frozen on their
+    invoice lines (invoice_items.unit_cost), so reported profit never changes.
+    """
     enforce_csrf(request)
     batch = await svc.get_batch(session, batch_id, for_update=True)
     batch = await svc.update_batch_purchase_price(

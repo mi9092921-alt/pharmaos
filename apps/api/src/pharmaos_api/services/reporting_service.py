@@ -14,14 +14,17 @@ Design (approved decisions):
   pharmacy's timezone, so comparing against created_at (a timestamptz) with a
   date bound resolves at local midnight, exactly like the Z-report
   (cashier_service.day_report) which the range generalizes.
-- D3 — COGS basis is the batch's own purchase_price at sale time, via
-  invoice_items.batch_id ("batches are the single source of truth"); no separate
-  cost-ledger. line_total is VAT-INCLUSIVE (sales_service), so per-line NET
-  revenue is line_total − tax_amount — the exact decomposition invoices.subtotal
-  is derived from. Returns (credit notes) net out symmetrically: returns.subtotal
-  reduces revenue, and return_items reference a batch carrying the ORIGIN batch's
-  purchase_price (return_service copies it), so returned cost uses the same unit
-  cost the sale was costed at.
+- D3 — COGS basis is the unit cost FROZEN on each sale line at sale time
+  (invoice_items.unit_cost, copied from the batch's purchase_price by
+  sales_service). It is a snapshot, not a join to the batch: a later correction
+  of a batch's purchase_price (PATCH /inventory/batches/{id}) therefore can never
+  rewrite the cost of invoices already sold, closed periods included.
+  line_total is VAT-INCLUSIVE (sales_service), so per-line NET revenue is
+  line_total − tax_amount — the exact decomposition invoices.subtotal is derived
+  from. Returns (credit notes) net out symmetrically: returns.subtotal reduces
+  revenue, and return_items.unit_cost is copied from the ORIGINAL sale line
+  (return_service), so returned cost uses exactly the unit cost the sale was
+  costed at.
 
 Money is Decimal end to end, quantized to 2 places and returned as STRINGS in the
 envelope (never floats). Quantities (smallest unit) are Numeric(12,3).
@@ -188,8 +191,9 @@ async def sales_report(
         refunds_total += Decimal(str(r[2]))
         refund_count += n
 
-    # 3) Time trend, bucketed by the requested granularity. date_trunc takes the
-    # unit as a bound TEXT param (whitelisted above) — no SQL interpolation.
+    # 3) Time trend, bucketed by the requested granularity. `granularity` is
+    # validated against a whitelist (_validate) and the bucket expression is a
+    # constant fragment built from it — no request value is ever interpolated.
     trend_rows = (await session.execute(text(f"""
                 SELECT {bucket_created} AS bucket,
                        COUNT(*)                AS n,
@@ -283,10 +287,10 @@ async def profit_loss_report(
     (net of VAT) scaled by the paid ratio total/(total+discount) so the loyalty
     redemption discount reduces revenue pro rata − Σ returns.subtotal (credit
     notes, which already carry the discounted refund); COGS = Σ
-    invoice_items.qty_smallest × batch.purchase_price − the same product over
-    return_items; gross profit = net revenue − net COGS; operating profit =
-    gross profit − expenses (by expense_date, a local DATE — no time-of-day
-    semantics). Margins are per-row profit/revenue, None where revenue is 0.
+    invoice_items.qty_smallest × invoice_items.unit_cost (the frozen sale-time
+    cost) − the same product over return_items; gross profit = net revenue − net
+    COGS; operating profit = gross profit − expenses (by expense_date, a local
+    DATE — no time-of-day semantics). Margins are per-row profit/revenue, None where revenue is 0.
 
     Every aggregation follows the same access pattern as sales_report: a branch
     equality plus the half-open created_at window, served by
@@ -335,14 +339,13 @@ async def profit_loss_report(
                 """).bindparams(**p))).all()  # noqa: S608 (constant fragments)
     refunds_by_bucket = {_bucket(r): (int(r[1]), Decimal(str(r[2]))) for r in refund_rows}
 
-    # 3) COGS of sold goods per bucket: each invoice_item is a BATCH SLICE whose
-    #    batch carries the unit purchase price the sale was costed at (D3).
+    # 3) COGS of sold goods per bucket: each invoice_item is a BATCH SLICE that
+    #    froze the unit cost it was sold at (invoice_items.unit_cost, D3).
     cogs_rows = (await session.execute(text(f"""
                 SELECT {bucket_i_created} AS bucket,
-                       COALESCE(SUM(ii.qty_smallest * b.purchase_price), 0) AS cogs
+                       COALESCE(SUM(ii.qty_smallest * ii.unit_cost), 0) AS cogs
                 FROM invoice_items ii
                 JOIN invoices i ON i.id = ii.invoice_id
-                JOIN medication_batches b ON b.id = ii.batch_id
                 WHERE i.branch_id = :b AND NOT i.is_deleted AND i.status = 'completed'
                   AND NOT ii.is_deleted
                   AND i.created_at >= :f AND i.created_at < :t_excl
@@ -350,15 +353,14 @@ async def profit_loss_report(
                 """).bindparams(**p))).all()  # noqa: S608 (constant fragments)
     sold_cogs_by_bucket = {_bucket(r): Decimal(str(r[1])) for r in cogs_rows}
 
-    # 4) COGS given back per bucket: return_items land in a batch that carries
-    #    the ORIGIN batch's purchase_price (return_service), so the returned
-    #    units cost exactly what the original sale costed them at.
+    # 4) COGS given back per bucket: return_items.unit_cost is copied from the
+    #    ORIGINAL sale line (return_service), so the returned units cost exactly
+    #    what the original sale costed them at.
     ret_cogs_rows = (await session.execute(text(f"""
                 SELECT {bucket_r_created} AS bucket,
-                       COALESCE(SUM(ri.qty_smallest * b.purchase_price), 0) AS cogs
+                       COALESCE(SUM(ri.qty_smallest * ri.unit_cost), 0) AS cogs
                 FROM return_items ri
                 JOIN returns r ON r.id = ri.return_id
-                JOIN medication_batches b ON b.id = ri.batch_id
                 WHERE r.branch_id = :b AND NOT r.is_deleted AND NOT ri.is_deleted
                   AND r.created_at >= :f AND r.created_at < :t_excl
                 GROUP BY bucket
@@ -385,11 +387,10 @@ async def profit_loss_report(
                 SELECT ii.medication_id, m.trade_name, m.trade_name_ar, m.category_id,
                        SUM(ii.qty_smallest)              AS qty,
                        SUM((ii.line_total - ii.tax_amount) * {paid_i}) AS revenue,
-                       SUM(ii.qty_smallest * b.purchase_price) AS cogs
+                       SUM(ii.qty_smallest * ii.unit_cost) AS cogs
                 FROM invoice_items ii
                 JOIN invoices i ON i.id = ii.invoice_id
                 JOIN medications m ON m.id = ii.medication_id
-                JOIN medication_batches b ON b.id = ii.batch_id
                 WHERE i.branch_id = :b AND NOT i.is_deleted AND i.status = 'completed'
                   AND NOT ii.is_deleted
                   AND i.created_at >= :f AND i.created_at < :t_excl
@@ -400,10 +401,9 @@ async def profit_loss_report(
                 SELECT ri.medication_id,
                        SUM(ri.qty_smallest)               AS qty,
                        SUM(ri.line_total - ri.tax_amount) AS refunded,
-                       SUM(ri.qty_smallest * b.purchase_price) AS cogs
+                       SUM(ri.qty_smallest * ri.unit_cost) AS cogs
                 FROM return_items ri
                 JOIN returns r ON r.id = ri.return_id
-                JOIN medication_batches b ON b.id = ri.batch_id
                 WHERE r.branch_id = :b AND NOT r.is_deleted AND NOT ri.is_deleted
                   AND r.created_at >= :f AND r.created_at < :t_excl
                 GROUP BY ri.medication_id

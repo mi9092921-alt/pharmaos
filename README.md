@@ -98,7 +98,7 @@ acceptance **pending credentials**). See **`docs/phase2-acceptance.md`** for the
 acceptance-criteria harvest.
 
 **Phase 3 (Analytics) code-complete** — P3-M1..M8: the /reports dashboard
-(sales, inventory, expiry & waste, P&L with batch-cost COGS, supplier
+(sales, inventory, expiry & waste, P&L with COGS frozen on each sale line, supplier
 performance, customer RFM analytics — Recharts, CSV export, permission-tiered
 tabs), the smart alerts engine (12 rules per `ALERT_RULES`, dedup + lifecycle,
 boot/CLI/on-demand evaluation), and the notifications system (in-app bell +

@@ -349,7 +349,9 @@ async def create_return(
             batch_number=origin.batch_number,
             expiry_date=origin.expiry_date,
             quantity=c.qty_smallest,
-            purchase_price=origin.purchase_price,
+            # The returned units carry the cost the SALE was costed at (frozen on
+            # the sale line), not the origin batch's possibly-corrected price.
+            purchase_price=item.unit_cost,
             supplier_id=origin.supplier_id,
             status=return_status,
             created_by=actor.id,
@@ -387,6 +389,7 @@ async def create_return(
                 qty_smallest=c.qty_smallest,
                 unit_price=item.unit_price,
                 line_total=c.line_total,
+                unit_cost=item.unit_cost,
                 tax_rate=c.tax_rate,
                 tax_amount=c.tax,
                 created_by=actor.id,

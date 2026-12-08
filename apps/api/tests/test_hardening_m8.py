@@ -313,8 +313,8 @@ async def test_daily_reports_meet_the_3s_budget_at_pilot_scale(
     await db_session.execute(
         text(
             "INSERT INTO invoice_items (branch_id, invoice_id, medication_id, packaging_id, "
-            "batch_id, quantity, qty_smallest, unit_price, line_total) "
-            "SELECT i.branch_id, i.id, :m, :p, :ba, 1, 10, 30.00, 30.00 "
+            "batch_id, quantity, qty_smallest, unit_price, line_total, unit_cost) "
+            "SELECT i.branch_id, i.id, :m, :p, :ba, 1, 10, 30.00, 30.00, 2.00 "
             "FROM invoices i, generate_series(1, 2) g "
             "WHERE i.branch_id = :b AND i.invoice_number LIKE 'PERF-%'"
         ),
@@ -334,8 +334,8 @@ async def test_daily_reports_meet_the_3s_budget_at_pilot_scale(
     await db_session.execute(
         text(
             "INSERT INTO return_items (branch_id, return_id, medication_id, packaging_id, "
-            "batch_id, quantity, qty_smallest, unit_price, line_total) "
-            "SELECT r.branch_id, r.id, :m, :p, :ba, 1, 2, 30.00, 10.00 "
+            "batch_id, quantity, qty_smallest, unit_price, line_total, unit_cost) "
+            "SELECT r.branch_id, r.id, :m, :p, :ba, 1, 2, 30.00, 10.00, 2.00 "
             "FROM returns r WHERE r.branch_id = :b AND r.return_number LIKE 'PERFRET-%'"
         ),
         {"m": med_id, "p": pack_id, "ba": batch_id, "b": b},

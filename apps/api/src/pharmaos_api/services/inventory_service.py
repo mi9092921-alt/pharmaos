@@ -277,48 +277,28 @@ async def _update_packaging_selling_price(
     *,
     actor: User,
     medication_id: uuid.UUID,
-    pkg: MedicationPackaging | None,
+    pkg: MedicationPackaging,
     selling_price: Decimal,
 ) -> None:
-    """Update a packaging level's selling_price and record MedicationPriceHistory."""
-    target = pkg
-    if target is None:
-        target = (
-            await session.execute(
-                select(MedicationPackaging)
-                .where(
-                    MedicationPackaging.medication_id == medication_id,
-                    MedicationPackaging.is_deleted.is_(False),
-                )
-                .order_by(
-                    MedicationPackaging.is_default_sale.desc(),
-                    MedicationPackaging.is_sellable.desc(),
-                    MedicationPackaging.level.asc(),
-                )
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-    if target is None:
-        raise ApiError(
-            ErrorCode.VALIDATION_FAILED,
-            422,
-            message="Medication has no packaging level to update selling price.",
-        )
-    if target.selling_price != selling_price:
+    """Update ONE explicit packaging level's selling_price and record
+    MedicationPriceHistory. The level is always chosen by the caller — there is no
+    "default level" guessing, so the price can never land on a different unit than
+    the one the operator was looking at."""
+    if pkg.selling_price != selling_price:
         session.add(
             MedicationPriceHistory(
                 medication_id=medication_id,
-                packaging_id=target.id,
-                old_price=target.selling_price,
+                packaging_id=pkg.id,
+                old_price=pkg.selling_price,
                 new_price=selling_price,
                 price_source="manual",
                 created_by=actor.id,
             )
         )
-        target.selling_price = selling_price
-        target.price_source = "manual"
-        target.price_updated_at = func.now()
-        target.updated_by = actor.id
+        pkg.selling_price = selling_price
+        pkg.price_source = "manual"
+        pkg.price_updated_at = func.now()
+        pkg.updated_by = actor.id
 
 
 async def receive_stock(
@@ -347,8 +327,17 @@ async def receive_stock(
     that packaging level (e.g. boxes at 120/box) and are converted to the
     smallest unit for the batch ledger — same rule as PO receiving.
 
-    When selling_price is provided, the targeted packaging level's selling_price
-    is updated in the same transaction with a MedicationPriceHistory row."""
+    When selling_price is provided (packaging_id is then required), that packaging
+    level's selling_price is updated in the same transaction with a
+    MedicationPriceHistory row."""
+    if selling_price is not None and packaging_id is None:
+        # The price belongs to ONE sale unit; guessing the "default" level would let a
+        # direct API call reprice a box while the cost was entered per tablet.
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="selling_price requires packaging_id (the unit the price applies to).",
+        )
     pkg: MedicationPackaging | None = None
     if packaging_id is not None:
         pkg, factor = await _resolve_packaging(session, medication_id, packaging_id)
@@ -370,7 +359,8 @@ async def receive_stock(
         serials=serials,
         shelf_location=shelf_location,
     )
-    if selling_price is not None:
+    # pkg is set whenever selling_price is (guarded at the top of this function).
+    if selling_price is not None and pkg is not None:
         if selling_price < 0:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Negative price.")
         await _update_packaging_selling_price(
@@ -392,9 +382,18 @@ async def update_batch_purchase_price(
     batch: MedicationBatch,
     purchase_price: Decimal,
     packaging_id: uuid.UUID | None = None,
-    reason: str = "",
+    reason: str,
 ) -> MedicationBatch:
-    """Correct a batch's unit purchase_price (audited as settings.changed)."""
+    """Correct a batch's unit purchase_price (audited as settings.changed).
+
+    FORWARD-LOOKING ONLY: invoice lines already written keep the unit cost frozen
+    in invoice_items.unit_cost, so this never changes reported profit for goods
+    already sold — it affects stock valuation and sales made AFTER the correction.
+    A non-blank reason is mandatory (it is a financial change, like an adjustment).
+    """
+    reason = reason.strip()
+    if not reason:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="A reason is required.")
     if purchase_price < 0:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Negative price.")
     if packaging_id is not None:
@@ -416,7 +415,7 @@ async def update_batch_purchase_price(
             "scope": "batch_purchase_price",
             "old_purchase_price": str(old_price),
             "new_purchase_price": str(purchase_price),
-            "reason": reason.strip() or "manual",
+            "reason": reason,
         },
     )
     await session.commit()

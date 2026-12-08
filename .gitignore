@@ -82,3 +82,4 @@ installer/.venv-build/
 .pytest-tmp-*/
 apps/api/uv.lock
 
+/PATCHES

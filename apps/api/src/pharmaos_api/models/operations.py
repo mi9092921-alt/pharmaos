@@ -140,6 +140,10 @@ class InvoiceItem(MandatoryColumnsMixin, Base):
     qty_smallest: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    # COGS snapshot: the unit cost (per SMALLEST unit) this slice was costed at
+    # when the sale was written. Reports read THIS, never the batch's current
+    # purchase_price, so correcting a batch price cannot rewrite sold history.
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     # P2-M6 — per-line VAT snapshot (prices are inclusive; tax_amount is the VAT
     # extracted from line_total at tax_rate).
     tax_rate: Mapped[Decimal] = mapped_column(
@@ -231,6 +235,9 @@ class ReturnItem(MandatoryColumnsMixin, Base):
     qty_smallest: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    # Copied from the ORIGINAL sale line's unit_cost: returned units cost exactly
+    # what the sale was costed at (symmetric P&L), whatever the batch price is now.
+    unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     tax_rate: Mapped[Decimal] = mapped_column(
         Numeric(5, 2), nullable=False, server_default=text("0")
     )

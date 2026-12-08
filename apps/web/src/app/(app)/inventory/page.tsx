@@ -599,7 +599,7 @@ function BatchActionModal({
         return updateBatchPurchasePrice(batch.id, {
           purchase_price: newPrice.trim(),
           packaging_id: unitId || null,
-          reason,
+          reason: reason.trim(),
         });
       }
       if (kind === 'quarantine') return setBatchStatus(batch.id, 'quarantined', reason);
@@ -641,7 +641,10 @@ function BatchActionModal({
           if (kind === 'adjust' && (!delta || !reason.trim())) return;
           if (
             kind === 'price' &&
-            (newPrice.trim() === '' || !Number.isFinite(Number(newPrice)) || Number(newPrice) < 0)
+            (newPrice.trim() === '' ||
+              !Number.isFinite(Number(newPrice)) ||
+              Number(newPrice) < 0 ||
+              !reason.trim())
           )
             return;
           mut.mutate();
@@ -696,7 +699,8 @@ function BatchActionModal({
             </div>
             <div className="space-y-1.5">
               <Label>{t('inventory.reason')}</Label>
-              <Input value={reason} onChange={(e) => setReason(e.target.value)} />
+              <Input value={reason} onChange={(e) => setReason(e.target.value)} required />
+              <p className="text-xs text-slate-500">{t('inventory.price_reason_hint')}</p>
             </div>
           </>
         )}

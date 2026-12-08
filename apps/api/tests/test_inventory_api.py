@@ -723,7 +723,7 @@ async def test_update_batch_purchase_price_requires_permission_and_csrf(
     # No CSRF -> 403
     no_csrf = await client.patch(
         f"/api/v1/inventory/batches/{bid}",
-        json={"purchase_price": "4.00"},
+        json={"purchase_price": "4.00", "reason": "تصحيح"},
     )
     assert no_csrf.status_code == 403
     assert no_csrf.json()["error"]["code"] == "E-AUTH-004"
@@ -733,7 +733,60 @@ async def test_update_batch_purchase_price_requires_permission_and_csrf(
     forbidden = await client.patch(
         f"/api/v1/inventory/batches/{bid}",
         headers={"X-CSRF-Token": pharm_csrf},
-        json={"purchase_price": "4.00"},
+        json={"purchase_price": "4.00", "reason": "تصحيح"},
     )
     assert forbidden.status_code == 403
     assert forbidden.json()["error"]["code"] == "E-AUTH-002"
+
+
+async def test_update_batch_purchase_price_requires_nonblank_reason(
+    admin, branch, db_session: AsyncSession
+):
+    """A retroactive-looking financial correction must say WHY: missing, empty and
+    whitespace-only reasons are all rejected and the price stays untouched."""
+    client, csrf = admin
+    med_id = await _make_med(db_session)
+    r = await _receive(client, csrf, branch_id=str(branch.id), medication_id=med_id)
+    assert r.status_code == 200
+    bid = r.json()["data"]["id"]
+    original = r.json()["data"]["purchase_price"]
+
+    for body in (
+        {"purchase_price": "4.00"},
+        {"purchase_price": "4.00", "reason": ""},
+        {"purchase_price": "4.00", "reason": "   "},
+    ):
+        resp = await client.patch(
+            f"/api/v1/inventory/batches/{bid}", headers={"X-CSRF-Token": csrf}, json=body
+        )
+        assert resp.status_code == 422, (body, resp.text)
+
+    batches = await client.get(
+        "/api/v1/inventory/batches",
+        params={"branch_id": str(branch.id), "medication_id": med_id},
+    )
+    assert batches.json()["data"][0]["purchase_price"] == original
+
+
+async def test_receive_selling_price_requires_packaging_id(admin, branch, db_session: AsyncSession):
+    """selling_price belongs to ONE sale unit: without packaging_id the API refuses to
+    guess the "default" level (422) and the receive is not applied."""
+    client, csrf = admin
+    med_id, _box, _ = await _make_chain_med(db_session)
+
+    r = await _receive(
+        client,
+        csrf,
+        branch_id=str(branch.id),
+        medication_id=med_id,
+        qty="10",
+        selling_price="99.00",
+    )
+    assert r.status_code == 422
+    assert r.json()["error"]["code"] == "E-VAL-001"
+
+    batches = await client.get(
+        "/api/v1/inventory/batches",
+        params={"branch_id": str(branch.id), "medication_id": med_id},
+    )
+    assert batches.json()["data"] == []

@@ -1,5 +1,5 @@
-"""Profit & loss analytics (P3-M4): COGS from the batch (decision D3), margins,
-operating net after expenses.
+"""Profit & loss analytics (P3-M4): COGS from the unit cost frozen on each sale
+line (decision D3), margins, operating net after expenses.
 
 The load-bearing test is test_profit_loss_manual_computation: a fully manual
 purchase→sale→margin example (buy tablets at 2.00, sell strips of 10 at 30.00)
@@ -7,9 +7,11 @@ whose every number is derived by hand in the assertions — the P&L chain
 (revenue → COGS → gross profit → margin → operating net) is verified against
 arithmetic, not against itself. test_profit_loss_refunds_net_out then proves the
 "استبعاد المرتجعات" requirement symmetrically: a credit note must reduce BOTH
-revenue (returns.subtotal) AND COGS (return_items × the return batch's
-purchase_price, which return_service copies from the origin batch), so a return
-can never fake a profit by refunding revenue while keeping its cost booked.
+revenue (returns.subtotal) AND COGS (return_items.unit_cost, copied from the
+original sale line by return_service), so a return can never fake a profit by
+refunding revenue while keeping its cost booked. The snapshot tests at the end
+prove that correcting a batch's purchase_price AFTER a sale never rewrites the
+profit of that sale (nor of a later return of it).
 
 Each test uses its OWN branch (the `branch` fixture) so branch-scoped reports
 are isolated from invoices other tests leave in the shared test DB. EG medicine
@@ -265,8 +267,8 @@ async def test_profit_loss_refunds_net_out_revenue_and_cogs(
     db_session: AsyncSession, actor: User, branch: Branch
 ) -> None:
     """A credit note must reduce BOTH sides: revenue by returns.subtotal AND
-    COGS by return_items.qty_smallest × the return batch's purchase_price
-    (copied from the origin batch). Sell 3 strips (90.00, COGS 60.00), refund
+    COGS by return_items.qty_smallest × return_items.unit_cost
+    (copied from the original sale line). Sell 3 strips (90.00, COGS 60.00), refund
     1 strip (30.00, COGS 20.00) → net economics identical to selling 2."""
     barcode = await _make_strip_med(db_session, branch.id)
     invoice = await _sell(db_session, actor, branch, barcode, strips=3)
@@ -563,3 +565,125 @@ async def test_profit_loss_csv_export_permission_and_shape(
     assert lines[0] == "period,revenue,cogs,gross_profit,expenses"
     assert len(lines) == 2
     assert lines[1].endswith(",60.00,40.00,20.00,0.00")
+
+
+# ------------------------- COGS snapshot (unit_cost) -------------------------
+
+
+async def _batch_of(db_session: AsyncSession, branch: Branch) -> MedicationBatch:
+    """The branch's single (non-return) batch created by _make_strip_med."""
+    return (
+        (
+            await db_session.execute(
+                select(MedicationBatch)
+                .where(MedicationBatch.branch_id == branch.id)
+                .order_by(MedicationBatch.received_at)
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .first()
+    )  # type: ignore[return-value]
+
+
+async def _correct_price(
+    db_session: AsyncSession, actor: User, batch: MedicationBatch, price: str
+) -> None:
+    from pharmaos_api.services import inventory_service
+
+    await inventory_service.update_batch_purchase_price(
+        db_session,
+        actor=actor,
+        batch=batch,
+        purchase_price=Decimal(price),
+        reason="تصحيح سعر الفاتورة",
+    )
+
+
+async def _pl_summary(db_session: AsyncSession, branch: Branch) -> dict[str, object]:
+    today = dt.date.today()
+    report = await reporting_service.profit_loss_report(
+        db_session, branch_id=branch.id, date_from=today, date_to=today
+    )
+    summary = report["summary"]
+    assert isinstance(summary, dict)
+    return summary
+
+
+async def test_sale_line_freezes_unit_cost(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    barcode = await _make_strip_med(db_session, branch.id, purchase_price="1.7857")
+    invoice = await _sell(db_session, actor, branch, barcode, strips=1)
+    item = await _first_item(db_session, invoice)
+    assert item.unit_cost == Decimal("1.7857")  # 4-dp precision survives, per smallest unit
+
+
+async def test_price_correction_after_sale_does_not_rewrite_profit(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    """Sell 2 strips (20 tablets) costed at 2.00 → COGS 40.00. Then the batch price is
+    corrected to 5.00. The report for the SAME period must not move (still 40.00 /
+    profit 20.00); only a sale made AFTER the correction is costed at 5.00."""
+    barcode = await _make_strip_med(db_session, branch.id)
+    invoice = await _sell(db_session, actor, branch, barcode, strips=2)
+    before = await _pl_summary(db_session, branch)
+    assert before["cogs_sold"] == "40.00" and before["gross_profit"] == "20.00"
+
+    await _correct_price(db_session, actor, await _batch_of(db_session, branch), "5.00")
+
+    after = await _pl_summary(db_session, branch)
+    assert after == before  # history is immutable
+    assert (await _first_item(db_session, invoice)).unit_cost == Decimal("2.0000")
+
+    # A NEW sale after the correction is costed at the new price: 1 strip = 10 × 5.00.
+    await _sell(db_session, actor, branch, barcode, strips=1)
+    later = await _pl_summary(db_session, branch)
+    assert later["cogs_sold"] == "90.00"  # 40.00 (old, frozen) + 50.00 (new)
+    assert later["gross_sales_subtotal"] == "90.00"
+    assert later["gross_profit"] == "0.00"
+
+
+async def test_return_after_price_correction_uses_sale_time_cost(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    """Sell 3 strips at cost 2.00, correct the batch to 5.00, then return 1 strip. The
+    returned units cost what the SALE was costed at (20.00), not the corrected price
+    (50.00) — otherwise the credit note would fake a 30.00 loss."""
+    barcode = await _make_strip_med(db_session, branch.id)
+    invoice = await _sell(db_session, actor, branch, barcode, strips=3)
+    item = await _first_item(db_session, invoice)
+    await _correct_price(db_session, actor, await _batch_of(db_session, branch), "5.00")
+
+    await return_service.create_return(
+        db_session,
+        actor=actor,
+        original_invoice_id=invoice.id,
+        lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal(1))],
+        refund_method="cash",
+    )
+
+    summary = await _pl_summary(db_session, branch)
+    assert summary["cogs_sold"] == "60.00"
+    assert summary["cogs_returned"] == "20.00"
+    assert summary["net_cogs"] == "40.00"
+    assert summary["gross_profit"] == "20.00"  # same as selling 2 outright
+
+    ret_cost = (
+        await db_session.execute(
+            text("SELECT unit_cost FROM return_items WHERE invoice_item_id = :i").bindparams(
+                i=item.id
+            )
+        )
+    ).scalar_one()
+    assert ret_cost == Decimal("2.0000")
+    # The returned stock itself is valued at the sale-time cost too.
+    return_batch_price = (
+        await db_session.execute(
+            text(
+                "SELECT purchase_price FROM medication_batches "
+                "WHERE branch_id = :b AND status <> 'active' AND id <> :o"
+            ).bindparams(b=branch.id, o=item.batch_id)
+        )
+    ).scalar_one()
+    assert return_batch_price == Decimal("2.0000")

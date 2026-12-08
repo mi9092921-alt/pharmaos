@@ -279,27 +279,6 @@ def _direct_pair_context(text: str, first: str, second: str) -> str | None:
                 )
                 for left, right in ((first_name, second_name), (second_name, first_name))
             )
-            explicit_pair_phrase = any(
-                re.search(
-                    r"\b(?:concomitant use|coadministration|co administration|"
-                    r"administered|given|received|used)\b.{0,45}"
-                    + re.escape(left)
-                    + r".{0,45}\b(?:with|and)\b.{0,45}"
-                    + re.escape(right)
-                    + r"\b",
-                    local,
-                )
-                or re.search(
-                    r"\b(?:concomitant use|coadministration|co administration|"
-                    r"administered|given|received|used)\b.{0,45}"
-                    + re.escape(right)
-                    + r".{0,45}\b(?:with|and)\b.{0,45}"
-                    + re.escape(left)
-                    + r"\b",
-                    local,
-                )
-                for left, right in ((first_name, second_name), (second_name, first_name))
-            )
             if (relation_is_close and not generic_before) or (
                 exact_coadmin
                 and not generic_link

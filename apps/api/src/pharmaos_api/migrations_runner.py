@@ -17,6 +17,7 @@ migration applied-but-untracked.
 """
 
 import os
+import re
 from pathlib import Path
 
 import asyncpg
@@ -93,6 +94,10 @@ async def _ensure_database_async(dsn: str) -> None:
     except _ap.InvalidCatalogNameError:
         pass
     dbname = dsn.rsplit("/", 1)[1].split("?")[0]
+    # CREATE DATABASE cannot take a bind parameter, so the identifier is validated
+    # strictly (it comes from operator config, never from a request) and quoted.
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", dbname):
+        raise MigrationError(f"Refusing to create database with unsafe name: {dbname!r}")
     admin_dsn = dsn.rsplit("/", 1)[0] + "/postgres"
     conn = await _ap.connect(admin_dsn)
     try:
