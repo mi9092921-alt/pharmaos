@@ -80,6 +80,11 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   'customers.edit': ['super_admin', 'branch_manager', 'pharmacist'],
   'customers.delete': ['super_admin'],
 
+  // =================== الآجل والمدينون (WAVE 2 / D-03) ===================
+  'receivables.view': ['super_admin', 'branch_manager', 'pharmacist', 'cashier'],
+  'receivables.collect': ['super_admin', 'branch_manager', 'cashier'],
+  'receivables.set_limit': ['super_admin', 'branch_manager'],
+
   // =================== التقارير ===================
   'reports.sales': ['super_admin', 'branch_manager'],
   'reports.inventory': ['super_admin', 'branch_manager', 'pharmacist'],

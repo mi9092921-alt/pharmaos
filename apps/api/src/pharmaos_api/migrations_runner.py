@@ -18,9 +18,15 @@ migration applied-but-untracked.
 
 import os
 import re
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import asyncpg
+
+# Called with the pending versions BEFORE any of them is applied, but only on
+# a database that already has applied migrations (an upgrade — never a fresh
+# install). If it raises, nothing is applied (fail-safe, R-05).
+BeforePendingHook = Callable[[list[str]], Awaitable[None]]
 
 _MIGRATIONS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS _pharmaos_migrations (
@@ -107,10 +113,19 @@ async def _ensure_database_async(dsn: str) -> None:
 
 
 async def run_migrations_async(
-    dsn: str, *, migrations: list[tuple[str, str]], seeds: list[tuple[str, str]]
+    dsn: str,
+    *,
+    migrations: list[tuple[str, str]],
+    seeds: list[tuple[str, str]],
+    before_pending: BeforePendingHook | None = None,
 ) -> dict[str, object]:
     """Apply pre-loaded migrations + seeds. ``migrations``/``seeds`` carry
-    (version-or-filename, sql) — loaded synchronously by run_migrations()."""
+    (version-or-filename, sql) — loaded synchronously by run_migrations().
+
+    ``before_pending`` (upgrade safety, R-05) runs once, before the first
+    pending migration, when the database already has applied versions. A
+    failure aborts the whole run with :class:`MigrationError`: no migration
+    and no seed is applied, so the device keeps its pre-upgrade state."""
     await _ensure_database_async(dsn)
 
     applied: list[str] = []
@@ -122,6 +137,16 @@ async def run_migrations_async(
         await conn.execute(_MIGRATIONS_TABLE_SQL)
         tracked = await conn.fetch("SELECT version FROM _pharmaos_migrations")
         done = {row["version"] for row in tracked}
+
+        pending = [version for version, _ in migrations if version not in done]
+        if pending and done and before_pending is not None:
+            try:
+                await before_pending(pending)
+            except Exception as exc:
+                raise MigrationError(
+                    f"pre-migration safeguard failed; {len(pending)} pending "
+                    f"migration(s) NOT applied: {exc}"
+                ) from exc
 
         for version, sql in migrations:
             if version in done:
@@ -147,7 +172,11 @@ async def run_migrations_async(
 
 
 def run_migrations(
-    dsn: str, *, migrations_dir: Path | None = None, seeds_dir: Path | None = None
+    dsn: str,
+    *,
+    migrations_dir: Path | None = None,
+    seeds_dir: Path | None = None,
+    before_pending: BeforePendingHook | None = None,
 ) -> dict[str, object]:
     """Sync entry point (CLI/backup-restore). Returns applied/skipped/seeds."""
     from pharmaos_api.utils_async import run_coro_sync
@@ -157,5 +186,6 @@ def run_migrations(
             dsn,
             migrations=_load_migrations(migrations_dir or default_migrations_dir()),
             seeds=_load_seeds(seeds_dir if seeds_dir is not None else default_seeds_dir()),
+            before_pending=before_pending,
         )
     )

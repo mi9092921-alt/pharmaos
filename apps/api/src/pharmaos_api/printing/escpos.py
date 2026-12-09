@@ -161,6 +161,8 @@ class ReceiptData:
     license_number: str | None = None
     tax_registration_no: str | None = None
     payment_method_display: str | None = None
+    # WAVE 2: per-method tender lines, printed only for a split payment.
+    payment_lines: list[tuple[str, Decimal]] = field(default_factory=list)
     tendered: Decimal | None = None  # cash received from the customer (M10/M11)
     change_due: Decimal | None = None
     qr_content: str | None = None
@@ -224,6 +226,8 @@ def build_receipt(receipt: ReceiptData, *, open_drawer: bool = True) -> bytes:
     out += NORMAL_SIZE + BOLD_OFF
     if receipt.payment_method_display:
         out += _text(f"طريقة الدفع: {receipt.payment_method_display}") + FEED
+    for label, amount in receipt.payment_lines:
+        out += _amount_row(f"  {label}", amount, receipt.currency_symbol)
     if receipt.tendered is not None:
         out += _amount_row("المدفوع", receipt.tendered, receipt.currency_symbol)
     if receipt.change_due is not None:

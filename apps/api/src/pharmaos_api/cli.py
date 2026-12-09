@@ -225,6 +225,7 @@ def _migrate(database_url: str | None, migrations_dir: str | None, seeds_dir: st
     """Device migration path (decision 7) — bash-script semantics, asyncpg."""
     from pharmaos_api.config import get_settings
     from pharmaos_api.migrations_runner import MigrationError, run_migrations
+    from pharmaos_api.services import backup_service
 
     dsn = database_url or get_settings().resolved_database_url
     try:
@@ -232,6 +233,13 @@ def _migrate(database_url: str | None, migrations_dir: str | None, seeds_dir: st
             dsn,
             migrations_dir=Path(migrations_dir) if migrations_dir else None,
             seeds_dir=Path(seeds_dir) if seeds_dir else None,
+            # R-05: the maintenance lock is already held by main(); an upgrade
+            # backs up first and aborts (nothing applied) if the backup fails.
+            before_pending=(
+                backup_service.pre_migration_backup_hook(hold_maintenance_lock=False)
+                if database_url is None
+                else None
+            ),
         )
     except MigrationError as exc:
         print(f"migrate failed: {exc}", file=sys.stderr)
@@ -293,6 +301,63 @@ async def _bootstrap_branch(name: str) -> int:
         await session.commit()
         print(f"branch created: {branch.id}")
         return 0
+
+
+async def _ddi_review_status() -> int:
+    """Print the active DDI dataset record and whether its review is attested."""
+    from pharmaos_api.services import ddi_service
+
+    async with get_session_factory()() as session:
+        state = await ddi_service.get_active_dataset_review(session)
+    if state is None:
+        print("no active DDI dataset record", file=sys.stderr)
+        return 1
+    for key, value in state.items():
+        print(f"{key}: {value}")
+    if state["release_status"] == "CLINICALLY_APPROVED" and (
+        state["review_attestation"] != "attested"
+    ):
+        print(
+            "WARNING: release_status claims CLINICALLY_APPROVED but no review is attested "
+            "(no recorded evidence). Run ddi-attest-review after a real clinical review.",
+            file=sys.stderr,
+        )
+    return 0
+
+
+async def _ddi_attest_review(
+    username: str, password: str, dataset_version: str, evidence: str
+) -> int:
+    """A pharmacist / owner records that THEY reviewed `dataset_version`.
+
+    Re-authenticates with the person's own password (a shell on the device is not
+    enough) and requires an evidence reference. Never run on someone's behalf."""
+    from pharmaos_api.errors import ApiError
+    from pharmaos_api.security.passwords import verify_password
+    from pharmaos_api.services import ddi_service
+
+    async with get_session_factory()() as session:
+        actor = (
+            await session.execute(
+                select(User).where(User.username == username, User.is_deleted.is_(False))
+            )
+        ).scalar_one_or_none()
+        if (
+            actor is None
+            or not actor.is_active
+            or not verify_password(actor.password_hash, password)
+        ):
+            print("authentication failed", file=sys.stderr)
+            return 1
+        try:
+            state = await ddi_service.attest_dataset_review(
+                session, actor=actor, dataset_version=dataset_version, evidence_ref=evidence
+            )
+        except ApiError as exc:
+            print(f"refused: {exc.code} {exc.message}", file=sys.stderr)
+            return 1
+    print(f"attested: {state.get('dataset_version')} by {username}")
+    return 0
 
 
 async def _skeleton_demo_data() -> int:
@@ -947,6 +1012,18 @@ def main(argv: list[str] | None = None) -> int:
     b_branch = sub.add_parser("bootstrap-branch", help="Create the first branch.")
     b_branch.add_argument("--name", required=True)
 
+    sub.add_parser(
+        "ddi-review-status",
+        help="Show the active DDI dataset record and whether its clinical review is attested.",
+    )
+    ddi_att = sub.add_parser(
+        "ddi-attest-review",
+        help="Record YOUR clinical review of a DDI dataset version (own password).",
+    )
+    ddi_att.add_argument("--username", required=True)
+    ddi_att.add_argument("--dataset-version", required=True)
+    ddi_att.add_argument("--evidence", required=True, help="Where the review is recorded.")
+
     sub.add_parser("skeleton-demo-data", help="Seed one demo medication for the M12 hardware test.")
 
     b_sale = sub.add_parser("skeleton-sale", help="M12 slice: scan -> sale -> ESC/POS receipt.")
@@ -1103,6 +1180,15 @@ def _dispatch(args: argparse.Namespace) -> int:  # noqa: C901 (flat CLI dispatch
         return _pki(args)
     if args.command == "bootstrap-branch":
         return asyncio.run(_bootstrap_branch(args.name))
+    if args.command == "ddi-review-status":
+        return asyncio.run(_ddi_review_status())
+    if args.command == "ddi-attest-review":
+        attest_password = os.environ.get("PHARMAOS_ATTEST_PASSWORD") or getpass.getpass(
+            "your password: "
+        )
+        return asyncio.run(
+            _ddi_attest_review(args.username, attest_password, args.dataset_version, args.evidence)
+        )
     if args.command == "skeleton-demo-data":
         return asyncio.run(_skeleton_demo_data())
     if args.command == "inventory":

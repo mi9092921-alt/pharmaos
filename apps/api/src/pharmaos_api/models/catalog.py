@@ -19,6 +19,10 @@ class Medication(MandatoryColumnsMixin, Base):
     trade_name_ar: Mapped[str | None] = mapped_column(String(255), nullable=True)
     scientific_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     manufacturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # WAVE 1 (R-02): pack-printed identity used to decide substitute equivalence.
+    # NULL = unknown (never treated as "same strength/form").
+    strength: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    dosage_form: Mapped[str | None] = mapped_column(String(50), nullable=True)
     category_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     drug_class: Mapped[str | None] = mapped_column(String(100), nullable=True)
     route: Mapped[str | None] = mapped_column(String(50), nullable=True)

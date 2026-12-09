@@ -113,6 +113,12 @@ class Invoice(MandatoryColumnsMixin, Base):
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("customers.id"), nullable=True
     )
+    # WAVE 2 / D-05: manual discount requested (%), and the manager who approved it
+    # when it exceeded the requester's own authority. discount_amount stays the total.
+    manual_discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    discount_approved_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
     # F-004 — client retry key (unique per branch+cashier when set).
     idempotency_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     idempotency_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -267,6 +273,10 @@ class Payment(MandatoryColumnsMixin, Base):
         UUID(as_uuid=True), ForeignKey("cash_sessions.id"), nullable=True
     )
     reference: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # WAVE 2 / D-03: a customer collection (debt payment) belongs to its ledger entry.
+    ledger_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customer_ledger_entries.id"), nullable=True
+    )
 
 
 class Alert(MandatoryColumnsMixin, Base):
@@ -470,3 +480,27 @@ class ShortageItem(MandatoryColumnsMixin, Base):
         Boolean, nullable=False, server_default=text("FALSE")
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class DiscountApproval(MandatoryColumnsMixin, Base):
+    """Single-use manager approval for a manual discount (WAVE 2 / D-05). Only the
+    SHA-256 of the token is stored; bound to branch + requester + exact percent."""
+
+    __tablename__ = "discount_approvals"
+
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("branches.id"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    requested_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    approved_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    discount_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True, unique=True
+    )
+    consumed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -25,6 +25,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/shortages', labelKey: 'nav.shortages', permission: 'inventory.view', ready: true },
   { href: '/purchases', labelKey: 'nav.purchases', permission: 'purchases.view', ready: true },
   { href: '/customers', labelKey: 'nav.customers', permission: 'customers.view', ready: true },
+  {
+    href: '/receivables',
+    labelKey: 'nav.receivables',
+    permission: 'receivables.view',
+    ready: true,
+  },
   { href: '/returns', labelKey: 'nav.returns', permission: 'sales.view', ready: true },
   {
     href: '/prescriptions',
@@ -53,5 +59,11 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/reports', labelKey: 'nav.reports', permission: 'reports.inventory', ready: true },
   { href: '/users', labelKey: 'nav.users', permission: 'settings.users', ready: true },
   { href: '/settings', labelKey: 'nav.settings', permission: 'settings.view', ready: true },
+  {
+    href: '/system-health',
+    labelKey: 'nav.system_health',
+    permission: 'settings.view',
+    ready: true,
+  },
   { href: '/about', labelKey: 'nav.about', permission: 'sales.view', ready: true },
 ];

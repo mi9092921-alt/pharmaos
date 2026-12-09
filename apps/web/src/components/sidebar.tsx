@@ -38,6 +38,7 @@ const GROUPS: Array<{
     title: 'nav.group.customers_sales',
     items: [
       { href: '/customers', icon: 'customers' },
+      { href: '/receivables', icon: 'finance' },
       { href: '/returns', icon: 'returns' },
       { href: '/prescriptions', icon: 'prescriptions' },
     ],
@@ -59,6 +60,7 @@ const GROUPS: Array<{
       { href: '/reports', icon: 'reports' },
       { href: '/users', icon: 'users' },
       { href: '/settings', icon: 'settings' },
+      { href: '/system-health', icon: 'alerts' },
       { href: '/about', icon: 'about' },
     ],
   },

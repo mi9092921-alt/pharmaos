@@ -31,6 +31,7 @@ from pharmaos_api.services import (
     catalog_service,
     customer_service,
     ddi_service,
+    discount_service,
     inventory_service,
     receipt_service,
     sales_service,
@@ -149,10 +150,19 @@ class SaleLineIn(BaseModel):
     prescription_item_id: uuid.UUID | None = None
 
 
+class PaymentLineIn(BaseModel):
+    method: str = Field(pattern="^(cash|card|credit|store_credit)$")
+    # Omit on (at most) one line to take the rest of the server-computed total.
+    amount: Decimal | None = Field(default=None, gt=0, le=Decimal("10000000"))
+
+
 class SaleIn(BaseModel):
     branch_id: uuid.UUID
     lines: list[SaleLineIn] = Field(min_length=1, max_length=200)
-    payment_method: str = Field(default="cash", pattern="^(cash|card)$")
+    # Single-method sale (legacy shape). Omit when sending `payments`.
+    payment_method: str | None = Field(default=None, pattern="^(cash|card)$")
+    # WAVE 2: split tender — one line per method; must add up to the sale total.
+    payments: list[PaymentLineIn] | None = Field(default=None, min_length=1, max_length=4)
     # M10 — cash received from the customer (change persists on the invoice).
     tendered: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
     # P2-M3: 2D-scanned pack serials dispensed in this sale (EDA track & trace).
@@ -171,6 +181,18 @@ class SaleIn(BaseModel):
     # up at the drawer count. Optional: a client that does not send it is
     # unaffected, and tendered-only cash sales still compare against `tendered`.
     expected_total: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
+    # WAVE 2 / D-05: manual percentage discount off the gross total. Above the
+    # caller's own authority it needs `discount_approval_token` from
+    # POST /pos/discount-approval (never a password in the sale payload).
+    discount_percent: Decimal | None = Field(default=None, gt=0, le=Decimal("100"))
+    discount_approval_token: str | None = Field(default=None, max_length=128)
+
+
+class DiscountApprovalIn(BaseModel):
+    branch_id: uuid.UUID
+    discount_percent: Decimal = Field(gt=0, le=Decimal("100"))
+    approver_username: str = Field(min_length=1, max_length=100)
+    approver_password: str = Field(min_length=1, max_length=256)
 
 
 class DdiBasketItemIn(BaseModel):
@@ -385,6 +407,29 @@ async def acknowledge_ddi_fast(
     return success_envelope(ack)
 
 
+@router.post("/discount-approval")
+async def issue_discount_approval(
+    body: DiscountApprovalIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+    _: None = Depends(require_permission("sales.create")),
+) -> dict[str, object]:
+    """A manager authorises ONE discount for the requesting cashier (single-use,
+    10 minutes, bound to branch + requester + exact percent). The manager's password
+    is verified here and never stored or logged."""
+    enforce_csrf(request)
+    result = await discount_service.issue_approval(
+        session,
+        requester=current_user,
+        branch_id=body.branch_id,
+        percent=body.discount_percent,
+        approver_username=body.approver_username,
+        approver_password=body.approver_password,
+    )
+    return success_envelope(result)
+
+
 @router.post("/sale")
 async def create_sale(
     body: SaleIn,
@@ -401,6 +446,12 @@ async def create_sale(
     idem_key = raw_idem_key.strip() if raw_idem_key is not None else None
     if idem_key is not None and not 8 <= len(idem_key) <= 80:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Invalid Idempotency-Key.")
+    if body.payments is not None and body.payment_method is not None:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="Send either payment_method or payments, not both.",
+        )
     invoice = await sales_service.create_sale(
         session,
         branch_id=body.branch_id,
@@ -415,7 +466,12 @@ async def create_sale(
             for x in body.lines
         ],
         cashier=current_user,
-        payment_method=body.payment_method,
+        payment_method=body.payment_method or "cash",
+        payments=(
+            [sales_service.PaymentLine(method=p.method, amount=p.amount) for p in body.payments]
+            if body.payments is not None
+            else None
+        ),
         tendered=body.tendered,
         expected_total=body.expected_total,
         serials=body.serials,
@@ -423,6 +479,8 @@ async def create_sale(
         redeem_points=body.redeem_points,
         ddi_ack_token=body.ddi_ack_token,
         idempotency_key=idem_key,
+        discount_percent=body.discount_percent,
+        discount_approval_token=body.discount_approval_token,
     )
     items = (
         (await session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == invoice.id)))
@@ -440,6 +498,10 @@ async def create_sale(
             "total": str(invoice.total),
             "points_redeemed": body.redeem_points if invoice.customer_id is not None else 0,
             "payment_method": invoice.payment_method,
+            "payments": [
+                {"method": line.method, "amount": str(line.amount)}
+                for line in await receipt_service.load_payment_lines(session, invoice.id)
+            ],
             "tendered_amount": (
                 str(invoice.tendered_amount) if invoice.tendered_amount is not None else None
             ),
@@ -480,6 +542,10 @@ def _receipt_json(r: receipt_service.InvoiceReceipt, *, thermal_ready: bool) -> 
         "created_at_display": r.created_at.strftime("%Y-%m-%d %H:%M"),
         "payment_method": r.payment_method,
         "payment_method_display": r.payment_method_display,
+        "payments": [
+            {"method": line.method, "display": line.display, "amount": str(line.amount)}
+            for line in r.payment_lines
+        ],
         "currency_code": r.currency_code,
         "currency_symbol": r.currency_symbol,
         "subtotal": str(r.subtotal),
@@ -533,8 +599,8 @@ async def invoice_receipt(
 
 class PrintIn(BaseModel):
     """Optional overrides. printer_host/port default to the device .env config;
-    open_drawer defaults to `payment_method == "cash"` (the drawer opens only
-    when cash actually changes hands — not for card sales or reprints)."""
+    open_drawer defaults to "the sale has a cash line" (the drawer opens only
+    when cash actually changes hands — not for card-only sales or reprints)."""
 
     printer_host: str | None = Field(default=None, min_length=1, max_length=255)
     printer_port: int | None = Field(default=None, ge=1, le=65535)
@@ -579,9 +645,7 @@ async def print_invoice(
         )
     port = body.printer_port or cfg.printer_port
 
-    open_drawer = (
-        body.open_drawer if body.open_drawer is not None else receipt.payment_method == "cash"
-    )
+    open_drawer = body.open_drawer if body.open_drawer is not None else receipt.has_cash_payment
     payload = receipt_service.to_escpos(receipt, open_drawer=open_drawer)
     try:
         await asyncio.to_thread(

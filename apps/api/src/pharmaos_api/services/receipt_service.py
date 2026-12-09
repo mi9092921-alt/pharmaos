@@ -15,11 +15,11 @@ settings.show_qr_code already controls its presence either way.
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.errors import ApiError, ErrorCode
@@ -29,13 +29,20 @@ from pharmaos_api.models import (
     InvoiceItem,
     Medication,
     MedicationPackaging,
+    Payment,
 )
 from pharmaos_api.printing.escpos import ReceiptData, ReceiptLine, build_receipt
 from pharmaos_api.services import config_service
 
 DEFAULT_THANK_YOU = "شكراً لزيارتكم — نتمنى لكم الشفاء العاجل"
 _CURRENCY_SYMBOLS = {"EGP": "ج.م"}
-_PAYMENT_DISPLAY = {"cash": "نقدي", "card": "بطاقة"}
+_PAYMENT_DISPLAY = {
+    "cash": "نقدي",
+    "card": "بطاقة",
+    "credit": "آجل",
+    "store_credit": "رصيد متجر",
+    "mixed": "مختلط",
+}
 THERMAL_PAPER = "80mm"
 
 
@@ -46,6 +53,16 @@ class ReceiptLineOut:
     quantity: Decimal
     unit_price: Decimal
     line_total: Decimal
+
+
+@dataclass(frozen=True)
+class PaymentLineOut:
+    method: str
+    amount: Decimal
+
+    @property
+    def display(self) -> str:
+        return _PAYMENT_DISPLAY.get(self.method, self.method)
 
 
 @dataclass(frozen=True)
@@ -74,6 +91,16 @@ class InvoiceReceipt:
     show_pharmacist_signature: bool
     qr_content: str | None
     lines: list[ReceiptLineOut]
+    # WAVE 2: the money ledger's tender lines for this sale (split payments).
+    payment_lines: list[PaymentLineOut] = field(default_factory=list)
+
+    @property
+    def has_cash_payment(self) -> bool:
+        """The drawer opens when cash changes hands — a cash line of a split sale
+        counts; a legacy invoice without ledger lines falls back to its method."""
+        if self.payment_lines:
+            return any(line.method == "cash" for line in self.payment_lines)
+        return self.payment_method == "cash"
 
     @property
     def currency_symbol(self) -> str:
@@ -82,6 +109,25 @@ class InvoiceReceipt:
     @property
     def payment_method_display(self) -> str:
         return _PAYMENT_DISPLAY.get(self.payment_method, self.payment_method)
+
+
+async def load_payment_lines(session: AsyncSession, invoice_id: uuid.UUID) -> list[PaymentLineOut]:
+    """Positive (sale) tender lines of an invoice from the payments ledger."""
+    rows = (
+        await session.execute(
+            select(Payment.method, Payment.amount).where(
+                Payment.invoice_id == invoice_id,
+                Payment.is_deleted.is_(False),
+                Payment.amount > 0,
+            )
+            # Same transaction => same created_at: show cash before card, stably.
+            .order_by(
+                Payment.created_at,
+                case((Payment.method == "cash", 0), (Payment.method == "card", 1), else_=2),
+            )
+        )
+    ).all()
+    return [PaymentLineOut(method=str(r[0]), amount=Decimal(r[1])) for r in rows]
 
 
 async def load_invoice_receipt(session: AsyncSession, invoice_id: uuid.UUID) -> InvoiceReceipt:
@@ -165,6 +211,7 @@ async def load_invoice_receipt(session: AsyncSession, invoice_id: uuid.UUID) -> 
         show_pharmacist_signature=(bool(settings.show_pharmacist_signature) if settings else False),
         qr_content=qr_content,
         lines=list(aggregated.values()),
+        payment_lines=await load_payment_lines(session, invoice.id),
     )
 
 
@@ -196,6 +243,11 @@ def to_escpos(receipt: InvoiceReceipt, *, open_drawer: bool) -> bytes:
             license_number=receipt.license_number,
             tax_registration_no=receipt.tax_registration_no,
             payment_method_display=receipt.payment_method_display,
+            payment_lines=(
+                [(line.display, line.amount) for line in receipt.payment_lines]
+                if len(receipt.payment_lines) > 1
+                else []
+            ),
             tendered=receipt.tendered,
             change_due=receipt.change_due,
             qr_content=receipt.qr_content,

@@ -19,6 +19,13 @@ class AuditAction:
     PURCHASE_ORDER_APPROVED = "purchase_order.approved"
     PURCHASE_ORDER_RECEIVED = "purchase_order.received"
     PURCHASE_ORDER_CANCELLED = "purchase_order.cancelled"
+    # Receivables (WAVE 2 / D-03)
+    CREDIT_SALE_BOOKED = "receivable.credit_sale"
+    RECEIVABLE_COLLECTED = "receivable.collected"
+    STORE_CREDIT_ISSUED = "store_credit.issued"
+    STORE_CREDIT_SPENT = "store_credit.spent"
+    DISCOUNT_APPROVAL_ISSUED = "discount.approval_issued"
+    CUSTOMER_CREDIT_LIMIT_CHANGED = "customer.credit_limit_changed"
     # Inventory
     STOCK_ADJUSTED = "stock.adjusted"
     MEDICATION_DELETED = "medication.deleted"

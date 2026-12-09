@@ -37,6 +37,8 @@ from pharmaos_api.services import (
     customer_service,
     inventory_service,
     payment_service,
+    receivables_service,
+    store_credit_service,
     tax_service,
 )
 from pharmaos_api.timeutil import pharmacy_today
@@ -290,6 +292,9 @@ async def create_return(
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Invoice is not completed.")
     if invoice.invoice_type == "return":
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Cannot return a credit note.")
+    if refund_method == "store_credit" and invoice.customer_id is None:
+        # Reject before touching stock: store credit needs an owner.
+        raise ApiError(ErrorCode.STORE_CREDIT_CUSTOMER_REQUIRED, 422)
 
     # Pass 1: validate every line and compute credits BEFORE touching stock, so a
     # bad line rejects the whole return cleanly (no partial state).
@@ -512,16 +517,41 @@ async def create_return(
             return_id=credit_note.id,
         )
 
-    # Refund in the money ledger (negative), atomic with the credit note.
-    await payment_service.record(
+    # WAVE 2 / D-03: a return of (part of) a credit sale first cancels the debt
+    # still owed on that invoice; only the remainder is paid back in cash/card —
+    # never refund money that was not received.
+    relief = await receivables_service.relief_for_return(
         session,
         actor=actor,
-        branch_id=invoice.branch_id,
-        amount=-total,
-        method=refund_method,
+        invoice=invoice,
         return_id=credit_note.id,
+        branch_id=invoice.branch_id,
+        refund_total=total,
         cash_session_id=credit_note.cash_session_id,
     )
+
+    # A store-credit refund becomes a spendable balance for the customer.
+    if refund_method == "store_credit" and total - relief > 0:
+        await store_credit_service.issue_for_return(
+            session,
+            actor=actor,
+            invoice=invoice,
+            return_id=credit_note.id,
+            branch_id=invoice.branch_id,
+            amount=total - relief,
+        )
+
+    # Refund in the money ledger (negative), atomic with the credit note.
+    if total - relief > 0:
+        await payment_service.record(
+            session,
+            actor=actor,
+            branch_id=invoice.branch_id,
+            amount=-(total - relief),
+            method=refund_method,
+            return_id=credit_note.id,
+            cash_session_id=credit_note.cash_session_id,
+        )
 
     await audit_service.record(
         session,
@@ -534,6 +564,7 @@ async def create_return(
             "return_number": credit_note.return_number,
             "original_invoice": invoice.invoice_number,
             "total": str(total),
+            "debt_relief": str(relief),
             "line_count": len(computed),
         },
     )

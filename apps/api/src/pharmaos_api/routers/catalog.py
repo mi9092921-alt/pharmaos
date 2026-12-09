@@ -44,6 +44,8 @@ def _med(m: Medication) -> dict[str, object]:
         "trade_name_ar": m.trade_name_ar,
         "scientific_name": m.scientific_name,
         "manufacturer": m.manufacturer,
+        "strength": m.strength,
+        "dosage_form": m.dosage_form,
         "drug_class": m.drug_class,
         "route": m.route,
         "requires_prescription": m.requires_prescription,
@@ -85,6 +87,8 @@ class MedicationIn(BaseModel):
     trade_name_ar: str | None = Field(default=None, max_length=255)
     scientific_name: str | None = Field(default=None, max_length=255)
     manufacturer: str | None = Field(default=None, max_length=255)
+    strength: str | None = Field(default=None, max_length=50)
+    dosage_form: str | None = Field(default=None, max_length=50)
     drug_class: str | None = Field(default=None, max_length=100)
     route: str | None = Field(default=None, max_length=50)
     requires_prescription: bool = False
@@ -101,6 +105,8 @@ class MedicationPatch(BaseModel):
     trade_name_ar: str | None = Field(default=None, max_length=255)
     scientific_name: str | None = Field(default=None, max_length=255)
     manufacturer: str | None = Field(default=None, max_length=255)
+    strength: str | None = Field(default=None, max_length=50)
+    dosage_form: str | None = Field(default=None, max_length=50)
     drug_class: str | None = Field(default=None, max_length=100)
     route: str | None = Field(default=None, max_length=50)
     requires_prescription: bool | None = None

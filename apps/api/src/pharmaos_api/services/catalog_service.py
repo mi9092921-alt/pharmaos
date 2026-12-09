@@ -40,6 +40,8 @@ _MED_FIELDS = (
     "trade_name_ar",
     "scientific_name",
     "manufacturer",
+    "strength",
+    "dosage_form",
     "drug_class",
     "route",
     "requires_prescription",

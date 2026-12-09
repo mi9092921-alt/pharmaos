@@ -69,6 +69,15 @@ class ErrorCode:
     DDI_REAUTH_FAILED = "E-DDI-005"
     DDI_ACK_INVALID = "E-DDI-006"
     DDI_REAUTH_LOCKED = "E-DDI-007"
+    CREDIT_CUSTOMER_REQUIRED = "E-CRD-001"
+    CREDIT_NOT_ALLOWED = "E-CRD-002"
+    CREDIT_LIMIT_EXCEEDED = "E-CRD-003"
+    COLLECTION_EXCEEDS_BALANCE = "E-CRD-004"
+    STORE_CREDIT_CUSTOMER_REQUIRED = "E-CRD-005"
+    STORE_CREDIT_INSUFFICIENT = "E-CRD-006"
+    DISCOUNT_APPROVAL_REQUIRED = "E-DSC-001"
+    DISCOUNT_APPROVAL_INVALID = "E-DSC-002"
+    DISCOUNT_APPROVER_NOT_AUTHORIZED = "E-DSC-003"
 
     # Mobile (R1) — plan Rev 5.9 §5.6. Append-only: nothing above is redefined.
     MOB_TOKEN_EXPIRED = "E-MOB-001"  # noqa: S105 - error code, not a secret
@@ -119,6 +128,17 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.BACKUP_RESTORE_REAUTH: "Owner password verification failed.",
     ErrorCode.MAINTENANCE_ACTIVE: "The system is temporarily unavailable for maintenance.",
     ErrorCode.BACKUP_RESTORE_FAILED: "The backup restore operation failed.",
+    ErrorCode.CREDIT_CUSTOMER_REQUIRED: "A credit sale needs a customer.",
+    ErrorCode.CREDIT_NOT_ALLOWED: "Credit is not enabled for this customer.",
+    ErrorCode.CREDIT_LIMIT_EXCEEDED: "The sale would exceed the customer's credit limit.",
+    ErrorCode.COLLECTION_EXCEEDS_BALANCE: "The collection is larger than the customer's balance.",
+    ErrorCode.STORE_CREDIT_CUSTOMER_REQUIRED: "Store credit needs a customer.",
+    ErrorCode.STORE_CREDIT_INSUFFICIENT: "The customer's store credit is not enough.",
+    ErrorCode.DISCOUNT_APPROVAL_REQUIRED: "This discount needs manager approval.",
+    ErrorCode.DISCOUNT_APPROVAL_INVALID: (
+        "The discount approval is invalid, expired or already used."
+    ),
+    ErrorCode.DISCOUNT_APPROVER_NOT_AUTHORIZED: "The approver cannot approve discounts.",
     ErrorCode.UNEXPECTED: "Unexpected error.",
     ErrorCode.LICENSE_REQUIRED: "License activation required.",
     ErrorCode.LICENSE_READ_ONLY: "License expired — the system is in read-only mode.",

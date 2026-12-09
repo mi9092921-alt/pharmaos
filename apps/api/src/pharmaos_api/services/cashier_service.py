@@ -123,7 +123,8 @@ async def session_summary(session: AsyncSession, cash_session: CashSession) -> d
                 SELECT method, COALESCE(SUM(amount), 0) AS net,
                        COUNT(*) FILTER (WHERE invoice_id IS NOT NULL) AS sale_n,
                        COUNT(*) FILTER (WHERE return_id IS NOT NULL) AS refund_n,
-                       COALESCE(-SUM(amount) FILTER (WHERE return_id IS NOT NULL), 0) AS refunded
+                       COALESCE(-SUM(amount) FILTER (WHERE return_id IS NOT NULL), 0) AS refunded,
+                       COALESCE(SUM(amount) FILTER (WHERE ledger_entry_id IS NOT NULL), 0) AS coll
                 FROM payments
                 WHERE cash_session_id = :s AND NOT is_deleted
                 GROUP BY method
@@ -150,7 +151,7 @@ async def session_summary(session: AsyncSession, cash_session: CashSession) -> d
                 SELECT COALESCE(SUM(tendered_amount), 0), COALESCE(SUM(change_amount), 0)
                 FROM invoices
                 WHERE cash_session_id = :s AND NOT is_deleted AND status = 'completed'
-                  AND payment_method = 'cash'
+                  AND tendered_amount IS NOT NULL
                 """).bindparams(s=cash_session.id))).one()
 
     return {
@@ -162,6 +163,10 @@ async def session_summary(session: AsyncSession, cash_session: CashSession) -> d
         "card_total": str(_q2(Decimal(card_pay[1]))) if card_pay else str(_ZERO),
         "card_refund_count": int(card_pay[3]) if card_pay else 0,
         "card_refunded": str(_q2(Decimal(card_pay[4]))) if card_pay else str(_ZERO),
+        # Debt collected from customers this shift (already inside cash_total /
+        # card_total — shown separately so the drawer math is explainable).
+        "cash_collections": str(_q2(Decimal(cash_pay[5]))) if cash_pay else str(_ZERO),
+        "card_collections": str(_q2(Decimal(card_pay[5]))) if card_pay else str(_ZERO),
         "store_credit_refunded": str(_q2(Decimal(credit_pay[4]))) if credit_pay else str(_ZERO),
         "cash_expense_count": cash_expense_count,
         "cash_expenses": str(_q2(cash_expenses)),
@@ -293,34 +298,98 @@ async def day_report(
     refund_method) and net_total_sales = total_sales - total_refunds, so the
     day view stays consistent with the now refund-aware per-session math
     without changing what the pre-existing fields mean."""
+    # Single-method invoices are bucketed from the invoice (unchanged); a split
+    # ("mixed") invoice is bucketed from its payment lines so each drawer/card
+    # total stays exact. For mixed, `n` counts payment lines, not invoices.
     rows = (await session.execute(text("""
-                SELECT payment_method,
+                SELECT payment_method AS method,
                        (cash_session_id IS NOT NULL) AS in_session,
                        COUNT(*) AS n, COALESCE(SUM(total), 0) AS amount
                 FROM invoices
                 WHERE branch_id = :b AND NOT is_deleted AND status = 'completed'
+                  AND payment_method <> 'mixed'
                   AND CAST(created_at AS date) = :d
                 GROUP BY payment_method, (cash_session_id IS NOT NULL)
+                UNION ALL
+                SELECT p.method, (p.cash_session_id IS NOT NULL) AS in_session,
+                       COUNT(*) AS n, COALESCE(SUM(p.amount), 0) AS amount
+                FROM payments p
+                JOIN invoices i ON i.id = p.invoice_id
+                WHERE i.branch_id = :b AND NOT i.is_deleted AND i.status = 'completed'
+                  AND i.payment_method = 'mixed' AND NOT p.is_deleted AND p.amount > 0
+                  AND CAST(i.created_at AS date) = :d
+                GROUP BY p.method, (p.cash_session_id IS NOT NULL)
                 """).bindparams(b=branch_id, d=day))).all()
 
     def _bucket(method: str, in_session: bool) -> tuple[int, Decimal]:
+        count = 0
+        amount = _ZERO
         for r in rows:
             if r[0] == method and bool(r[1]) == in_session:
-                return int(r[2]), _q2(Decimal(r[3]))
-        return 0, _ZERO
+                count += int(r[2])
+                amount += Decimal(r[3])
+        return count, _q2(amount)
 
     cash_in_n, cash_in = _bucket("cash", True)
     card_in_n, card_in = _bucket("card", True)
     cash_out_n, cash_out = _bucket("cash", False)
     card_out_n, card_out = _bucket("card", False)
-    total_sales = _q2(cash_in + card_in + cash_out + card_out)
+    # WAVE 2 / D-03: the part of sales left on a customer's account (آجل). It is
+    # gross sales but NOT money in the drawer/card terminal, so it has its own line.
+    credit_in_n, credit_in = _bucket("credit", True)
+    credit_out_n, credit_out = _bucket("credit", False)
+    credit_n = credit_in_n + credit_out_n
+    credit_sales = _q2(credit_in + credit_out)
+    # WAVE 2 / D-04: sales paid with the customer's store credit — gross sales,
+    # but no drawer/terminal money (the refund that issued it already left sales).
+    sc_in_n, sc_in = _bucket("store_credit", True)
+    sc_out_n, sc_out = _bucket("store_credit", False)
+    store_credit_sales_n = sc_in_n + sc_out_n
+    store_credit_sales = _q2(sc_in + sc_out)
+    total_sales = _q2(cash_in + card_in + cash_out + card_out + credit_sales + store_credit_sales)
 
-    refund_rows = (await session.execute(text("""
-                SELECT refund_method, COUNT(*) AS n, COALESCE(SUM(total), 0) AS amount
-                FROM returns
-                WHERE branch_id = :b AND NOT is_deleted AND CAST(created_at AS date) = :d
-                GROUP BY refund_method
+    # Debt collected today (money IN from debtors) and debt cancelled by returns.
+    collection_rows = (await session.execute(text("""
+                SELECT method, COUNT(*) AS n, COALESCE(-SUM(amount), 0) AS amount
+                FROM customer_ledger_entries
+                WHERE branch_id = :b AND NOT is_deleted AND entry_type = 'collection'
+                  AND CAST(created_at AS date) = :d
+                GROUP BY method
                 """).bindparams(b=branch_id, d=day))).all()
+
+    def _collection_bucket(method: str) -> tuple[int, Decimal]:
+        for r in collection_rows:
+            if r[0] == method:
+                return int(r[1]), _q2(Decimal(r[2]))
+        return 0, _ZERO
+
+    coll_cash_n, coll_cash = _collection_bucket("cash")
+    coll_card_n, coll_card = _collection_bucket("card")
+
+    # A return of a credit sale may be paid partly by cancelling debt (a negative
+    # `credit` payment line); only the remainder leaves the drawer/card terminal.
+    refund_rows = (await session.execute(text("""
+                SELECT r.refund_method,
+                       COUNT(*) FILTER (WHERE r.total - COALESCE(rel.amt, 0) > 0) AS n,
+                       COALESCE(SUM(r.total - COALESCE(rel.amt, 0)), 0) AS amount
+                FROM returns r
+                LEFT JOIN (
+                    SELECT return_id, -SUM(amount) AS amt
+                    FROM payments
+                    WHERE method = 'credit' AND return_id IS NOT NULL AND NOT is_deleted
+                    GROUP BY return_id
+                ) rel ON rel.return_id = r.id
+                WHERE r.branch_id = :b AND NOT r.is_deleted AND CAST(r.created_at AS date) = :d
+                GROUP BY r.refund_method
+                """).bindparams(b=branch_id, d=day))).all()
+    relief_row = (await session.execute(text("""
+                SELECT COUNT(*), COALESCE(-SUM(p.amount), 0)
+                FROM payments p
+                JOIN returns r ON r.id = p.return_id
+                WHERE r.branch_id = :b AND NOT r.is_deleted AND NOT p.is_deleted
+                  AND p.method = 'credit' AND CAST(r.created_at AS date) = :d
+                """).bindparams(b=branch_id, d=day))).one()
+    relief_n, relief_total = int(relief_row[0]), _q2(Decimal(relief_row[1]))
 
     def _refund_bucket(method: str) -> tuple[int, Decimal]:
         for r in refund_rows:
@@ -331,7 +400,7 @@ async def day_report(
     cash_refund_n, cash_refund = _refund_bucket("cash")
     card_refund_n, card_refund = _refund_bucket("card")
     credit_refund_n, credit_refund = _refund_bucket("store_credit")
-    total_refunds = _q2(cash_refund + card_refund + credit_refund)
+    total_refunds = _q2(cash_refund + card_refund + credit_refund + relief_total)
 
     # C5 — the day's expenses (by payment method, on their own expense_date).
     expense_rows = (await session.execute(text("""
@@ -358,7 +427,12 @@ async def day_report(
         "refunds_cash": {"count": cash_refund_n, "total": str(cash_refund)},
         "refunds_card": {"count": card_refund_n, "total": str(card_refund)},
         "refunds_store_credit": {"count": credit_refund_n, "total": str(credit_refund)},
+        "refunds_debt_relief": {"count": relief_n, "total": str(relief_total)},
         "total_refunds": str(total_refunds),
+        "credit_sales": {"count": credit_n, "total": str(credit_sales)},
+        "store_credit_sales": {"count": store_credit_sales_n, "total": str(store_credit_sales)},
+        "collections_cash": {"count": coll_cash_n, "total": str(coll_cash)},
+        "collections_card": {"count": coll_card_n, "total": str(coll_card)},
         "net_total_sales": str(_q2(total_sales - total_refunds)),
         "expenses_cash": {"count": cash_exp_n, "total": str(cash_exp)},
         "expenses_card": {"count": card_exp_n, "total": str(card_exp)},
@@ -368,6 +442,11 @@ async def day_report(
         "card_in_session": {"count": card_in_n, "total": str(card_in)},
         "cash_outside_sessions": {"count": cash_out_n, "total": str(cash_out)},
         "card_outside_sessions": {"count": card_out_n, "total": str(card_out)},
-        "invoice_count": cash_in_n + card_in_n + cash_out_n + card_out_n,
+        "invoice_count": cash_in_n
+        + card_in_n
+        + cash_out_n
+        + card_out_n
+        + credit_n
+        + store_credit_sales_n,
         "total_sales": str(total_sales),
     }

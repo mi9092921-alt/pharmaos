@@ -24,6 +24,7 @@ device requires `backup import-key` FIRST (never as a command-line argument);
 restore never silently generates a key (decision 10).
 """
 
+import asyncio
 import datetime as dt
 import hashlib
 import io
@@ -36,7 +37,7 @@ import tarfile
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -59,7 +60,7 @@ STATUS_FILENAME = "backup_status.json"
 BACKUP_FORMAT = "pharmaos.backup.v1"
 # Newest schema this runtime understands (keep in lockstep with migrations —
 # a backup from a NEWER device must be rejected, not half-restored).
-SUPPORTED_SCHEMA_VERSION = "20261208000100"
+SUPPORTED_SCHEMA_VERSION = "20261208000700"
 # PG 17 per docs/versions.md — pg_restore/dump are major-locked.
 EXPECTED_PG_MAJOR = 17
 LIVE_PORT = 5433
@@ -296,6 +297,45 @@ def create_backup_job(backup_dir: Path, *, cloud: bool) -> dict[str, object]:
         raise
 
 
+def pre_migration_backup_hook(
+    *, hold_maintenance_lock: bool
+) -> Callable[[list[str]], Awaitable[None]]:
+    """Build the ``before_pending`` hook for the migration runner (R-05).
+
+    Takes a full encrypted, checksum-verified backup before an upgrade touches
+    the schema. ``hold_maintenance_lock`` is True when the caller does NOT
+    already own the device-wide lock (API boot); the CLI ``migrate`` command
+    holds it itself, and the lock is not re-entrant.
+    """
+
+    def _job(pending: list[str]) -> None:
+        from pharmaos_api.config import get_settings
+
+        if not get_settings().pre_migration_backup:
+            logger.warning(
+                "pre-migration backup DISABLED by configuration; applying %d migration(s) "
+                "without a safety backup",
+                len(pending),
+            )
+            return
+        logger.info("taking pre-migration backup before applying %d migration(s)", len(pending))
+        backup_dir = default_backup_dir()
+        if hold_maintenance_lock:
+            from pharmaos_api.maintenance import maintenance_lock
+
+            with maintenance_lock():
+                result = create_backup_job(backup_dir, cloud=False)
+        else:
+            result = create_backup_job(backup_dir, cloud=False)
+        logger.info("pre-migration backup ready: %s", result["file_name"])
+
+    async def _hook(pending: list[str]) -> None:
+        # create_backup shells out to pg_dump and blocks: keep the loop free.
+        await asyncio.to_thread(_job, pending)
+
+    return _hook
+
+
 def write_checksum(backup_file: Path) -> Path:
     """SHA-256 sidecar next to the backup: integrity can be checked WITHOUT
     the backup key (corruption vs tampering; tampering is caught by GCM at
@@ -380,7 +420,7 @@ def decrypt_backup(backup_file: Path) -> dict[str, bytes]:
             else ""
         )
         raise BackupKeyMismatchError(
-            "backup decryption failed — the stored backup key does not match " "this backup." + hint
+            "backup decryption failed — the stored backup key does not match this backup." + hint
         ) from exc
     members: dict[str, bytes] = {}
     with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r") as tar:
@@ -590,7 +630,7 @@ def _pg_ctl_start(pgdata: Path, logfile: Path) -> None:
             time.sleep(0.25)
             if process.poll() is None:
                 logger.warning(
-                    "pg_ctl start failed (rc=%s); started postgres.exe directly " "for cluster %s",
+                    "pg_ctl start failed (rc=%s); started postgres.exe directly for cluster %s",
                     result.returncode,
                     pgdata,
                 )

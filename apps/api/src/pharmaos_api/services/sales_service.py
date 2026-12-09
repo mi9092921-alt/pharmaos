@@ -54,9 +54,12 @@ from pharmaos_api.services import (
     controlled_substance_service,
     customer_service,
     ddi_service,
+    discount_service,
     pack_serial_service,
     payment_service,
     prescription_service,
+    receivables_service,
+    store_credit_service,
     tax_service,
 )
 from pharmaos_api.services.compliance import ereceipt_service
@@ -102,6 +105,83 @@ class SaleLine:
     prescription_item_id: uuid.UUID | None = None
 
 
+@dataclass(frozen=True)
+class PaymentLine:
+    """One tender of a (possibly split) sale: how much was paid by which method.
+
+    `amount=None` means "the rest of the total" (at most one line per sale), so a
+    client never has to reproduce the server's rounding/VAT/loyalty math to the cent."""
+
+    method: str
+    amount: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class ResolvedPayment:
+    """A tender line after validation: the amount is always known."""
+
+    method: str
+    amount: Decimal
+
+
+# Methods a sale can be tendered with. "credit" (آجل, WAVE 2 / D-03) leaves the
+# line on the customer's account — only valid in `payments` with a customer whose
+# credit limit allows it. "store_credit" (رصيد متجر, WAVE 2 / D-04) spends the
+# customer's issued store credit — also needs a customer (and enough balance).
+SALE_PAYMENT_METHODS = ("cash", "card", "credit", "store_credit")
+LEGACY_PAYMENT_METHODS = ("cash", "card")  # the single `payment_method` field
+MIXED_PAYMENT_METHOD = "mixed"
+_MAX_PAYMENT_LINES = len(SALE_PAYMENT_METHODS)
+_CENT = Decimal("0.01")
+
+
+def _validate_payment_lines(payments: list[PaymentLine], total: Decimal) -> list[ResolvedPayment]:
+    """Authoritative check of split-tender lines against the server total.
+
+    One line per method (a sale has at most one cash and one card tender),
+    every amount strictly positive, and the lines must add up to the total to
+    the cent — never more (no silent overpayment) and never less (an unpaid
+    remainder must be an explicit `credit` line). One line may omit its amount to take
+    whatever is left of the total."""
+    if not payments or len(payments) > _MAX_PAYMENT_LINES:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Invalid payment lines.")
+    methods = [line.method for line in payments]
+    if len(set(methods)) != len(methods) or any(m not in SALE_PAYMENT_METHODS for m in methods):
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Invalid payment method.")
+    open_lines = [line for line in payments if line.amount is None]
+    if len(open_lines) > 1:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Only one line may take the rest.")
+
+    fixed: dict[str, Decimal] = {}
+    for line in payments:
+        if line.amount is None:
+            continue
+        amount = line.amount.quantize(_CENT)
+        if amount <= 0:
+            raise ApiError(
+                ErrorCode.VALIDATION_FAILED, 422, message="Payment amount must be positive."
+            )
+        fixed[line.method] = amount
+    fixed_sum = sum(fixed.values(), Decimal("0.00"))
+    resolved: list[ResolvedPayment] = []
+    for line in payments:
+        if line.amount is None:
+            rest = (total - fixed_sum).quantize(_CENT)
+            if rest <= 0:
+                raise ApiError(
+                    ErrorCode.VALIDATION_FAILED, 422, message="Nothing is left for the open line."
+                )
+            resolved.append(ResolvedPayment(method=line.method, amount=rest))
+        else:
+            resolved.append(ResolvedPayment(method=line.method, amount=fixed[line.method]))
+    paid = sum((line.amount for line in resolved), Decimal("0.00"))
+    if paid != total:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED, 422, message="Payment lines must equal the sale total."
+        )
+    return resolved
+
+
 def _sale_fingerprint(
     *,
     branch_id: uuid.UUID,
@@ -112,6 +192,8 @@ def _sale_fingerprint(
     customer_id: uuid.UUID | None,
     redeem_points: int,
     ddi_ack_token: str | None,
+    payments: list[PaymentLine] | None = None,
+    discount_percent: Decimal | None = None,
 ) -> str:
     """Canonical request identity used to make idempotency keys safe to reuse.
 
@@ -119,7 +201,7 @@ def _sale_fingerprint(
     retry with the same key but a different basket/payment/customer is a conflict,
     not an invitation to return an unrelated invoice.
     """
-    payload = {
+    payload: dict[str, object] = {
         "branch_id": str(branch_id),
         "lines": [
             {
@@ -140,6 +222,17 @@ def _sale_fingerprint(
         "redeem_points": redeem_points,
         "ddi_ack_token": ddi_ack_token,
     }
+    if payments is not None:
+        # Added only for split-tender requests so single-method fingerprints (and
+        # any retry that straddles an upgrade) stay byte-identical to before.
+        payload["payments"] = [
+            [p.method, str(p.amount) if p.amount is not None else "rest"] for p in payments
+        ]
+    if discount_percent is not None:
+        # Same rule as `payments`: only present when a manual discount is requested.
+        # The approval TOKEN is deliberately excluded (a single-use secret, and the
+        # retry that returns the original invoice must not depend on it).
+        payload["discount_percent"] = str(discount_percent)
     encoded = json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -358,8 +451,16 @@ async def create_sale(
     redeem_points: int = 0,
     ddi_ack_token: str | None = None,
     idempotency_key: str | None = None,
+    payments: list[PaymentLine] | None = None,
+    discount_percent: Decimal | None = None,
+    discount_approval_token: str | None = None,
 ) -> Invoice:
     """Create a completed sale invoice in ONE transaction (see module docstring).
+
+    WAVE 2: `payments` (split tender, e.g. cash + card) replaces the single
+    `payment_method`; the lines must sum to the server total. The invoice's
+    `payment_method` is the method for one line and "mixed" for several; the money
+    ledger (`payments` table) always carries the exact per-method lines.
 
     M10: the invoice links to the seller's OPEN cash session when one exists
     (sales without a session stay legal — a pharmacist holds sales.create but
@@ -368,6 +469,11 @@ async def create_sale(
     """
     if not lines:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Empty sale.")
+    manual_percent = (
+        discount_service.normalize_percent(discount_percent)
+        if discount_percent is not None
+        else None
+    )
 
     branch = await session.get(Branch, branch_id)
     if branch is None or branch.is_deleted or not branch.is_active:
@@ -408,6 +514,8 @@ async def create_sale(
         customer_id=customer_id,
         redeem_points=redeem_points,
         ddi_ack_token=ddi_ack_token,
+        payments=payments,
+        discount_percent=manual_percent,
     )
     if idempotency_key is not None:
         # F-004: a retried request returns the original invoice (no second sale, no
@@ -642,6 +750,31 @@ async def create_sale(
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED, 422, message="Redemption exceeds the sale total."
             )
+    # WAVE 2 / D-05 — manual percentage discount. Own authority (manager, or a
+    # pharmacist within the branch ceiling) or a single-use manager approval bound
+    # to this exact percent. `discount_amount` stays the TOTAL discount (loyalty +
+    # manual) so returns' paid-ratio and the high_discount alert keep working.
+    manual_amount = Decimal("0.00")
+    discount_approver_id: uuid.UUID | None = None
+    approval_row = None
+    if manual_percent is not None:
+        manual_amount = discount_service.amount_for(gross_total, manual_percent)
+        if await discount_service.has_own_authority(session, cashier, branch_id, manual_percent):
+            discount_approver_id = cashier.id
+        else:
+            approval_row = await discount_service.lock_valid_approval(
+                session,
+                raw_token=discount_approval_token,
+                requester=cashier,
+                branch_id=branch_id,
+                percent=manual_percent,
+            )
+            discount_approver_id = approval_row.approved_by
+        if discount_amount + manual_amount > gross_total:
+            raise ApiError(
+                ErrorCode.VALIDATION_FAILED, 422, message="Discounts exceed the sale total."
+            )
+        discount_amount += manual_amount
     total = (gross_total - discount_amount).quantize(Decimal("0.01"))
 
     # The price that was on the screen when the cashier took the money. Without
@@ -661,17 +794,30 @@ async def create_sale(
             )
 
     # M10 — customer cash carry-through (validated against the AUTHORITATIVE total).
+    # WAVE 2: normalise to payment lines. A legacy single-method sale is one line
+    # for the whole total; split tender is validated against the same total.
+    if payments is not None:
+        payment_lines = _validate_payment_lines(payments, total)
+        stored_method = payment_lines[0].method if len(payment_lines) == 1 else MIXED_PAYMENT_METHOD
+    else:
+        if payment_method not in LEGACY_PAYMENT_METHODS:
+            raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Invalid payment method.")
+        payment_lines = [ResolvedPayment(method=payment_method, amount=total)]
+        stored_method = payment_method
+    cash_due = sum((p.amount for p in payment_lines if p.method == "cash"), Decimal("0.00"))
+
     tendered_amount: Decimal | None = None
     change_amount: Decimal | None = None
     if tendered is not None:
-        if payment_method != "cash":
+        if cash_due <= 0:
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED, 422, message="Tendered applies to cash sales only."
             )
         tendered_amount = tendered.quantize(Decimal("0.01"))
-        if tendered_amount < total:
+        # Change is owed on the CASH portion only (a card tender is exact).
+        if tendered_amount < cash_due:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Tendered is below the total.")
-        change_amount = (tendered_amount - total).quantize(Decimal("0.01"))
+        change_amount = (tendered_amount - cash_due).quantize(Decimal("0.01"))
 
     # M10 — attach the seller's open drawer session (if any) for the Z-report.
     open_session = await cashier_service.get_open_session(
@@ -686,9 +832,11 @@ async def create_sale(
         currency_code=branch.currency_code,
         subtotal=net_subtotal,
         discount_amount=discount_amount,
+        manual_discount_percent=manual_percent,
+        discount_approved_by=discount_approver_id,
         tax_amount=tax_amount,
         total=total,
-        payment_method=payment_method,
+        payment_method=stored_method,
         cash_session_id=open_session.id if open_session is not None else None,
         tendered_amount=tendered_amount,
         change_amount=change_amount,
@@ -708,6 +856,8 @@ async def create_sale(
             ErrorCode.SYNC_CONFLICT, 409, message="Invoice number collision — retry the sale."
         ) from exc
 
+    if approval_row is not None:
+        discount_service.mark_consumed(approval_row, invoice.id)
     for item in pending_items:
         item.invoice_id = invoice.id
     for movement in pending_movements:
@@ -802,15 +952,36 @@ async def create_sale(
         invoice.customer_id = customer_id
 
     # P2-M7: record the receipt in the money ledger (+total), atomic with the sale.
-    await payment_service.record(
-        session,
-        actor=cashier,
-        branch_id=branch_id,
-        amount=total,
-        method=payment_method,
-        invoice_id=invoice.id,
-        cash_session_id=invoice.cash_session_id,
-    )
+    for tender in payment_lines:
+        if tender.method == "credit":
+            # Debt on the customer's account: validates customer + limit under a
+            # row lock, appends the ledger entry and audits — atomic with the sale.
+            await receivables_service.book_credit_sale(
+                session,
+                actor=cashier,
+                customer_id=customer_id,
+                branch_id=branch_id,
+                invoice=invoice,
+                amount=tender.amount,
+            )
+        if tender.method == "store_credit":
+            await store_credit_service.spend_on_sale(
+                session,
+                actor=cashier,
+                customer_id=customer_id,
+                branch_id=branch_id,
+                invoice=invoice,
+                amount=tender.amount,
+            )
+        await payment_service.record(
+            session,
+            actor=cashier,
+            branch_id=branch_id,
+            amount=tender.amount,
+            method=tender.method,
+            invoice_id=invoice.id,
+            cash_session_id=invoice.cash_session_id,
+        )
 
     # P2-M10: outbox-enqueue an ETA e-receipt (only for an ETA-e-receipt branch),
     # atomic with the sale — a local insert, never a network call, so the sale
@@ -850,8 +1021,24 @@ async def create_sale(
             metadata={
                 "invoice_number": invoice.invoice_number,
                 "discount_amount": str(discount_amount),
-                "source": "loyalty_redemption",
+                "source": (
+                    "manual_discount"
+                    if manual_percent is not None and redeem_points == 0
+                    else (
+                        "loyalty_and_manual" if manual_percent is not None else "loyalty_redemption"
+                    )
+                ),
                 "points_redeemed": redeem_points,
+                **(
+                    {
+                        "manual_percent": str(manual_percent),
+                        "manual_amount": str(manual_amount),
+                        "approved_by": str(discount_approver_id),
+                        "self_authorised": approval_row is None,
+                    }
+                    if manual_percent is not None
+                    else {}
+                ),
             },
         )
 

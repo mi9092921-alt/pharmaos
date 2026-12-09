@@ -47,11 +47,15 @@ from pharmaos_api.routers import (
     pos,
     prescriptions,
     purchases,
+    receivables,
     reports,
     returns,
     shortages,
     stocktake,
     users,
+)
+from pharmaos_api.routers import (
+    health as health_router,
 )
 from pharmaos_api.routers import (
     license as license_router,
@@ -151,18 +155,22 @@ async def _run_boot_migrations() -> None:
             default_seeds_dir,
             run_migrations_async,
         )
+        from pharmaos_api.services import backup_service
 
         s = get_settings()
         report = await run_migrations_async(
             s.resolved_database_url,
             migrations=_load_migrations(default_migrations_dir()),
             seeds=_load_seeds(default_seeds_dir()),
+            # R-05: an upgrade takes an encrypted backup first; if it fails the
+            # pending migrations are NOT applied (the error is logged below).
+            before_pending=backup_service.pre_migration_backup_hook(hold_maintenance_lock=True),
         )
         applied = report.get("applied")
         if applied:
             logger.info("boot migrations applied: %s", applied)
     except Exception:
-        logger.exception("boot migrations failed (non-fatal)")
+        logger.exception("boot migrations failed or were skipped (non-fatal)")
 
 
 async def _boot_ddi_sync() -> None:
@@ -375,6 +383,7 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
 
     app.include_router(license_router.router)
     app.include_router(backup.router)
+    app.include_router(health_router.router)
     app.include_router(auth.router)
     app.include_router(pos.router)
     app.include_router(users.router)
@@ -388,6 +397,7 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     app.include_router(cashier.router)
     app.include_router(purchases.router)
     app.include_router(customers.router)
+    app.include_router(receivables.router)
     app.include_router(returns.router)
     app.include_router(prescriptions.router)
     app.include_router(finance.router)

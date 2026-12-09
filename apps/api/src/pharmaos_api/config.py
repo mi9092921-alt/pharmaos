@@ -158,6 +158,10 @@ class Settings(BaseSettings):
     # Optional second local destination (USB drive, external disk, or a
     # network-backed folder). It is deliberately a path, not a secret.
     backup_secondary_path: Path | None = None
+    # Take an encrypted backup before applying pending migrations on an
+    # existing database (R-05). On failure the migrations are NOT applied.
+    # Turning it off is an explicit, logged operator decision.
+    pre_migration_backup: bool = True
 
     # --- Mobile gateway (plan §4.3, §5.2) -----------------------------------
     #: The LAN URL the phone dials (Caddy terminates TLS on :8443). Empty until

@@ -606,20 +606,68 @@ async def create_purchase_order_from_shortages(
 
 # ------------------------------ substitutes ------------------------------
 
+# WAVE 1 (R-02): a shared active ingredient is NOT enough to call two products
+# interchangeable. Candidates must also agree on strength and dosage form.
+#   - strength or form KNOWN on both sides and DIFFERENT  -> not offered at all
+#   - strength or form UNKNOWN on either side              -> offered, flagged
+#                                                             needs_review
+#   - both known and equal                                 -> offered as
+#                                                             same_strength_and_form
+# Even the last case is only a candidate: substitution stays a pharmacist
+# decision and is never auto-added to a sale.
+
+SUBSTITUTE_MATCH_SAME = "same_strength_and_form"
+SUBSTITUTE_MATCH_REVIEW = "needs_review"
+
+
+def _norm_attr(value: str | None) -> str | None:
+    """Normalise a pack-printed strength / form for comparison (None = unknown)."""
+    if value is None:
+        return None
+    text_value = value.strip().casefold()
+    if not text_value:
+        return None
+    for src, dst in (("\u00b5g", "mcg"), ("\u03bcg", "mcg")):
+        text_value = text_value.replace(src, dst)
+    return "".join(text_value.split()).rstrip(".")
+
+
+def classify_substitute(
+    src_strength: str | None,
+    src_form: str | None,
+    alt_strength: str | None,
+    alt_form: str | None,
+) -> tuple[str, str] | None:
+    """Return (match, reason_key) for an offered candidate, or None to exclude it."""
+    s_str, a_str = _norm_attr(src_strength), _norm_attr(alt_strength)
+    s_form, a_form = _norm_attr(src_form), _norm_attr(alt_form)
+    if s_str is not None and a_str is not None and s_str != a_str:
+        return None
+    if s_form is not None and a_form is not None and s_form != a_form:
+        return None
+    if s_str is None or a_str is None:
+        return SUBSTITUTE_MATCH_REVIEW, "shortages.substitute_reason_strength_unknown"
+    if s_form is None or a_form is None:
+        return SUBSTITUTE_MATCH_REVIEW, "shortages.substitute_reason_form_unknown"
+    return SUBSTITUTE_MATCH_SAME, "shortages.substitute_reason_match"
+
 
 async def substitutes(
     session: AsyncSession, *, branch_id: uuid.UUID, shortage_id: uuid.UUID
 ) -> dict[str, object]:
-    """Same ACTIVE ingredient (scientific_name), in stock in this branch.
-    NO strength field exists in the catalog — the payload carries the
-    pharmacist warning; substitution is always a human decision."""
+    """Same ACTIVE ingredient (scientific_name) AND compatible strength / dosage
+    form, in stock in this branch. Candidates with unknown strength or form are
+    returned flagged `needs_review`; known-different ones are excluded. The payload
+    carries the pharmacist warning; substitution is always a human decision."""
     item = await _load(session, branch_id, shortage_id)
     if item.medication_id is None:
         return {"warning_key": "shortages.substitute_warning", "items": []}
     rows = (await session.execute(text("""
                 SELECT alt.id, COALESCE(alt.trade_name_ar, alt.trade_name) AS name,
                        alt.scientific_name,
-                       COALESCE(SUM(b.quantity), 0) AS on_hand
+                       COALESCE(SUM(b.quantity), 0) AS on_hand,
+                       alt.strength, alt.dosage_form,
+                       src.strength AS src_strength, src.dosage_form AS src_form
                 FROM medications src
                 JOIN medications alt
                     ON alt.scientific_name IS NOT NULL
@@ -629,22 +677,30 @@ async def substitutes(
                     ON b.medication_id = alt.id AND b.branch_id = :b
                    AND b.status = 'active' AND NOT b.is_deleted
                 WHERE src.id = :m
-                GROUP BY alt.id, name, alt.scientific_name
+                GROUP BY alt.id, name, alt.scientific_name, alt.strength, alt.dosage_form,
+                         src.strength, src.dosage_form
                 HAVING COALESCE(SUM(b.quantity), 0) > 0
                 ORDER BY on_hand DESC
                 """).bindparams(b=branch_id, m=item.medication_id))).all()
-    return {
-        "warning_key": "shortages.substitute_warning",
-        "items": [
+    items: list[dict[str, object]] = []
+    for r in rows:
+        verdict = classify_substitute(r[6], r[7], r[4], r[5])
+        if verdict is None:
+            continue
+        match, reason_key = verdict
+        items.append(
             {
                 "medication_id": str(r[0]),
                 "name": r[1],
                 "scientific_name": r[2],
                 "on_hand": str(r[3]),
+                "strength": r[4],
+                "dosage_form": r[5],
+                "match": match,
+                "reason_key": reason_key,
             }
-            for r in rows
-        ],
-    }
+        )
+    return {"warning_key": "shortages.substitute_warning", "items": items}
 
 
 # ------------------------------ export ------------------------------

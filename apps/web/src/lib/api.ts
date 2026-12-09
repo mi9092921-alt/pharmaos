@@ -947,6 +947,8 @@ export interface PosSaleResult {
   total: string;
   points_redeemed: number;
   payment_method: string;
+  /** WAVE 2: the money-ledger tender lines (one per method; two for a split). */
+  payments?: Array<{ method: 'cash' | 'card' | 'credit' | 'store_credit'; amount: string }>;
   tendered_amount: string | null;
   change_amount: string | null;
   cash_session_id: string | null;
@@ -958,7 +960,10 @@ export interface PosSaleResult {
 export function createPosSale(input: {
   branch_id: string;
   lines: PosSaleLine[];
-  payment_method: 'cash' | 'card';
+  /** Single-method sale. Send either this or `payments`, never both. */
+  payment_method?: 'cash' | 'card';
+  /** WAVE 2 split tender: omit `amount` on at most one line = the rest of the total. */
+  payments?: Array<{ method: 'cash' | 'card' | 'credit' | 'store_credit'; amount?: string }>;
   tendered?: string;
   customer_id?: string;
   redeem_points?: number;
@@ -966,8 +971,36 @@ export function createPosSale(input: {
   serials?: string[];
   // DDI-M5: single-use acknowledgment token bound to check_hash.
   ddi_ack_token?: string;
+  // WAVE 1 (R-04): replaying the same key with the same sale returns the original
+  // invoice instead of creating a second one (see lib/sale-idempotency.ts).
+  idempotency_key?: string;
+  // WAVE 2 / D-05: manual % discount off the gross total. The SERVER decides whether
+  // the caller may do it alone; otherwise it answers E-DSC-001 and a manager's
+  // single-use token (requestDiscountApproval) goes in `discount_approval_token`.
+  discount_percent?: string;
+  discount_approval_token?: string;
 }) {
   return apiFetch<PosSaleResult>('/api/v1/pos/sale', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface DiscountApproval {
+  token: string;
+  discount_percent: string;
+  approved_by_name: string;
+  expires_at: string;
+}
+
+/** A manager types their own credentials; the password is never stored or logged. */
+export function requestDiscountApproval(input: {
+  branch_id: string;
+  discount_percent: string;
+  approver_username: string;
+  approver_password: string;
+}) {
+  return apiFetch<DiscountApproval>('/api/v1/pos/discount-approval', {
     method: 'POST',
     body: JSON.stringify(input),
   });
@@ -1091,6 +1124,9 @@ export interface CashSessionSummary {
   card_refund_count: number;
   card_refunded: string;
   store_credit_refunded: string;
+  /** WAVE 2 / D-03: debt collected this shift (already inside cash_total/card_total). */
+  cash_collections: string;
+  card_collections: string;
   cash_expense_count: number;
   cash_expenses: string;
   tendered_total: string;
@@ -1124,6 +1160,11 @@ export interface DayZReport {
   refunds_cash: { count: number; total: string };
   refunds_card: { count: number; total: string };
   refunds_store_credit: { count: number; total: string };
+  refunds_debt_relief: { count: number; total: string };
+  credit_sales: { count: number; total: string };
+  store_credit_sales: { count: number; total: string };
+  collections_cash: { count: number; total: string };
+  collections_card: { count: number; total: string };
   total_refunds: string;
   net_total_sales: string;
   expenses_cash: { count: number; total: string };
@@ -1175,6 +1216,8 @@ export interface InvoiceReceipt {
   created_at_display: string;
   payment_method: string;
   payment_method_display: string;
+  /** WAVE 2: tender lines from the money ledger (shown when the sale was split). */
+  payments?: Array<{ method: string; display: string; amount: string }>;
   currency_code: string;
   currency_symbol: string;
   subtotal: string;
@@ -2610,6 +2653,12 @@ export interface SubstituteItem {
   name: string;
   scientific_name: string | null;
   on_hand: string;
+  /** WAVE 1 (R-02): pack-printed strength / form (null = unknown in the catalog). */
+  strength?: string | null;
+  dosage_form?: string | null;
+  /** same_strength_and_form | needs_review — both are candidates, never auto-added. */
+  match?: 'same_strength_and_form' | 'needs_review';
+  reason_key?: string;
 }
 
 export function getShortageSubstitutes(branchId: string, shortageId: string) {
@@ -2762,4 +2811,140 @@ export function startDeviceReapproval(deviceId: string) {
   return apiFetch<ReapprovalCode>(`/api/v1/devices/${deviceId}/reapprove/start`, {
     method: 'POST',
   });
+}
+export type HealthStatus = 'ok' | 'warning' | 'critical' | 'unknown';
+
+export interface HealthDisk {
+  path: string;
+  status: HealthStatus;
+  total_bytes?: number;
+  free_bytes?: number;
+  free_percent?: number;
+}
+
+export interface HealthDetails {
+  overall: HealthStatus;
+  app_version: string;
+  generated_at: string;
+  sections: {
+    database: {
+      status: HealthStatus;
+      latency_ms: number | null;
+      schema_version?: string | null;
+      schema_matches_app?: boolean;
+    };
+    backup: {
+      status: HealthStatus;
+      directory: string;
+      newest_verified_file: string | null;
+      newest_age_hours: number | null;
+      secondary_configured: boolean;
+      last_job: {
+        status: string | null;
+        completed_at: string | null;
+        backup_file: string | null;
+        error: string | null;
+      } | null;
+    };
+    disk: {
+      status: HealthStatus;
+      min_free_bytes: number;
+      min_free_percent: number;
+      volumes: HealthDisk[];
+    };
+    compliance: {
+      status: HealthStatus;
+      ereceipt?: { pending: number; failed: number; simulated: boolean };
+      tt?: { pending: number; failed: number; simulated: boolean };
+    };
+    alerts: { status: HealthStatus; active_by_severity?: Record<string, number> };
+    printer: { status: HealthStatus; configured: boolean; verified: boolean };
+  };
+}
+
+export function getHealthDetails(branchId: string) {
+  return apiFetch<HealthDetails>(
+    `/api/v1/system/health-details?branch_id=${encodeURIComponent(branchId)}`,
+  );
+}
+
+// ---- Receivables: credit sales, collections, credit limits (WAVE 2 / D-03) ----
+
+export interface Debtor {
+  customer_id: string;
+  name: string;
+  phone: string | null;
+  credit_limit: string | null;
+  balance: string;
+}
+
+export interface DebtorsResult {
+  total: number;
+  total_outstanding: string;
+  debtors: Debtor[];
+}
+
+export function listDebtors(branchId: string) {
+  return apiFetch<DebtorsResult>(
+    `/api/v1/receivables/debtors?branch_id=${encodeURIComponent(branchId)}&limit=100`,
+  );
+}
+
+export interface LedgerEntry {
+  id: string;
+  entry_type: 'credit_sale' | 'collection' | 'return_relief';
+  amount: string;
+  invoice_id: string | null;
+  return_id: string | null;
+  method: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface CustomerStatement {
+  customer_id: string;
+  name: string;
+  credit_limit: string | null;
+  balance: string;
+  total: number;
+  entries: LedgerEntry[];
+}
+
+export function getCustomerLedger(customerId: string) {
+  return apiFetch<CustomerStatement>(`/api/v1/customers/${customerId}/ledger?limit=100`);
+}
+
+export interface StoreCreditStatement {
+  customer_id: string;
+  balance: string;
+  entries: Array<{
+    id: string;
+    entry_type: 'issue' | 'spend';
+    amount: string;
+    invoice_id: string | null;
+    return_id: string | null;
+    created_at: string;
+  }>;
+}
+
+/** Store credit (WAVE 2 / D-04): issued by returns refunded as store credit. */
+export function getStoreCredit(customerId: string) {
+  return apiFetch<StoreCreditStatement>(`/api/v1/customers/${customerId}/store-credit?limit=100`);
+}
+
+export function collectDebt(
+  customerId: string,
+  input: { branch_id: string; amount: string; method: 'cash' | 'card'; note?: string },
+) {
+  return apiFetch<{ entry_id: string; balance: string }>(
+    `/api/v1/customers/${customerId}/collections`,
+    { method: 'POST', body: JSON.stringify(input) },
+  );
+}
+
+export function setCreditLimit(customerId: string, creditLimit: string | null) {
+  return apiFetch<{ credit_limit: string | null; balance: string }>(
+    `/api/v1/customers/${customerId}/credit-limit`,
+    { method: 'PUT', body: JSON.stringify({ credit_limit: creditLimit }) },
+  );
 }

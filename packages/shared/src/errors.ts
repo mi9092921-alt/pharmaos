@@ -61,6 +61,15 @@ export const ERROR_CODES = {
   DDI_REAUTH_FAILED: 'E-DDI-005', // فشلت إعادة المصادقة لإقرار التداخل
   DDI_ACK_INVALID: 'E-DDI-006', // توكن الإقرار غير صالح أو منتهي أو مستخدم
   DDI_REAUTH_LOCKED: 'E-DDI-007', // تم تجاوز حد محاولات إعادة المصادقة الفاشلة
+  CREDIT_CUSTOMER_REQUIRED: 'E-CRD-001', // البيع الآجل يتطلب عميلًا
+  CREDIT_NOT_ALLOWED: 'E-CRD-002', // الآجل غير مفعّل لهذا العميل
+  CREDIT_LIMIT_EXCEEDED: 'E-CRD-003', // البيع يتجاوز الحد الائتماني
+  COLLECTION_EXCEEDS_BALANCE: 'E-CRD-004', // التحصيل أكبر من رصيد العميل
+  STORE_CREDIT_CUSTOMER_REQUIRED: 'E-CRD-005', // رصيد المتجر يتطلب عميلًا
+  STORE_CREDIT_INSUFFICIENT: 'E-CRD-006', // رصيد المتجر لا يكفي
+  DISCOUNT_APPROVAL_REQUIRED: 'E-DSC-001', // الخصم يحتاج اعتماد مدير
+  DISCOUNT_APPROVAL_INVALID: 'E-DSC-002', // اعتماد الخصم غير صالح أو منتهٍ أو مستخدم
+  DISCOUNT_APPROVER_NOT_AUTHORIZED: 'E-DSC-003', // المعتمِد لا يملك صلاحية اعتماد الخصم
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

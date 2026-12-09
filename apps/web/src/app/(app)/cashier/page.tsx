@@ -189,6 +189,17 @@ export default function CashierPage() {
                   )}
                 </div>
               )}
+              {/* Debt collected from customers this shift (WAVE 2 / D-03) — hidden when none. */}
+              {(Number(summary.cash_collections) > 0 || Number(summary.card_collections) > 0) && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {Number(summary.cash_collections) > 0 && (
+                    <Stat label={t('cashier.cash_collections')} value={summary.cash_collections} />
+                  )}
+                  {Number(summary.card_collections) > 0 && (
+                    <Stat label={t('cashier.card_collections')} value={summary.card_collections} />
+                  )}
+                </div>
+              )}
               {/* Cash expenses out of the drawer this shift (C5) — hidden when none. */}
               {summary.cash_expense_count > 0 && (
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -275,6 +286,27 @@ export default function CashierPage() {
                     label={`${t('cashier.card_sales')} — ${t('cashier.outside')}`}
                     value={z.card_outside_sessions.total}
                   />
+                  {Number(z.credit_sales.total) > 0 && (
+                    <Stat label={t('cashier.credit_sales')} value={z.credit_sales.total} />
+                  )}
+                  {Number(z.store_credit_sales.total) > 0 && (
+                    <Stat
+                      label={t('cashier.store_credit_sales')}
+                      value={z.store_credit_sales.total}
+                    />
+                  )}
+                  {Number(z.collections_cash.total) > 0 && (
+                    <Stat label={t('cashier.cash_collections')} value={z.collections_cash.total} />
+                  )}
+                  {Number(z.collections_card.total) > 0 && (
+                    <Stat label={t('cashier.card_collections')} value={z.collections_card.total} />
+                  )}
+                  {Number(z.refunds_debt_relief.total) > 0 && (
+                    <Stat
+                      label={t('cashier.refunds_debt_relief')}
+                      value={z.refunds_debt_relief.total}
+                    />
+                  )}
                   {Number(z.total_refunds) > 0 && (
                     <Stat label={t('cashier.total_refunds')} value={z.total_refunds} />
                   )}
