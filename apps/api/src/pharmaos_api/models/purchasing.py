@@ -116,9 +116,7 @@ class PurchaseReceiptKey(MandatoryColumnsMixin, Base):
     """
 
     __tablename__ = "purchase_receipt_keys"
-    __table_args__ = (
-        UniqueConstraint("purchase_order_id", "key", name="uq_purchase_receipt_key"),
-    )
+    __table_args__ = (UniqueConstraint("purchase_order_id", "key", name="uq_purchase_receipt_key"),)
 
     purchase_order_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=False

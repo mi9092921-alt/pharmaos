@@ -524,7 +524,9 @@ async def test_import_caps(admin, branch):
 
 async def test_import_bytes_cap(admin, branch):
     client, csrf = admin
-    oversized = b"trade_name_en\n" + b"x" * (catalog_io.CATALOG_IMPORT_MAX_BYTES + 1)  # noqa: SLF001
+    oversized = b"trade_name_en\n" + b"x" * (
+        catalog_io.CATALOG_IMPORT_MAX_BYTES + 1
+    )  # noqa: SLF001
     resp = await _post_import(client, csrf, branch.id, oversized, name="huge.csv")
     assert resp.status_code == 422
 
@@ -534,12 +536,27 @@ async def test_import_accepts_two_letter_shelf(admin, branch):
     reject the row as invalid_shelf (33,296 rows of a live catalog died here)."""
     client, csrf = admin
     rows = [
-        _row(f"TwoLetter A {uuid.uuid4().hex[:6]}", price_egp="5.00", quantity="1",
-             batch_number="B-AA-1", shelf_location="AA1"),
-        _row(f"TwoLetter B {uuid.uuid4().hex[:6]}", price_egp="5.00", quantity="1",
-             batch_number="B-AB-12", shelf_location="AB12"),
-        _row(f"TwoLetter C {uuid.uuid4().hex[:6]}", price_egp="5.00", quantity="1",
-             batch_number="B-ZZ-9", shelf_location="ZZ9"),
+        _row(
+            f"TwoLetter A {uuid.uuid4().hex[:6]}",
+            price_egp="5.00",
+            quantity="1",
+            batch_number="B-AA-1",
+            shelf_location="AA1",
+        ),
+        _row(
+            f"TwoLetter B {uuid.uuid4().hex[:6]}",
+            price_egp="5.00",
+            quantity="1",
+            batch_number="B-AB-12",
+            shelf_location="AB12",
+        ),
+        _row(
+            f"TwoLetter C {uuid.uuid4().hex[:6]}",
+            price_egp="5.00",
+            quantity="1",
+            batch_number="B-ZZ-9",
+            shelf_location="ZZ9",
+        ),
     ]
     preview = await _post_import(client, csrf, branch.id, _xlsx(rows), dry_run=True)
     assert preview.status_code == 200, preview.text

@@ -56,12 +56,14 @@ def _require_stored_precision(value: Decimal, quant: Decimal, label: str) -> Non
     that stored 0.000. Reject it at the boundary instead of rounding it away.
     """
     if value != value.quantize(quant):
-        places = -quant.as_tuple().exponent
+        exp = quant.as_tuple().exponent
+        places = -exp if isinstance(exp, int) else 0
         raise ApiError(
             ErrorCode.VALIDATION_FAILED,
             422,
             message=f"{label} supports at most {places} decimal places.",
         )
+
 
 _BATCH_STATUSES = {"active", "quarantined", "expired", "recalled", "depleted"}
 # Statuses whose stock is held OUT of sale but still on the shelf (capital locked

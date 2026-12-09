@@ -394,9 +394,7 @@ def test_restore_drill_reads_five_named_counts(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(
         backup_service, "decrypt_backup", lambda path: {"db.dump": b"x", "keys.json": b"{}"}
     )
-    monkeypatch.setattr(
-        backup_service, "_parse_keys", lambda members, require_db_password=True: {}
-    )
+    monkeypatch.setattr(backup_service, "_parse_keys", lambda members, require_db_password=True: {})
     monkeypatch.setattr(backup_service.pg_bin, "resolve", lambda name: name)
 
     counts = backup_service.restore_drill(
@@ -427,15 +425,11 @@ async def _mk_user(session: AsyncSession, role_code: str = "super_admin") -> Use
     return user
 
 
-async def _audit_rows(
-    session: AsyncSession, action: str, entity_id: uuid.UUID
-) -> list[AuditLog]:
+async def _audit_rows(session: AsyncSession, action: str, entity_id: uuid.UUID) -> list[AuditLog]:
     return list(
         (
             await session.execute(
-                select(AuditLog).where(
-                    AuditLog.action == action, AuditLog.entity_id == entity_id
-                )
+                select(AuditLog).where(AuditLog.action == action, AuditLog.entity_id == entity_id)
             )
         )
         .scalars()

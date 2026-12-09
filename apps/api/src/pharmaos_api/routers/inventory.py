@@ -80,9 +80,7 @@ class ReceiveIn(BaseModel):
 
 
 class AdjustIn(BaseModel):
-    quantity_delta: Decimal = Field(
-        le=Decimal("1000000"), ge=Decimal("-1000000"), decimal_places=3
-    )
+    quantity_delta: Decimal = Field(le=Decimal("1000000"), ge=Decimal("-1000000"), decimal_places=3)
     reason: str = Field(min_length=1, max_length=500)
 
 
