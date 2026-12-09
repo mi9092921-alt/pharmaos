@@ -75,8 +75,10 @@ function qs(params: Record<string, string | number | undefined>): string {
 }
 
 export const api = {
-  dashboard: (b: BranchRef) => call<import('./types').Dashboard>(`/api/v1/mobile/dashboard${qs({ branch_id: b.branch_id })}`),
-  overview: (b: BranchRef) => call<import('./types').Overview>(`/api/v1/mobile/overview${qs({ branch_id: b.branch_id })}`),
+  dashboard: (b: BranchRef) =>
+    call<import('./types').Dashboard>(`/api/v1/mobile/dashboard${qs({ branch_id: b.branch_id })}`),
+  overview: (b: BranchRef) =>
+    call<import('./types').Overview>(`/api/v1/mobile/overview${qs({ branch_id: b.branch_id })}`),
   alerts: (b: BranchRef & { status?: string; severity?: string; limit?: number; skip?: number }) =>
     call<import('./types').Page<import('./types').AlertItem>>(
       `/api/v1/mobile/alerts${qs({ branch_id: b.branch_id, status: b.status, severity: b.severity, limit: b.limit, skip: b.skip })}`,
@@ -106,7 +108,9 @@ export const api = {
       `/api/v1/mobile/notifications${qs({ branch_id: b.branch_id, limit: b.limit, skip: b.skip })}`,
     ),
   unreadCount: (b: BranchRef) =>
-    call<{ count: number }>(`/api/v1/mobile/notifications/unread-count${qs({ branch_id: b.branch_id })}`),
+    call<{ count: number }>(
+      `/api/v1/mobile/notifications/unread-count${qs({ branch_id: b.branch_id })}`,
+    ),
   barcode: (body: { barcode: string; branch_id?: string }) =>
     call<import('./types').BarcodeCard>('/api/v1/mobile/barcode/lookup', {
       method: 'POST',

@@ -96,12 +96,19 @@ export default function PairScreen() {
     }
   }, [scanned]);
 
-  if (!permission) return <View style={styles.center}><ActivityIndicator /></View>;
+  if (!permission)
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator />
+      </View>
+    );
   if (!permission.granted) {
     return (
       <View style={styles.center}>
         <Text style={styles.text}>نحتاج إذن الكاميرا لمسح رمز سطح المكتب.</Text>
-        <Text style={styles.link} onPress={requestPermission}>السماح بالكاميرا</Text>
+        <Text style={styles.link} onPress={requestPermission}>
+          السماح بالكاميرا
+        </Text>
       </View>
     );
   }
@@ -124,7 +131,9 @@ export default function PairScreen() {
           {status.verification_code ? (
             <Text style={styles.code}>{status.verification_code}</Text>
           ) : null}
-          <Text style={styles.link} onPress={poll}>تحديث</Text>
+          <Text style={styles.link} onPress={poll}>
+            تحديث
+          </Text>
           {status.state === 'approved' ? (
             <Text style={styles.link} onPress={() => router.replace('/login')}>
               متابعة إلى تسجيل الدخول

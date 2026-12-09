@@ -615,8 +615,10 @@ async def _approved_po(client, csrf, branch, db_session, *, qty="20", cost="12.0
     assert r.status_code == 200, r.text
     data = r.json()["data"]
     po_id, item_id = data["id"], data["items"][0]["id"]
-    assert (await _post(client, csrf, f"/api/v1/purchases/orders/{po_id}/submit")).status_code == 200
-    assert (await _post(client, csrf, f"/api/v1/purchases/orders/{po_id}/approve")).status_code == 200
+    submit_r = await _post(client, csrf, f"/api/v1/purchases/orders/{po_id}/submit")
+    assert submit_r.status_code == 200
+    approve_r = await _post(client, csrf, f"/api/v1/purchases/orders/{po_id}/approve")
+    assert approve_r.status_code == 200
     return po_id, item_id
 
 

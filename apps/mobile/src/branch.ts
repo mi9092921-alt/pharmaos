@@ -40,5 +40,9 @@ function subscribe(cb: () => void): () => void {
 }
 
 export function useBranchId(): string | undefined {
-  return useSyncExternalStore(subscribe, () => current, () => current);
+  return useSyncExternalStore(
+    subscribe,
+    () => current,
+    () => current,
+  );
 }

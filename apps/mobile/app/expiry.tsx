@@ -31,7 +31,11 @@ export default function ExpiryScreen() {
         keyExtractor={(item) => item.batch_id}
         ListEmptyComponent={<Text style={styles.rowTitle}>{t('state.empty')}</Text>}
         renderItem={({ item }) => (
-          <Text onPress={() => router.push({ pathname: '/batch', params: { batch: JSON.stringify(item) } })}>
+          <Text
+            onPress={() =>
+              router.push({ pathname: '/batch', params: { batch: JSON.stringify(item) } })
+            }
+          >
             <Row
               title={item.medication_name}
               value={`${item.expiry_date} · ${item.days_left}ي · ${item.bucket}`}

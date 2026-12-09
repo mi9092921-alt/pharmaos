@@ -221,8 +221,7 @@ export default function DevicesPage() {
                 ) : null}
                 {device.last_seen_at ? (
                   <span className="text-xs opacity-60">
-                    {t('devices.last_seen')}:{' '}
-                    {new Date(device.last_seen_at).toLocaleString()}
+                    {t('devices.last_seen')}: {new Date(device.last_seen_at).toLocaleString()}
                   </span>
                 ) : null}
               </div>

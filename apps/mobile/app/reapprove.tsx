@@ -33,8 +33,8 @@ export default function ReapproveScreen() {
     <ScrollView contentContainerStyle={styles.screen}>
       <Text style={styles.heading}>تمت استعادة نسخة احتياطية</Text>
       <Text style={styles.rowTitle}>
-        يلزم إعادة اعتماد هذا الجهاز من سطح المكتب. اطلب من المدير توليد رمز من صفحة الأجهزة، ثم أدخله
-        هنا.
+        يلزم إعادة اعتماد هذا الجهاز من سطح المكتب. اطلب من المدير توليد رمز من صفحة الأجهزة، ثم
+        أدخله هنا.
       </Text>
       <TextInput
         style={input}
@@ -44,10 +44,18 @@ export default function ReapproveScreen() {
         maxLength={6}
         placeholder="000000"
       />
-      {busy ? <ActivityIndicator /> : <Text style={styles.link} onPress={submit}>تأكيد</Text>}
+      {busy ? (
+        <ActivityIndicator />
+      ) : (
+        <Text style={styles.link} onPress={submit}>
+          تأكيد
+        </Text>
+      )}
       {error ? <Text style={styles.warn}>{error}</Text> : null}
       <View style={{ height: 12 }} />
-      <Text style={styles.link} onPress={() => router.replace('/login')}>رجوع إلى الدخول</Text>
+      <Text style={styles.link} onPress={() => router.replace('/login')}>
+        رجوع إلى الدخول
+      </Text>
     </ScrollView>
   );
 }

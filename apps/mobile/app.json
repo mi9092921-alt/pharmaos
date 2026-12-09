@@ -9,9 +9,7 @@
     "android": {
       "package": "com.pharmaos.mobile",
       "minSdkVersion": 29,
-      "permissions": [
-        "CAMERA"
-      ],
+      "permissions": ["CAMERA"],
       "usesCleartextTraffic": false
     },
     "plugins": [

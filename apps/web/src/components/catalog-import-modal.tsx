@@ -242,12 +242,16 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                 </p>
                 <p className="mb-1 text-xs leading-5 text-slate-600">
                   {Array.from(
-                    report.rejected.reduce((m, r) => m.set(r.reason, (m.get(r.reason) ?? 0) + 1), new Map<string, number>()),
+                    report.rejected.reduce(
+                      (m, r) => m.set(r.reason, (m.get(r.reason) ?? 0) + 1),
+                      new Map<string, number>(),
+                    ),
                   )
-                    .map(([reason, count]) =>
-                      `${count} × ${t(`catalog.reject.${reason}`)}${
-                        REJECT_COLUMN[reason] ? ` (${REJECT_COLUMN[reason]})` : ''
-                      }`,
+                    .map(
+                      ([reason, count]) =>
+                        `${count} × ${t(`catalog.reject.${reason}`)}${
+                          REJECT_COLUMN[reason] ? ` (${REJECT_COLUMN[reason]})` : ''
+                        }`,
                     )
                     .join(' · ')}
                 </p>

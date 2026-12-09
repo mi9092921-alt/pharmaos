@@ -39,7 +39,9 @@ export default function SettingsScreen() {
       >
         {t('branch.switch')}
       </Text>
-      <Text style={styles.link} onPress={out}>خروج وإلغاء الجلسة</Text>
+      <Text style={styles.link} onPress={out}>
+        خروج وإلغاء الجلسة
+      </Text>
     </ScrollView>
   );
 }

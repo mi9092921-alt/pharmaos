@@ -29,7 +29,6 @@ function Gate({ children }: { children: React.ReactNode }) {
       })
       .catch(() => setReady(true));
     // once: the token is re-checked by the API on every request, not by the gate
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   if (!ready) return <ActivityIndicator style={{ marginTop: 40 }} />;
   return <>{children}</>;
@@ -46,25 +45,28 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <FailureRouter />
       <Gate>
-      <Stack screenOptions={{ headerTitleAlign: 'center' }}>
-        <Stack.Screen name="index" options={{ title: t('nav.dashboard') }} />
-        <Stack.Screen name="alerts" options={{ title: t('nav.alerts') }} />
-        <Stack.Screen name="inventory" options={{ title: t('nav.inventory') }} />
-        <Stack.Screen name="expiry" options={{ title: t('nav.expiry') }} />
-        <Stack.Screen name="shortages" options={{ title: t('nav.shortages') }} />
-        <Stack.Screen name="shortage" options={{ title: t('shortage.title') }} />
-        <Stack.Screen name="medication" options={{ title: t('med.title') }} />
-        <Stack.Screen name="batch" options={{ title: t('batch.title') }} />
-        <Stack.Screen name="notifications" options={{ title: t('nav.notifications') }} />
-        <Stack.Screen name="barcode" options={{ title: t('nav.barcode') }} />
-        <Stack.Screen name="settings" options={{ title: 'الإعدادات' }} />
-        <Stack.Screen name="login" options={{ title: 'تسجيل الدخول', headerBackVisible: false }} />
-        <Stack.Screen name="pair" options={{ title: 'اقتران الجهاز' }} />
-        <Stack.Screen name="reapprove" options={{ title: 'إعادة اعتماد الجهاز' }} />
-        <Stack.Screen name="pending" options={{ title: t('pending.title') }} />
-        <Stack.Screen name="branch" options={{ title: t('branch.title') }} />
-        <Stack.Screen name="state" options={{ title: 'حالة الجهاز' }} />
-      </Stack>
+        <Stack screenOptions={{ headerTitleAlign: 'center' }}>
+          <Stack.Screen name="index" options={{ title: t('nav.dashboard') }} />
+          <Stack.Screen name="alerts" options={{ title: t('nav.alerts') }} />
+          <Stack.Screen name="inventory" options={{ title: t('nav.inventory') }} />
+          <Stack.Screen name="expiry" options={{ title: t('nav.expiry') }} />
+          <Stack.Screen name="shortages" options={{ title: t('nav.shortages') }} />
+          <Stack.Screen name="shortage" options={{ title: t('shortage.title') }} />
+          <Stack.Screen name="medication" options={{ title: t('med.title') }} />
+          <Stack.Screen name="batch" options={{ title: t('batch.title') }} />
+          <Stack.Screen name="notifications" options={{ title: t('nav.notifications') }} />
+          <Stack.Screen name="barcode" options={{ title: t('nav.barcode') }} />
+          <Stack.Screen name="settings" options={{ title: 'الإعدادات' }} />
+          <Stack.Screen
+            name="login"
+            options={{ title: 'تسجيل الدخول', headerBackVisible: false }}
+          />
+          <Stack.Screen name="pair" options={{ title: 'اقتران الجهاز' }} />
+          <Stack.Screen name="reapprove" options={{ title: 'إعادة اعتماد الجهاز' }} />
+          <Stack.Screen name="pending" options={{ title: t('pending.title') }} />
+          <Stack.Screen name="branch" options={{ title: t('branch.title') }} />
+          <Stack.Screen name="state" options={{ title: 'حالة الجهاز' }} />
+        </Stack>
       </Gate>
     </QueryClientProvider>
   );

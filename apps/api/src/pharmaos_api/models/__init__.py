@@ -100,6 +100,7 @@ __all__ = [
     "PrescriptionItem",
     "PurchaseItem",
     "PurchaseOrder",
+    "PurchaseReceiptKey",
     "Return",
     "ReturnItem",
     "Role",

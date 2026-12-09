@@ -1,6 +1,6 @@
 import { Link, router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, TextInput } from 'react-native';
 
 import { t } from '../src/i18n';
 import { loadPaired, signIn } from '../src/session';
@@ -64,9 +64,17 @@ export default function LoginScreen() {
         secureTextEntry
         textContentType="password"
       />
-      {busy ? <ActivityIndicator /> : <Text style={styles.link} onPress={submit}>دخول</Text>}
+      {busy ? (
+        <ActivityIndicator />
+      ) : (
+        <Text style={styles.link} onPress={submit}>
+          دخول
+        </Text>
+      )}
       {error ? <Text style={styles.warn}>{error}</Text> : null}
-      <Link href="/pair" style={styles.link}>اقتران جهاز جديد</Link>
+      <Link href="/pair" style={styles.link}>
+        اقتران جهاز جديد
+      </Link>
     </ScrollView>
   );
 }

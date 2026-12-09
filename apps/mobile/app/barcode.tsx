@@ -37,11 +37,16 @@ export default function BarcodeScreen() {
           <ErrorText code={(lookup.error as { code?: string } | null)?.code} />
           {card && (
             <>
-              <Text style={styles.heading}>{card.names.trade_name_ar ?? card.names.trade_name}</Text>
+              <Text style={styles.heading}>
+                {card.names.trade_name_ar ?? card.names.trade_name}
+              </Text>
               <Row title={t('barcode.sellable')} value={card.sellable_stock} />
               <Row title={t('barcode.nearest')} value={card.nearest_expiry ?? '—'} />
               <Row title={t('barcode.shelf')} value={card.shelf_location ?? '—'} />
-              <Row title={t('barcode.price')} value={card.selling_price ? `${card.selling_price} ج.م` : '—'} />
+              <Row
+                title={t('barcode.price')}
+                value={card.selling_price ? `${card.selling_price} ج.م` : '—'}
+              />
               <Row title={t('barcode.batches')} value={String(card.expiring_batches_count)} />
               {card.packaging.length > 0 ? (
                 <Row
@@ -49,8 +54,12 @@ export default function BarcodeScreen() {
                   value={card.packaging.map((p) => p.name_ar).join(' · ')}
                 />
               ) : null}
-              {card.requires_prescription ? <Text style={styles.warn}>{t('barcode.rx')}</Text> : null}
-              {card.controlled_substance ? <Text style={styles.warn}>{t('barcode.controlled')}</Text> : null}
+              {card.requires_prescription ? (
+                <Text style={styles.warn}>{t('barcode.rx')}</Text>
+              ) : null}
+              {card.controlled_substance ? (
+                <Text style={styles.warn}>{t('barcode.controlled')}</Text>
+              ) : null}
               {card.is_low_stock ? <Text style={styles.warn}>{t('inv.low')}</Text> : null}
               {card.expired_line && <Text style={styles.error}>{t('barcode.expired')}</Text>}
               <Text

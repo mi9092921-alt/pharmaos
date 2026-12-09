@@ -7,7 +7,11 @@ import { t } from './i18n';
 export const STALE_MS = 60_000;
 
 function clock(ts: number): string {
-  return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return new Date(ts).toLocaleTimeString('ar-EG', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
 }
 
 function age(ts: number): string {
@@ -33,7 +37,9 @@ export function OfflineBanner({ fetchedAt }: { fetchedAt?: number }) {
   return (
     <View style={styles.banner}>
       <Text style={styles.bannerText}>{t('state.offline')}</Text>
-      {fetchedAt ? <Text style={styles.bannerMeta}>{`${t('state.last_fetch')} ${clock(fetchedAt)}`}</Text> : null}
+      {fetchedAt ? (
+        <Text style={styles.bannerMeta}>{`${t('state.last_fetch')} ${clock(fetchedAt)}`}</Text>
+      ) : null}
     </View>
   );
 }
@@ -75,7 +81,9 @@ export function DataState({ query, children }: { query: QueryLike; children: Rea
           {isOffline(code) ? t('state.offline_body') : t(plan?.bodyKey ?? 'err.default')}
         </Text>
         {query.dataUpdatedAt ? (
-          <Text style={styles.badge}>{`${t('state.last_fetch')} ${clock(query.dataUpdatedAt)}`}</Text>
+          <Text
+            style={styles.badge}
+          >{`${t('state.last_fetch')} ${clock(query.dataUpdatedAt)}`}</Text>
         ) : null}
         {query.refetch ? (
           <Text style={styles.link} onPress={() => query.refetch?.()}>
@@ -157,7 +165,13 @@ export const styles = StyleSheet.create({
   bannerMeta: { color: '#92400e', fontSize: 12, textAlign: 'right' },
   error: { color: '#b00020', textAlign: 'right', marginVertical: 8 },
   link: { color: '#2563eb', fontSize: 16, textAlign: 'right', marginTop: 14 },
-  chips: { flexDirection: 'row-reverse', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
+  chips: {
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 6,

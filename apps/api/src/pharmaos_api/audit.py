@@ -52,7 +52,7 @@ class AuditAction:
     USER_ROLE_CHANGED = "user.role_changed"
     USER_DEACTIVATED = "user.deactivated"
     USER_BRANCHES_CHANGED = "user.branches_changed"
-    USER_PASSWORD_RESET = "user.password_reset"
+    USER_PASSWORD_RESET = "user.password_reset"  # noqa: S105
     USER_PROFILE_CHANGED = "user.profile_changed"
     # Finance
     EXPENSE_DELETED = "expense.deleted"

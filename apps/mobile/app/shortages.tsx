@@ -27,7 +27,10 @@ export default function ShortagesScreen() {
               })
             }
           >
-            <Row title={item.medication_name} value={`${item.substitutes_count} ${t('shortage.substitutes')}`} />
+            <Row
+              title={item.medication_name}
+              value={`${item.substitutes_count} ${t('shortage.substitutes')}`}
+            />
           </Text>
         )}
       />

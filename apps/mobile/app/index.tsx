@@ -6,7 +6,17 @@ import { useDashboard, useOverview } from '../src/api/queries';
 import { t } from '../src/i18n';
 import { DataState, styles } from '../src/ui';
 
-const NAV: { href: '/alerts' | '/inventory' | '/expiry' | '/shortages' | '/notifications' | '/barcode' | '/settings'; key: string }[] = [
+const NAV: {
+  href:
+    | '/alerts'
+    | '/inventory'
+    | '/expiry'
+    | '/shortages'
+    | '/notifications'
+    | '/barcode'
+    | '/settings';
+  key: string;
+}[] = [
   { href: '/alerts', key: 'nav.alerts' },
   { href: '/inventory', key: 'nav.inventory' },
   { href: '/expiry', key: 'nav.expiry' },
@@ -39,7 +49,11 @@ export default function DashboardScreen() {
           </View>
         ) : null}
         {NAV.map((item) => (
-          <Link key={item.href} href={item.href} style={{ paddingVertical: 12, textAlign: 'right' }}>
+          <Link
+            key={item.href}
+            href={item.href}
+            style={{ paddingVertical: 12, textAlign: 'right' }}
+          >
             {t(item.key)}
           </Link>
         ))}

@@ -368,7 +368,9 @@ def build_import_template_xlsx() -> bytes:
         "reorder_point": "حد إعادة الطلب على الفرع المختار — اختياري (مثال: 10)",
         "min_stock_level": "الحد الأدنى للمخزون على الفرع المختار — اختياري (مثال: 5)",
         "max_stock_level": "الحد الأقصى للمخزون على الفرع المختار — اختياري (مثال: 100)",
-        "shelf_location": "الرف على الفرع المختار بصيغة حرف أو حرفين ثم رقم — اختياري (مثال: B7 أو AA1)",
+        "shelf_location": (
+            "الرف على الفرع المختار بصيغة حرف أو حرفين ثم رقم — اختياري (مثال: B7 أو AA1)"
+        ),
     }
     for col in _COLUMNS:
         doc.append([col, "إلزامي" if col == "trade_name_en" else "اختياري", descriptions[col]])
@@ -502,7 +504,11 @@ async def import_catalog(
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown branch.")
     branch_key = branch.name.casefold()
     if len(rows) > CATALOG_IMPORT_MAX_ROWS:
-        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message=f"Too many rows — the limit is {CATALOG_IMPORT_MAX_ROWS:,} rows per file.")
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message=f"Too many rows — the limit is {CATALOG_IMPORT_MAX_ROWS:,} rows per file.",
+        )
 
     med_rows = (
         await session.execute(

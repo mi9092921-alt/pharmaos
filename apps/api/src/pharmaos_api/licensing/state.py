@@ -24,8 +24,8 @@ state (retryable), never a silent pass.
 import logging
 import os
 from dataclasses import dataclass
-from pathlib import Path
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select

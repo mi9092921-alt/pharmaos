@@ -32,7 +32,9 @@ export default function InventoryScreen() {
         ListEmptyComponent={<Text style={styles.rowTitle}>{t('state.empty')}</Text>}
         renderItem={({ item }) => (
           <Text
-            onPress={() => router.push({ pathname: '/medication', params: { item: JSON.stringify(item) } })}
+            onPress={() =>
+              router.push({ pathname: '/medication', params: { item: JSON.stringify(item) } })
+            }
           >
             <Row
               title={item.name}
