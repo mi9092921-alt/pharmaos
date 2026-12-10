@@ -62,6 +62,9 @@ ignore = ["B008"]
 # Tests: asserts are the mechanism (S101); known credentials are fixtures (S105/S106/S107);
 # psql subprocess calls apply the committed seed file with controlled args (S603/S607).
 "tests/*" = ["S101", "S105", "S106", "S107", "S603", "S607"]
+# Generated glyph data: one entry per line keeps the table reviewable, and the
+# packed bitmaps are long by nature. Regenerate with tools/build_arabic_glyphs.py.
+"src/pharmaos_api/printing/glyphs.py" = ["E501"]
 
 [tool.black]
 target-version = ["py312"]

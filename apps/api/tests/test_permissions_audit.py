@@ -25,6 +25,12 @@ PUBLIC_ALLOWLIST = {
     ("POST", "/api/v1/auth/refresh"),  # silent session renewal
     ("GET", "/api/v1/license/status"),  # activation screen HWID, pre-session
     ("POST", "/api/v1/license/activate"),  # fresh device activates before login
+    # Applying a revocation notice is the offline answer to a refund: the same
+    # pre-session shape as activation. The proof is the vendor's Ed25519
+    # signature, which the device owner cannot produce, and the middleware
+    # rate-limits the path; there is no session to check and nothing a caller
+    # can gain by calling it (it only removes capability).
+    ("POST", "/api/v1/license/revocation"),
     ("GET", "/api/v1/health/ready"),  # readiness probe, pre-session by design
     ("GET", "/api/v1/system/setup-status"),  # first-run bootstrap (owner creation)
     # Mobile pre-authentication (plan §5.2/§5.3): no session exists yet. The

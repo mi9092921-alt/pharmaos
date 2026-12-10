@@ -12,6 +12,7 @@ Every endpoint carries a permission dependency (CLAUDE.md mandatory rule).
 
 import asyncio
 import contextlib
+import logging
 import uuid
 from decimal import Decimal
 
@@ -26,7 +27,8 @@ from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission, user_has_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.models import InvoiceItem, Medication, MedicationPackaging, User
-from pharmaos_api.printing.escpos import send_raw
+from pharmaos_api.printing.capabilities import resolve_printer
+from pharmaos_api.printing.escpos import render_receipt, send_raw
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import (
     catalog_service,
@@ -37,6 +39,8 @@ from pharmaos_api.services import (
     receipt_service,
     sales_service,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/pos", tags=["pos"])
 
@@ -661,11 +665,36 @@ async def print_invoice(
     port = body.printer_port or cfg.printer_port
 
     open_drawer = body.open_drawer if body.open_drawer is not None else receipt.has_cash_payment
-    payload = receipt_service.to_escpos(receipt, open_drawer=open_drawer)
+    # Render through render_receipt, not build_receipt: the rendered object is
+    # the only place the missing-glyph report survives. A drug name carrying a
+    # codepoint the glyph table lacks is drawn as a visible box, so the sale and
+    # the print both still succeed, but the counter has to be told, or the box
+    # reaches the customer with nobody noticing.
+    rendered = render_receipt(
+        receipt_service.to_receipt_data(receipt),
+        open_drawer=open_drawer,
+        printer=resolve_printer(cfg.printer_model),
+    )
+    payload = rendered.payload
+    missing_glyphs = [hex(codepoint) for codepoint in sorted(rendered.unsupported)]
+    if missing_glyphs:
+        logger.warning(
+            "receipt for invoice %s printed with %d unsupported glyph(s): %s",
+            invoice_id,
+            len(missing_glyphs),
+            ", ".join(missing_glyphs),
+        )
     try:
         await asyncio.to_thread(
             send_raw, payload, host=host, port=port, timeout=cfg.printer_timeout_seconds
         )
     except OSError as exc:
         raise ApiError(ErrorCode.PRINTER_UNREACHABLE, 503) from exc
-    return success_envelope({"printed": True, "drawer": open_drawer, "bytes": len(payload)})
+    return success_envelope(
+        {
+            "printed": True,
+            "drawer": open_drawer,
+            "bytes": len(payload),
+            "missing_glyphs": missing_glyphs,
+        }
+    )

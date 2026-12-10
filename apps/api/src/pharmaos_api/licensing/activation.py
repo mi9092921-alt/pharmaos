@@ -40,6 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pharmaos_api.errors import ErrorCode
 from pharmaos_api.licensing import chain as chain_mod
+from pharmaos_api.licensing import revocation
 from pharmaos_api.licensing.canonical import iso_z
 from pharmaos_api.licensing.errors import LicensingError
 from pharmaos_api.licensing.event import LicenseClockEventV1
@@ -112,6 +113,14 @@ async def activate_license(
     async with session_factory() as session:
         row = (await session.execute(select(LicenseState).limit(1))).scalar_one_or_none()
         head = await chain_mod.current_head(session)
+
+        # --- withdrawn licence: the SAME file never comes back -----------------
+        # A revoked license_id is refused before any state is touched, so
+        # re-importing the file the customer already has cannot undo a
+        # revocation. A NEW licence id is a different licence and activates
+        # normally — that is the documented way back (licensing/revocation.py).
+        if await revocation.is_revoked(session, container.payload.license_id):
+            raise LicensingError(ErrorCode.LICENSE_REVOKED, "license_revoked")
 
         # --- keystore resolution --------------------------------------------
         clock_key = get_clock_hmac_key()

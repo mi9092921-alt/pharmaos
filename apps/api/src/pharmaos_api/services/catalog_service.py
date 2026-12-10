@@ -3,8 +3,12 @@
 Search (CLAUDE.md Arabic-search rules):
 - The user's query passes through the SAME normalize_arabic as the index —
   we call the DB function so the rules can never drift.
-- FTS (arabic_simple) first; if fewer than 3 hits, trigram fallback on the
-  normalized Arabic trade name (typos/partials). Target < 100ms.
+- Layered fallbacks live in services/catalog_search.py: FTS, then prefix,
+  substring, similarity and a bounded edit-distance sweep, each ranked by the
+  layer that found it. The Arabic variants (hamza seats, taa marbuta, alef
+  maqsura, optional spaces, Arabic-Indic digits) come from
+  services/arabic_search.py and the generated search_fold/search_squash
+  columns added in migration 20261210001200.
 
 Prices: every price change on a packaging level writes a
 medication_price_history row (old -> new, with provenance) and stamps
@@ -18,7 +22,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Select, func, select, text
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,10 +36,9 @@ from pharmaos_api.models import (
     MedicationPriceHistory,
     User,
 )
-from pharmaos_api.services import audit_service, ddi_service
+from pharmaos_api.services import audit_service, catalog_search, ddi_service
 
 MAX_PAGE_SIZE = 100
-_TRIGRAM_MIN_RESULTS = 3
 
 _MED_FIELDS = (
     "trade_name",
@@ -92,57 +95,24 @@ async def list_medications(
         )
         return list(rows), total
 
-    # --- FTS first (query normalized IN the DB — single source of the rules) ---
-    fts = (
-        _base_query()
-        .where(
-            text(
-                "search_vector @@ plainto_tsquery('arabic_simple', normalize_arabic(:q))"
-            ).bindparams(q=search)
-        )
-        .order_by(Medication.trade_name)
-        .limit(capped)
+    # --- Layered search (catalog_search): FTS first, then prefix, substring,
+    # similarity and a bounded edit-distance sweep. Each layer is its own
+    # indexed statement and the layer is the primary rank, so a real name match
+    # can never be pushed below an alphabetic coincidence. The list endpoint
+    # keeps inactive items findable (a catalog manager searches them too); the
+    # POS overlay passes active_only=True.
+    hits = await catalog_search.search_medication_ids(
+        session, query=search, limit=capped, active_only=False
     )
-    rows = list((await session.execute(fts)).scalars().all())
-
-    if len(rows) < _TRIGRAM_MIN_RESULTS:
-        # Index-served fallbacks merged in Python: one OR over DIFFERENT
-        # expressions (normalized % vs levenshtein vs raw ILIKE) cannot
-        # combine their indexes and forces a per-row-regex seq scan at
-        # catalog scale (release-prep phase 3: 264ms -> ms). The levenshtein
-        # sweep stays as the last resort for the nothing-else-matched case.
-        merged = list(rows)
-
-        async def _collect(stmt: Select[tuple[Medication]]) -> None:
-            for med in (await session.execute(stmt)).scalars():
-                if all(existing.id != med.id for existing in merged):
-                    merged.append(med)
-
-        await _collect(
-            _base_query()
-            .where(
-                text("normalize_arabic(trade_name_ar) % normalize_arabic(:q)").bindparams(q=search)
-            )
-            .limit(capped)
-        )
-        await _collect(
-            _base_query()
-            .where(text("trade_name ILIKE '%' || :q || '%'").bindparams(q=search))
-            .limit(capped)
-        )
-        if len(merged) < _TRIGRAM_MIN_RESULTS:
-            await _collect(
-                _base_query()
-                .where(
-                    text(
-                        "levenshtein_less_equal("
-                        "normalize_arabic(trade_name_ar), normalize_arabic(:q), 1) <= 1"
-                    ).bindparams(q=search)
-                )
-                .limit(capped)
-            )
-        merged.sort(key=lambda m: m.trade_name)
-        rows = merged[:capped]
+    if not hits:
+        return [], 0
+    order = {hit.medication_id: position for position, hit in enumerate(hits)}
+    rows = list(
+        (await session.execute(_base_query().where(Medication.id.in_(order.keys()))))
+        .scalars()
+        .all()
+    )
+    rows.sort(key=lambda med: order[med.id])
     return rows, len(rows)
 
 

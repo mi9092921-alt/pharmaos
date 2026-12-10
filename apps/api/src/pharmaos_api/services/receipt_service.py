@@ -31,6 +31,7 @@ from pharmaos_api.models import (
     MedicationPackaging,
     Payment,
 )
+from pharmaos_api.printing.capabilities import resolve_printer
 from pharmaos_api.printing.escpos import ReceiptData, ReceiptLine, build_receipt
 from pharmaos_api.services import config_service
 from pharmaos_api.services.compliance import ereceipt_service
@@ -256,49 +257,67 @@ async def load_invoice_receipt(session: AsyncSession, invoice_id: uuid.UUID) -> 
     )
 
 
-def to_escpos(receipt: InvoiceReceipt, *, open_drawer: bool) -> bytes:
-    """Render the loaded receipt to the ESC/POS byte stream (80mm thermal)."""
-    return build_receipt(
-        ReceiptData(
-            pharmacy_name=receipt.pharmacy_name,
-            branch_name=receipt.branch_name,
-            invoice_number=receipt.invoice_number,
-            created_at_display=receipt.created_at.strftime("%Y-%m-%d %H:%M"),
-            lines=[
-                ReceiptLine(
-                    name=line.name,
-                    quantity=line.quantity,
-                    unit_name=line.unit_name,
-                    line_total=line.line_total,
-                )
-                for line in receipt.lines
-            ],
-            subtotal=receipt.subtotal,
-            discount=receipt.discount,
-            tax=receipt.tax,
-            total=receipt.total,
-            currency_symbol=receipt.currency_symbol,
-            thank_you_message=receipt.thank_you_message,
-            address=receipt.address,
-            phone=receipt.phone,
-            license_number=receipt.license_number,
-            tax_registration_no=receipt.tax_registration_no,
-            payment_method_display=receipt.payment_method_display,
-            payment_lines=(
-                [(line.display, line.amount) for line in receipt.payment_lines]
-                if len(receipt.payment_lines) > 1
-                else []
-            ),
-            tendered=receipt.tendered,
-            change_due=receipt.change_due,
-            qr_content=receipt.qr_content,
-            eta_uuid=receipt.eta_uuid,
-            ereceipt_note=(
-                None
-                if receipt.ereceipt_state in (None, "accepted")
-                else "الإيصال الإلكتروني لم يُرسل بعد — أعد طباعة الإيصال بعد الإرسال"
-            ),
-            show_signature=receipt.show_pharmacist_signature,
+def to_receipt_data(receipt: InvoiceReceipt) -> ReceiptData:
+    """Map the loaded invoice receipt onto the printer's data model.
+
+    Split out from :func:`to_escpos` so tests (and any future preview) can see
+    the receipt's lines without going through ESC/POS encoding — Arabic lines
+    are rasterised, so their text is not in the byte stream.
+    """
+    return ReceiptData(
+        pharmacy_name=receipt.pharmacy_name,
+        branch_name=receipt.branch_name,
+        invoice_number=receipt.invoice_number,
+        created_at_display=receipt.created_at.strftime("%Y-%m-%d %H:%M"),
+        lines=[
+            ReceiptLine(
+                name=line.name,
+                quantity=line.quantity,
+                unit_name=line.unit_name,
+                line_total=line.line_total,
+            )
+            for line in receipt.lines
+        ],
+        subtotal=receipt.subtotal,
+        discount=receipt.discount,
+        tax=receipt.tax,
+        total=receipt.total,
+        currency_symbol=receipt.currency_symbol,
+        thank_you_message=receipt.thank_you_message,
+        address=receipt.address,
+        phone=receipt.phone,
+        license_number=receipt.license_number,
+        tax_registration_no=receipt.tax_registration_no,
+        payment_method_display=receipt.payment_method_display,
+        payment_lines=(
+            [(line.display, line.amount) for line in receipt.payment_lines]
+            if len(receipt.payment_lines) > 1
+            else []
         ),
+        tendered=receipt.tendered,
+        change_due=receipt.change_due,
+        qr_content=receipt.qr_content,
+        eta_uuid=receipt.eta_uuid,
+        ereceipt_note=(
+            None
+            if receipt.ereceipt_state in (None, "accepted")
+            else "الإيصال الإلكتروني لم يُرسل بعد — أعد طباعة الإيصال بعد الإرسال"
+        ),
+        show_signature=receipt.show_pharmacist_signature,
+    )
+
+
+def to_escpos(
+    receipt: InvoiceReceipt, *, open_drawer: bool, printer_model: str | None = None
+) -> bytes:
+    """Render the loaded receipt to the ESC/POS byte stream (80mm thermal).
+
+    printer_model comes from the device config (``PRINTER_MODEL``); when it is
+    absent or unrecognised the Arabic text is drawn as a raster image, which is
+    correct on every ESC/POS printer instead of a guess about firmware.
+    """
+    return build_receipt(
+        to_receipt_data(receipt),
         open_drawer=open_drawer,
+        printer=resolve_printer(printer_model),
     )

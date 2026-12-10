@@ -26,6 +26,7 @@ from pharmaos_api.middleware import (
     LoginRateLimitMiddleware,
     MaintenanceGateMiddleware,
     SecurityHeadersMiddleware,
+    TillPrinterMiddleware,
 )
 from pharmaos_api.models import User
 from pharmaos_api.routers import (
@@ -35,6 +36,7 @@ from pharmaos_api.routers import (
     cashier,
     catalog,
     catalog_pipeline,
+    catalog_trust,
     compliance,
     config,
     customers,
@@ -56,6 +58,7 @@ from pharmaos_api.routers import (
     shortages,
     stocktake,
     system_health,
+    till_printers,
     users,
 )
 from pharmaos_api.routers import (
@@ -413,6 +416,10 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     app.add_middleware(MaintenanceGateMiddleware)
     app.add_middleware(LicenseGateMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    # Till printer context: resolves the calling till's own printer for the two
+    # endpoints that print (multi-till). Added BEFORE ClientIdentityMiddleware so
+    # it runs inside it and can key on the address the gateway vouched for.
+    app.add_middleware(TillPrinterMiddleware)
     # Outermost (added last): resolves who the caller really is once, for the
     # rate limiters and for every audit row written inside the request. See
     # security/client_identity.py for the gateway trust rule.
@@ -428,8 +435,10 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     app.include_router(exchanges.router)
     app.include_router(users.router)
     app.include_router(config.router)
+    app.include_router(till_printers.router)
     app.include_router(catalog.router)
     app.include_router(catalog_pipeline.router)
+    app.include_router(catalog_trust.router)
     app.include_router(inventory.router)
     app.include_router(stocktake.router)
     app.include_router(shortages.router)

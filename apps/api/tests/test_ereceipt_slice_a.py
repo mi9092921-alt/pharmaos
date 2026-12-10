@@ -165,22 +165,23 @@ def _receipt(**overrides: object) -> escpos.ReceiptData:
 
 
 def test_the_printed_receipt_carries_the_uuid_when_accepted() -> None:
-    payload = escpos.build_receipt(
+    rendered = escpos.render_receipt(
         _receipt(eta_uuid="0f4c2b9e-1111-2222-3333-444455556666"), open_drawer=False
     )
-    assert b"0f4c2b9e-1111-2222-3333-444455556666" in payload
-    assert "الرقم الضريبي للإيصال".encode() in payload
+    assert b"0f4c2b9e-1111-2222-3333-444455556666" in rendered.payload
+    assert any("الرقم الضريبي للإيصال" in line.text for line in rendered.lines)
 
 
 def test_the_printed_receipt_says_it_was_not_sent_yet() -> None:
-    payload = escpos.build_receipt(
+    rendered = escpos.render_receipt(
         _receipt(ereceipt_note="الإيصال الإلكتروني لم يُرسل بعد"), open_drawer=False
     )
-    assert "لم يُرسل بعد".encode() in payload
+    printed = "\n".join(line.text for line in rendered.lines)
+    assert "لم يُرسل بعد" in printed
     # No UUID label on a receipt that has no UUID.
-    assert "الرقم الضريبي للإيصال".encode() not in payload
+    assert "الرقم الضريبي للإيصال" not in printed
 
 
 def test_a_plain_receipt_gains_no_eta_lines() -> None:
-    payload = escpos.build_receipt(_receipt(), open_drawer=False)
-    assert "الرقم الضريبي للإيصال".encode() not in payload
+    rendered = escpos.render_receipt(_receipt(), open_drawer=False)
+    assert all("الرقم الضريبي للإيصال" not in line.text for line in rendered.lines)

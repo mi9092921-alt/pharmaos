@@ -20,6 +20,12 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/', labelKey: 'nav.dashboard', permission: 'sales.view', ready: true },
   { href: '/pos', labelKey: 'nav.pos', permission: 'sales.create', ready: true },
   { href: '/catalog', labelKey: 'nav.catalog', permission: 'inventory.view', ready: true },
+  {
+    href: '/catalog/trust',
+    labelKey: 'nav.catalog_trust',
+    permission: 'inventory.view',
+    ready: true,
+  },
   { href: '/inventory', labelKey: 'nav.inventory', permission: 'inventory.view', ready: true },
   { href: '/stocktake', labelKey: 'nav.stocktake', permission: 'inventory.count', ready: true },
   { href: '/shortages', labelKey: 'nav.shortages', permission: 'inventory.view', ready: true },

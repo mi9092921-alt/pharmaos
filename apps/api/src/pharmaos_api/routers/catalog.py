@@ -23,7 +23,7 @@ from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.gs1 import Gs1ParseError, parse_gs1
 from pharmaos_api.models import Medication, MedicationBarcode, MedicationPackaging, User
 from pharmaos_api.security.csrf import enforce_csrf
-from pharmaos_api.services import audit_service, ddi_service
+from pharmaos_api.services import audit_service, catalog_alternatives, ddi_service
 from pharmaos_api.services import catalog_io_service as catalog_io
 from pharmaos_api.services import catalog_service as svc
 from pharmaos_api.services.financial_redaction import FINANCIAL_PERMISSION
@@ -307,6 +307,31 @@ async def delete_barcode(
     med = await svc.get_medication(session, medication_id)
     await svc.remove_barcode(session, actor=actor, med=med, barcode_id=barcode_id)
     return success_envelope({"deleted": True})
+
+
+@router.get("/catalog/medications/{medication_id}/alternatives")
+async def medication_alternatives(
+    medication_id: uuid.UUID,
+    branch_id: uuid.UUID = Query(),
+    limit: int = Query(default=5, ge=1, le=20),
+    session: AsyncSession = Depends(get_session),
+    _: None = _view,
+) -> dict[str, object]:
+    """Same active ingredient, ranked by strength and dosage form, with the
+    warning each candidate needs.
+
+    The counter use: the pack in hand is out of stock, or the strength on the
+    prescription is not the strength on the shelf. Items are ordered closest
+    first (same strength and form, then form-only difference, then unknown
+    strength, then a different strength) and every item that is not identical
+    carries `requires_warning` plus the Arabic sentence to display. Nothing here
+    is ever added to a sale — the pharmacist decides.
+    """
+    return success_envelope(
+        await catalog_alternatives.alternatives(
+            session, medication_id=medication_id, branch_id=branch_id, limit=limit
+        )
+    )
 
 
 @router.get("/catalog/units")

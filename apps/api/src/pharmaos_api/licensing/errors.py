@@ -16,6 +16,9 @@ LICENSE_HTTP_STATUS: dict[str, int] = {
     ErrorCode.LICENSE_TAMPER_DETECTED: 423,
     ErrorCode.LICENSE_STATE_ERROR: 503,
     ErrorCode.LICENSE_KEY_LOST: 423,
+    # A revoked licence is refused, not corrupted: the file is genuine and the
+    # device's state is intact, so 409 reads like "this licence is not usable".
+    ErrorCode.LICENSE_REVOKED: 409,
 }
 
 

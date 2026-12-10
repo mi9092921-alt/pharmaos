@@ -416,9 +416,15 @@ async def _abandon_interrupted(session: AsyncSession, *, checksum: str, actor: U
     for batch_id, batch_code, status in parked:
         await session.execute(
             text(
-                "UPDATE catalog_quarantine SET status = 'discarded', updated_at = NOW()"
+                # The decision columns arrived with 20261210001300: a row that leaves
+                # 'quarantined' without a person deciding it is recorded as superseded,
+                # naming who ran the import that replaced it. Anything else would put a
+                # reviewer's name on a decision nobody made.
+                "UPDATE catalog_quarantine SET status = 'discarded',"
+                " decision = 'superseded', decided_by = :u, decided_at = NOW(),"
+                " updated_by = :u, updated_at = NOW()"
                 " WHERE batch_id = :b AND status = 'quarantined'"
-            ).bindparams(b=batch_id)
+            ).bindparams(b=batch_id, u=actor.id)
         )
         await session.execute(
             text(

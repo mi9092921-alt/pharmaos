@@ -228,6 +228,10 @@ GLOBAL_PATH_IDS = {
     # branch.
     "packaging_id",
     "profile_id",  # country tax profile
+    # A held import row belongs to a catalog batch, not to a branch: catalog_quarantine
+    # has no branch_id, and the row is the source workbook's own line. The branch rule
+    # cannot scope it, so it is global master data like the product it may become.
+    "quarantine_id",
     "device_id",  # device admin is branch-independent (plan §5.2)
     "pairing_id",  # pairing request, decided by a desktop session
 }

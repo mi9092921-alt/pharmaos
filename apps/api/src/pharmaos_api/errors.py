@@ -38,6 +38,11 @@ class ErrorCode:
     CATALOG_BATCH_DUPLICATE_SOURCE = "E-CAT-008"
     CATALOG_FACT_NOT_REVIEWABLE = "E-CAT-009"
     CATALOG_BATCH_ROLLBACK_CONFLICT = "E-CAT-010"
+    # WAVE 3 / slice 3 — the quarantine review path
+    CATALOG_QUARANTINE_DECIDED = "E-CAT-011"
+    CATALOG_QUARANTINE_STILL_HELD = "E-CAT-012"
+    CATALOG_QUARANTINE_ALREADY_IN_CATALOG = "E-CAT-013"
+    CATALOG_QUARANTINE_NO_MATCH = "E-CAT-014"
     DISCOUNT_LIMIT_EXCEEDED = "E-POS-001"
     ERECEIPT_REJECTED = "E-ETA-001"
     TT_REPORT_FAILED = "E-TT-001"
@@ -85,6 +90,7 @@ class ErrorCode:
     LICENSE_STATE_ERROR = "E-LIC-007"
     LICENSE_KEY_LOST = "E-LIC-008"
     LICENSE_KEYSTORE_UNAVAILABLE = "E-LIC-009"
+    LICENSE_REVOKED = "E-LIC-010"
     DDI_ACK_REQUIRED = "E-DDI-001"
     DDI_ACK_MISMATCH = "E-DDI-002"
     DDI_PERMISSION_DENIED = "E-DDI-003"
@@ -143,6 +149,18 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.CATALOG_FACT_NOT_REVIEWABLE: "This fact cannot be reviewed in its current state.",
     ErrorCode.CATALOG_BATCH_ROLLBACK_CONFLICT: (
         "A newer released batch changed the same records; roll that one back first."
+    ),
+    ErrorCode.CATALOG_QUARANTINE_DECIDED: (
+        "This held row was already decided; a decision is not rewritten."
+    ),
+    ErrorCode.CATALOG_QUARANTINE_STILL_HELD: (
+        "This row is still held: no licence holder can be named for it."
+    ),
+    ErrorCode.CATALOG_QUARANTINE_ALREADY_IN_CATALOG: (
+        "This row names a product the catalog already holds; nothing was added or changed."
+    ),
+    ErrorCode.CATALOG_QUARANTINE_NO_MATCH: (
+        "No product in the catalog carries this name, so there is nothing to recognize."
     ),
     ErrorCode.ERECEIPT_REJECTED: "E-receipt was rejected.",
     ErrorCode.TT_REPORT_FAILED: "Track & trace report failed.",
@@ -203,6 +221,7 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.LICENSE_KEYSTORE_UNAVAILABLE: (
         "Device security keys are unavailable — restore the device keys before activating."
     ),
+    ErrorCode.LICENSE_REVOKED: ("This licence was revoked — the system is in read-only mode."),
     ErrorCode.DDI_ACK_REQUIRED: "Drug interaction acknowledgment is required before sale.",
     ErrorCode.DDI_ACK_MISMATCH: "Basket changed after acknowledgment — re-check interactions.",
     ErrorCode.DDI_PERMISSION_DENIED: "Permission denied to acknowledge drug interactions.",

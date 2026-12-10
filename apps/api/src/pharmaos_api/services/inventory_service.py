@@ -21,7 +21,7 @@ from collections.abc import Collection
 from decimal import Decimal
 from typing import Any, cast
 
-from sqlalchemy import func, select, text
+from sqlalchemy import bindparam, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
@@ -35,7 +35,12 @@ from pharmaos_api.models import (
     StockMovement,
     User,
 )
-from pharmaos_api.services import audit_service, catalog_service, pack_serial_service
+from pharmaos_api.services import (
+    audit_service,
+    catalog_search,
+    catalog_service,
+    pack_serial_service,
+)
 from pharmaos_api.services.csv_safe import csv_safe
 from pharmaos_api.services.reporting_service import CSV_MAX_ROWS, MAX_REPORT_RANGE_DAYS
 from pharmaos_api.timeutil import pharmacy_today
@@ -1188,6 +1193,41 @@ async def list_inventory(
     )
 
 
+#: Branch overlay for the POS name search: stock, shelf and what is actually
+#: sellable in this branch for the ids the ranking engine already chose. Kept as
+#: a module constant (not an f-string built at the call site) so the hardening
+#: guard has one literal to read.
+_POS_OVERLAY_SQL = """
+SELECT m.id, m.trade_name, m.trade_name_ar,
+       COALESCE(bi.cached_quantity, 0) AS cached_quantity,
+       bi.shelf_location,
+       COALESCE((
+           SELECT SUM(mb.quantity)
+           FROM medication_batches mb
+           WHERE mb.branch_id = :b
+             AND mb.medication_id = m.id
+             AND NOT mb.is_deleted
+             AND mb.status = 'active'
+             AND mb.expiry_date >= :today
+             AND mb.quantity > 0
+       ), 0) AS available_quantity
+FROM medications m
+LEFT JOIN branch_inventory bi
+  ON bi.branch_id = :b
+ AND bi.medication_id = m.id
+ AND NOT bi.is_deleted
+WHERE m.id IN :ids
+  AND NOT m.is_deleted
+  AND m.is_active
+  AND EXISTS (
+      SELECT 1 FROM medication_packaging p
+      WHERE p.medication_id = m.id
+        AND NOT p.is_deleted
+        AND p.is_sellable
+  )
+"""
+
+
 async def search_pos_catalog(
     session: AsyncSession,
     *,
@@ -1207,46 +1247,22 @@ async def search_pos_catalog(
         return []
     capped = min(max(limit, 1), MAX_PAGE_SIZE)
     today = pharmacy_today()
-    rows = (await session.execute(text("""
-                SELECT m.id, m.trade_name, m.trade_name_ar,
-                       COALESCE(bi.cached_quantity, 0) AS cached_quantity,
-                       bi.shelf_location,
-                       COALESCE((
-                           SELECT SUM(mb.quantity)
-                           FROM medication_batches mb
-                           WHERE mb.branch_id = :b
-                             AND mb.medication_id = m.id
-                             AND NOT mb.is_deleted
-                             AND mb.status = 'active'
-                             AND mb.expiry_date >= :today
-                             AND mb.quantity > 0
-                       ), 0) AS available_quantity
-                FROM medications m
-                LEFT JOIN branch_inventory bi
-                  ON bi.branch_id = :b
-                 AND bi.medication_id = m.id
-                 AND NOT bi.is_deleted
-                WHERE NOT m.is_deleted
-                  AND m.is_active
-                  AND EXISTS (
-                      SELECT 1 FROM medication_packaging p
-                      WHERE p.medication_id = m.id
-                        AND NOT p.is_deleted
-                        AND p.is_sellable
-                  )
-                  AND (
-                      m.search_vector @@ plainto_tsquery(
-                          'arabic_simple', normalize_arabic(:q)
-                      )
-                      OR normalize_arabic(coalesce(m.trade_name_ar, ''))
-                         % normalize_arabic(:q)
-                      OR m.trade_name ILIKE '%' || :q || '%'
-                      OR m.trade_name_ar ILIKE '%' || :q || '%'
-                      OR m.scientific_name ILIKE '%' || :q || '%'
-                  )
-                ORDER BY m.trade_name
-                LIMIT :lim
-                """).bindparams(b=branch_id, q=term, lim=capped, today=today))).all()
+    # The ranking lives in catalog_search (the same layers the catalog list
+    # uses); this function only overlays what belongs to the branch. Doing it in
+    # this order is what keeps a name match from being buried by stock order.
+    hits = await catalog_search.search_medication_ids(
+        session, query=term, limit=capped, active_only=True
+    )
+    if not hits:
+        return []
+    ordered_ids = [hit.medication_id for hit in hits]
+    rows = (
+        await session.execute(
+            text(_POS_OVERLAY_SQL).bindparams(bindparam("ids", expanding=True)),
+            {"b": branch_id, "ids": ordered_ids, "today": today},
+        )
+    ).all()
+    by_id = {row[0]: row for row in rows}
     return [
         {
             "medication_id": str(row[0]),
@@ -1256,7 +1272,7 @@ async def search_pos_catalog(
             "shelf_location": row[4],
             "available_quantity": str(row[5]),
         }
-        for row in rows
+        for row in (by_id[med_id] for med_id in ordered_ids if med_id in by_id)
     ]
 
 

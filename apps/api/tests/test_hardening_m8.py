@@ -154,6 +154,11 @@ def test_every_mutation_endpoint_enforces_csrf() -> None:
         ("auth", "/login"),
         ("auth", "/refresh"),
         ("license", "/activate"),
+        # Applying a revocation notice is the same shape as activation: a
+        # pre-auth allowlisted POST that only takes a vendor-signed file, so no
+        # session cookie exists for CSRF to protect. The signature is the
+        # control, and the middleware rate-limits the path like login.
+        ("license", "/revocation"),
         ("mobile_auth", "/api/v1/auth/mobile/login"),
         ("mobile_auth", "/api/v1/auth/mobile/refresh"),
         ("mobile_auth", "/api/v1/auth/mobile/logout"),

@@ -1,4 +1,4 @@
-"""Security headers + login rate limiting (CLAUDE.md security standards).
+"""Security headers, login rate limiting, the licence gate, till printer context.
 
 Rate limit: login 5/minute per client IP (in-memory sliding window — the local
 pharmacy device serves a single POS; the cloud deployment fronts this with its
@@ -7,6 +7,7 @@ own gateway limits).
 
 import contextlib
 import json
+import logging
 import re
 import time
 from collections import deque
@@ -19,11 +20,17 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from pharmaos_api import printer_context
 from pharmaos_api.config import get_settings
+from pharmaos_api.db import get_session_factory
 from pharmaos_api.errors import ApiError, ErrorCode, error_envelope
 from pharmaos_api.licensing import runtime
 from pharmaos_api.maintenance_state import is_active
+from pharmaos_api.security import client_identity
 from pharmaos_api.security.client_identity import login_bucket_key
+from pharmaos_api.services import till_printer_service
+
+logger = logging.getLogger(__name__)
 
 _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -83,6 +90,7 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
         if request.method == "POST" and path in (
             "/api/v1/auth/login",
             "/api/v1/license/activate",
+            "/api/v1/license/revocation",
         ):
             limit = get_settings().login_rate_limit_per_minute
             # Behind the till gateway every till arrives from 127.0.0.1, so the
@@ -181,12 +189,18 @@ class LicenseGateMiddleware:
         # (POST /license/activate). Every other path stays fail-closed below.
         # The 64 KiB cap still applies to /activate (enforced in step 8 via
         # _activate_with_limit); status/activate never bypass it.
-        if (path == "/api/v1/license/status" and method == "GET") or (
-            path == "/api/v1/license/activate" and method == "POST"
+        if (
+            (path == "/api/v1/license/status" and method == "GET")
+            or (path == "/api/v1/license/activate" and method == "POST")
+            or (path == "/api/v1/license/revocation" and method == "POST")
         ):
             if path == "/api/v1/license/activate":
                 await self._activate_with_limit(scope, receive, send)
                 return
+            # A signed revocation notice shares this allowlist on purpose: it is
+            # vendor-signed (so it cannot be forged by the device owner) and it
+            # only ever REMOVES capability, and a locked device is exactly when
+            # applying it matters.
             await self.app(scope, receive, send)
             return
 
@@ -293,6 +307,27 @@ class LicenseGateMiddleware:
                     error_envelope(
                         ErrorCode.LICENSE_READ_ONLY,
                         "License expired — the system is in read-only mode.",
+                    ),
+                )
+                return
+
+        # 6b. Revoked state (the owner withdrew this licence — refund, abandoned
+        # install). Enforced exactly like READ_ONLY: the pharmacy keeps reading
+        # and exporting its own data, and only a NEW licence file (a different
+        # license_id) clears it. Never a hard lock: revoking a licence must not
+        # hold a pharmacy's own records hostage.
+        elif status == runtime.STATUS_REVOKED:
+            if (
+                method in ("POST", "PUT", "PATCH", "DELETE")
+                and not (path == "/api/v1/license/activate" and method == "POST")
+                and not _read_only_control_plane(method, path)
+            ):
+                await self._send_json(
+                    send,
+                    403,
+                    error_envelope(
+                        ErrorCode.LICENSE_REVOKED,
+                        "This licence was revoked — the system is in read-only mode.",
                     ),
                 )
                 return
@@ -405,3 +440,43 @@ class LicenseGateMiddleware:
                 "body": body,
             }
         )
+
+
+# The two endpoints that actually talk to a printer (routers/pos.py). Matched by
+# path on purpose: resolving a till costs one database read, and the POS surface
+# is the hottest path in the product, so every other request keeps zero extra
+# work instead of a cache to invalidate.
+_PRINTING_PATH = re.compile(r"^/api/v1/pos/invoices/[0-9a-fA-F-]{36}/(print|receipt)/?$")
+
+
+class TillPrinterMiddleware:
+    """Bind the calling till's printer for the requests that print.
+
+    Pure ASGI, and it must run INSIDE ClientIdentityMiddleware (which is added
+    after it) so the address it keys on is the one the till gateway vouched for.
+    A lookup failure falls back to the device .env printer rather than failing
+    the request: a printer setting must never be the reason a sale cannot print.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope.get("type") != "http" or not _PRINTING_PATH.match(scope.get("path", "")):
+            await self.app(scope, receive, send)
+            return
+        identity = client_identity.current()
+        target = None
+        if identity is not None:
+            try:
+                async with get_session_factory()() as session:
+                    target = till_printer_service.target(
+                        await till_printer_service.get(session, identity.address)
+                    )
+            except Exception:  # a settings read must never break a sale
+                logger.exception("till printer lookup failed — using the device printer")
+        if target is None:
+            await self.app(scope, receive, send)
+            return
+        with printer_context.bind(target):
+            await self.app(scope, receive, send)

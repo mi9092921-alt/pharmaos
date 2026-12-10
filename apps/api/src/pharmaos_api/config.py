@@ -29,6 +29,8 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from pharmaos_api import printer_context
+
 # Dev/CI fallback when nothing else is configured (docker-compose parity).
 _DEV_DATABASE_URL = "postgresql://pharmaos:pharmaos@localhost:5432/pharmaos"
 _PRODUCTION_DATA_DIR_NAME = "PharmaOS"
@@ -189,6 +191,10 @@ class Settings(BaseSettings):
     printer_host: str | None = None
     printer_port: int = 9100
     printer_timeout_seconds: float = 5.0
+    # Printer model as sold (e.g. "XP-N160II", "RP335"). Selects the Arabic
+    # strategy in printing/capabilities.py: an unknown or unverified model
+    # renders Arabic as a raster image, which every ESC/POS printer prints.
+    printer_model: str | None = None
 
     # Backup retention (release-prep phase 2): how many newest backups the
     # daily `backup create` keeps on the device (older ones are pruned).
@@ -346,5 +352,29 @@ class Settings(BaseSettings):
 
 
 @lru_cache
-def get_settings() -> Settings:
+def _device_settings() -> Settings:
     return Settings()
+
+
+def get_settings() -> Settings:
+    """The settings ONE call sees. Two layers, in this order:
+
+    1. the device's .env — ``printer_host`` is the printer wired to the machine;
+    2. the calling till's own printer, resolved once per request by
+       ``TillPrinterMiddleware`` into ``printer_context``. A pharmacy with two
+       counters has two printers, and the second till must not print on the
+       first one's printer.
+
+    Only the printer is per-till; everything else is device-wide, so callers
+    outside a printing request get the cached settings object unchanged.
+    ``get_settings.cache_clear`` is kept (the device layer's cache) because the
+    installer, the dev tools and the tests reset settings that way.
+    """
+    base = _device_settings()
+    target = printer_context.current()
+    if target is None:
+        return base
+    return base.model_copy(update={"printer_host": target.host, "printer_port": target.port})
+
+
+get_settings.cache_clear = _device_settings.cache_clear  # type: ignore[attr-defined]

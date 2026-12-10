@@ -47,6 +47,10 @@ class AuditAction:
     CATALOG_BATCH_ROLLED_BACK = "catalog.batch_rolled_back"
     CATALOG_WORKBOOK_IMPORTED = "catalog.workbook_imported"
     CATALOG_DEMO_STOCK_PURGED = "catalog.demo_stock_purged"
+    # WAVE 3 / slice 3 — quarantine review: the decision and who made it.
+    CATALOG_QUARANTINE_ACCEPTED = "catalog.quarantine_accepted"
+    CATALOG_QUARANTINE_LINKED = "catalog.quarantine_linked"
+    CATALOG_QUARANTINE_REJECTED = "catalog.quarantine_rejected"
     BATCH_QUARANTINED = "batch.quarantined"
     CONTROLLED_SUBSTANCE_DISPENSED = "controlled_substance.dispensed"
     # Stocktake (الجرد)

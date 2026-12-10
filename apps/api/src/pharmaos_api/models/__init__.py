@@ -75,6 +75,7 @@ from pharmaos_api.models.purchasing import (
 from pharmaos_api.models.rbac import Permission, Role, RolePermission
 from pharmaos_api.models.reference import Country, Currency, TaxProfile
 from pharmaos_api.models.settings import Settings
+from pharmaos_api.models.till_printer import TillPrinter
 from pharmaos_api.models.user import User, UserBranch
 
 __all__ = [
@@ -147,6 +148,7 @@ __all__ = [
     "StocktakeSettings",
     "Supplier",
     "TaxProfile",
+    "TillPrinter",
     "TtEvent",
     "User",
     "UserBranch",
