@@ -54,26 +54,26 @@ def _row_to_dict(row: Any) -> dict[str, Any]:
     }
 
 
-_ITEM_SQL = """
+# Two whole statements, not one template: the hardening guard forbids building a
+# text() argument with .format(), and a `{where}` slot is exactly that shape. The
+# duplicated SELECT line buys an argument that is a literal at the call site.
+_ITEM_SELECT = """
 SELECT medication_id, trade_name, sellable_levels,
        identity_complete, packaging_complete, barcode_complete, price_complete,
        identity_verified, packaging_verified, barcode_verified, price_verified
 FROM catalog_item_completeness
-{where}
-ORDER BY trade_name
-LIMIT :limit OFFSET :offset
 """
+
+_ITEM_SQL_ONE = _ITEM_SELECT + "WHERE medication_id = :medication_id"
+
+_ITEM_SQL_ALL = _ITEM_SELECT + "ORDER BY trade_name\nLIMIT :limit OFFSET :offset"
 
 
 async def item_completeness(
     session: AsyncSession, *, medication_id: uuid.UUID
 ) -> dict[str, Any] | None:
     row = (
-        await session.execute(
-            text(_ITEM_SQL.format(where="WHERE medication_id = :medication_id")).bindparams(
-                medication_id=medication_id, limit=1, offset=0
-            )
-        )
+        await session.execute(text(_ITEM_SQL_ONE).bindparams(medication_id=medication_id))
     ).first()
     return _row_to_dict(row) if row is not None else None
 
@@ -166,11 +166,7 @@ async def branch_dashboard(
 async def item_rows(
     session: AsyncSession, *, limit: int = 50, offset: int = 0
 ) -> list[dict[str, Any]]:
-    rows = (
-        await session.execute(
-            text(_ITEM_SQL.format(where="")).bindparams(limit=limit, offset=offset)
-        )
-    ).all()
+    rows = (await session.execute(text(_ITEM_SQL_ALL).bindparams(limit=limit, offset=offset))).all()
     return [_row_to_dict(row) for row in rows]
 
 

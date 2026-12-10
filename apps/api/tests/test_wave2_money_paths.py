@@ -175,13 +175,32 @@ async def test_probe_parked_cart_resume_twice_and_sold_out(
         json={"invoice_id": None},
     )
     assert first.status_code == 200, first.text
+    # Same till, unfinished cart, no invoice: the re-resume is idempotent. The
+    # cart hands itself back and the claim is NOT taken twice (decision
+    # 2026-12-10, option (a)) — a second claim would double the
+    # PARKED_SALE_RESUMED audit row and let one cart be rung from two tabs.
     second = await client.post(
         f"/api/v1/pos/parked/{pid}/resume",
         params={"branch_id": str(branch.id)},
         headers={"X-CSRF-Token": env.csrf},
         json={"invoice_id": None},
     )
-    assert second.status_code in (404, 409, 422), f"a resumed cart resumed again: {second.text}"
+    assert second.status_code == 200, f"a resumed cart must hand itself back: {second.text}"
+    claimed = first.json()["data"]
+    again = second.json()["data"]
+    assert again["status"] == "resumed"
+    assert again["resumed_at"] == claimed["resumed_at"]
+    assert again["resumed_by"] == claimed["resumed_by"]
+    claims = (
+        await db_session.execute(
+            text(
+                "SELECT count(*) FROM audit_logs WHERE action = 'parked_sale.resumed' "
+                "AND entity_id = :p"
+            ),
+            {"p": uuid.UUID(pid)},
+        )
+    ).scalar_one()
+    assert claims == 1, "the idempotent re-resume wrote a second claim"
 
     # Park a fresh cart, then let the shelf empty underneath it.
     parked2 = (await _park(client, env, branch, cart)).json()["data"]

@@ -222,6 +222,11 @@ GLOBAL_PATH_IDS = {
     "barcode_id",
     "supplier_id",
     "category_id",
+    # Catalog pack identity is global master data (catalog_pack_identities has no
+    # branch_id). The branch scope on /catalog/packaging/{packaging_id}/prices is
+    # its branch_id QUERY param, which the branch sweep below refuses for a foreign
+    # branch.
+    "packaging_id",
     "profile_id",  # country tax profile
     "device_id",  # device admin is branch-independent (plan §5.2)
     "pairing_id",  # pairing request, decided by a desktop session
