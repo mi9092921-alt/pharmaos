@@ -103,8 +103,13 @@ async def get_current_user(request: Request, session: AsyncSession = Depends(get
         mobile_user = await mobile_auth.resolve_mobile_session(session, payload)
     else:
         payload = decode_token(_extract_access_token(request), expected_type="access")
-        if payload.get("aud") == MOBILE_AUDIENCE:
+        if payload.get("aud") is not None:
             # A mobile token must never authorize a web route (plan §5.1, G5).
+            # ANY audience is refused, not just an exact "pharmaos-mobile": an
+            # equality check let "pharmaos-mobile ", "PHARMAOS-MOBILE",
+            # "pharmaos-mobile-x" and a list-valued aud through as web bearers.
+            # The web pair carries no aud claim at all, so a token that has one
+            # was minted for another surface.
             raise ApiError(ErrorCode.UNAUTHORIZED, 401)
         web_user = await get_active_user_by_id(session, uuid.UUID(payload["sub"]))
         if web_user is None or payload.get("token_version") != web_user.token_version:

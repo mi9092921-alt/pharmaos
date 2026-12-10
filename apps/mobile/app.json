@@ -17,8 +17,7 @@
       "expo-secure-store",
       "expo-localization",
       "expo-status-bar",
-      "./plugins/withPharmaOsTrust",
-      "./modules/pharmaos-device"
+      "./plugins/withPharmaOsTrust"
     ],
     "experiments": {
       "typedRoutes": true

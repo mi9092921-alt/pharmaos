@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pharmaos_api.audit import AUDITED_OPERATIONS
 from pharmaos_api.models import AuditLog
 from pharmaos_api.models.user import User
+from pharmaos_api.security import client_identity
 
 
 def _validate_action(action: str) -> None:
@@ -41,6 +42,12 @@ def _build_entry(
     ip_address: str | None,
     metadata: dict[str, Any] | None,
 ) -> AuditLog:
+    if ip_address is None:
+        # A row written inside a request carries the real client address (the
+        # till gateway's vouched address when there is one). Rows written from
+        # background work have no request and stay NULL rather than claiming
+        # 127.0.0.1.
+        ip_address = client_identity.effective_address()
     return AuditLog(
         action=action,
         actor_user_id=actor.id if actor is not None else None,

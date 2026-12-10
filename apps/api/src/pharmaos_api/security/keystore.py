@@ -18,6 +18,7 @@ on production devices).
 import contextlib
 import logging
 import os
+import secrets
 from pathlib import Path
 
 import keyring
@@ -39,6 +40,10 @@ CLOCK_HMAC_KEY_NAME = "LICENSE_CLOCK_HMAC_KEY"
 # .env. Generated once by the first-run wizard, bundled (encrypted) inside
 # every backup's keys.json so cross-device recovery is self-contained.
 DB_PASSWORD_NAME = "DB_PASSWORD"  # noqa: S105  (a keystore entry NAME, not a password)
+# Shared secret the till gateway presents on every proxied request
+# (docs/multi-till-lan-design-ar.md): the API believes X-PharmaOS-Till-Client
+# only when this token matches. Generated on first use, never printed.
+TILL_GATEWAY_TOKEN_NAME = "TILL_GATEWAY_TOKEN"  # noqa: S105  (a keystore entry NAME)
 # Marker distinguishing an OWNER-IMPORTED recovery key from one auto-generated
 # by a local backup: restore refuses to guess between them (decision 10).
 BACKUP_KEY_IMPORTED_FLAG = "BACKUP_KEY_IMPORTED"
@@ -307,6 +312,21 @@ def get_db_password() -> str | None:
 
 def set_db_password(password: str) -> None:
     set_secret(DB_PASSWORD_NAME, password)
+
+
+def get_till_gateway_token() -> str | None:
+    """The till-gateway shared secret, or None when it was never created."""
+    return get_secret(TILL_GATEWAY_TOKEN_NAME)
+
+
+def ensure_till_gateway_token() -> str:
+    """Return the gateway secret, generating it once on first use."""
+    existing = get_till_gateway_token()
+    if existing:
+        return existing
+    token = secrets.token_urlsafe(32)
+    set_secret(TILL_GATEWAY_TOKEN_NAME, token)
+    return token
 
 
 def delete_secret(name: str) -> None:

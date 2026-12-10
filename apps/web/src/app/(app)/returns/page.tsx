@@ -14,7 +14,7 @@ import {
   Tabs,
 } from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   ApiRequestError,
@@ -106,6 +106,11 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
   const [refundMethod, setRefundMethod] = useState<RefundMethod>('cash');
   const [created, setCreated] = useState<ReturnDetail | null>(null);
 
+  // Keyboard model for the counter: after a lookup the cursor lands on the
+  // first returnable line, Enter walks the lines and then opens the confirm.
+  // A one-line return is therefore lookup → Enter → qty → Enter → Enter.
+  const qtyRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
   const lookupMut = useMutation({
     mutationFn: () => lookupInvoiceForReturn(branchId, invoiceNumber.trim()),
     onSuccess: (data) => {
@@ -143,6 +148,28 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
   });
 
   const totalQty = Object.values(quantities).reduce((sum, v) => sum + (Number(v) || 0), 0);
+
+  const returnableIds = (invoice?.lines ?? [])
+    .filter((l) => Number(l.returnable_qty) > 0)
+    .map((l) => l.invoice_item_id);
+  const firstReturnableId = returnableIds[0] ?? null;
+
+  // Focus the first line as soon as an invoice loads, so the cashier types the
+  // quantity without reaching for the mouse.
+  useEffect(() => {
+    if (!firstReturnableId) return;
+    qtyRefs.current[firstReturnableId]?.focus();
+  }, [firstReturnableId]);
+
+  const focusNextReturnable = (fromId: string) => {
+    const at = returnableIds.indexOf(fromId);
+    const next = returnableIds[at + 1];
+    if (next) {
+      qtyRefs.current[next]?.focus();
+      return;
+    }
+    if (totalQty > 0 && !createMut.isPending) setConfirmCreate(true);
+  };
   // Estimated credit-note total for the confirmation dialog (server total is
   // authoritative after creation — this is a display-only heads-up).
   const estTotal = Object.entries(quantities).reduce((sum, [itemId, q]) => {
@@ -248,6 +275,9 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
                           <td className="p-2 tabular-nums text-slate-800">{line.returnable_qty}</td>
                           <td className="p-2">
                             <Input
+                              ref={(el) => {
+                                qtyRefs.current[line.invoice_item_id] = el;
+                              }}
                               className="w-24"
                               inputMode="decimal"
                               disabled={!canReturn || max <= 0}
@@ -258,6 +288,12 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
                                   [line.invoice_item_id]: e.target.value,
                                 }))
                               }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  focusNextReturnable(line.invoice_item_id);
+                                }
+                              }}
                               placeholder="0"
                             />
                           </td>

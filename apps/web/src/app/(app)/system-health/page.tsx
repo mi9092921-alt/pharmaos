@@ -1,246 +1,350 @@
 'use client';
 
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  QueryState,
-  Select,
-  Spinner,
-} from '@pharmaos/ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Spinner } from '@pharmaos/ui';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
 
-import { getHealthDetails, type HealthStatus, listInventoryBranches } from '@/lib/api';
+import { getOperationalHealth, type OperationalHealth } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
-import { formatApiErrorMessage, t } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 
-const TONE: Record<HealthStatus, 'success' | 'warning' | 'danger' | 'neutral'> = {
-  ok: 'success',
-  warning: 'warning',
-  critical: 'danger',
-  unknown: 'neutral',
-};
+/** Owner-facing operational health (Wave 1 §5).
+ *
+ * Every number here comes from one read-only API call that needs no internet:
+ * database state, both backup destinations, disk, the two external queues (ETA
+ * e-receipts, EDA track & trace), the printer, the app version and the newest
+ * operational errors. The point is that the owner can answer "is my pharmacy's
+ * system healthy?" without calling support. */
 
-const GIB = 1024 ** 3;
-
-function StatusBadge({ status }: { status: HealthStatus }) {
-  return <Badge tone={TONE[status]}>{t(`health.status_${status}`)}</Badge>;
+function formatBytes(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let size = value;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size.toFixed(size >= 10 || unit === 0 ? 0 : 1)} ${units[unit]}`;
 }
 
-function Section({
-  title,
-  status,
-  children,
-}: {
-  title: string;
-  status: HealthStatus;
-  children: React.ReactNode;
-}) {
+function formatHours(value: number | null | undefined): string {
+  if (value === null || value === undefined) return '—';
+  if (value < 1) return `${Math.round(value * 60)} ${t('health.minutes_short')}`;
+  return `${value.toFixed(1)} ${t('health.hours_short')}`;
+}
+
+function StateBadge({ ok, label }: { ok: boolean; label: string }) {
+  return <Badge tone={ok ? 'success' : 'danger'}>{label}</Badge>;
+}
+
+function Row({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-4 border-b border-slate-100 py-2 text-sm last:border-0">
+      <span className="text-slate-500">{label}</span>
+      <span className="text-end font-medium text-slate-800">{value}</span>
+    </div>
+  );
+}
+
+function BackupCard({ data }: { data: OperationalHealth['backup'] }) {
+  const primary = data.primary;
+  const secondary = data.secondary;
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle>{title}</CardTitle>
-        <StatusBadge status={status} />
+      <CardHeader>
+        <CardTitle>{t('health.backup')}</CardTitle>
+        <StateBadge ok={data.state === 'ok'} label={t(`health.backup_state_${data.state}`)} />
       </CardHeader>
-      <CardContent className="space-y-1 text-sm text-slate-700">{children}</CardContent>
+      <CardContent>
+        <Row
+          label={t('health.backup_last_job')}
+          value={
+            data.last_job?.completed_at
+              ? `${formatDateTime(data.last_job.completed_at)} (${data.last_job.status ?? '—'})`
+              : t('health.backup_never')
+          }
+        />
+        <Row
+          label={t('health.backup_newest')}
+          value={primary.newest_file ? primary.newest_file : t('health.backup_never')}
+        />
+        <Row label={t('health.backup_age')} value={formatHours(primary.newest_age_hours)} />
+        <Row
+          label={t('health.backup_checksum')}
+          value={
+            primary.newest_checksum_ok === null ? (
+              '—'
+            ) : (
+              <StateBadge
+                ok={primary.newest_checksum_ok}
+                label={t(primary.newest_checksum_ok ? 'health.ok' : 'health.corrupt')}
+              />
+            )
+          }
+        />
+        <Row
+          label={t('health.backup_secondary')}
+          value={
+            secondary
+              ? `${secondary.path} — ${secondary.backup_count} (${formatHours(
+                  secondary.newest_age_hours,
+                )})`
+              : t('health.backup_secondary_none')
+          }
+        />
+        {data.issues.length > 0 && (
+          <ul className="mt-3 space-y-1 rounded-[var(--radius-md)] bg-amber-50 p-3 text-xs text-amber-900">
+            {data.issues.map((issue) => (
+              <li key={issue.code}>
+                <span className="font-semibold">{t(`health.issue_${issue.code}`)}</span>
+                {issue.detail ? ` — ${issue.detail}` : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
     </Card>
   );
 }
 
-/** Operational health for the owner (WAVE 1 / R-07). Everything shown comes
- * from GET /system/health-details; a section the API could not measure says
- * "unknown" — it is never painted green, and the printer is only ever
- * "configured", never "working". */
 export default function SystemHealthPage() {
-  const [branchId, setBranchId] = useState('');
-  const branchesQuery = useQuery({ queryKey: ['inv-branches'], queryFn: listInventoryBranches });
-  const branches = branchesQuery.data ?? [];
-  useEffect(() => {
-    const first = branches[0];
-    if (!branchId && first) setBranchId(first.id);
-  }, [branches, branchId]);
-
-  const healthQuery = useQuery({
-    queryKey: ['system-health', branchId],
-    queryFn: () => getHealthDetails(branchId),
-    enabled: !!branchId,
+  const query = useQuery({
+    queryKey: ['operational-health'],
+    queryFn: getOperationalHealth,
     refetchInterval: 60_000,
   });
 
-  if (branchesQuery.isLoading) {
+  if (query.isLoading) {
     return (
       <div className="flex justify-center py-16">
         <Spinner />
       </div>
     );
   }
-  if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+  if (query.isError || !query.data) {
+    return (
+      <div className="space-y-4 py-10 text-center">
+        <p className="text-slate-600">{t('health.load_error')}</p>
+        <Button onClick={() => void query.refetch()}>{t('health.refresh')}</Button>
+      </div>
+    );
   }
 
-  const data = healthQuery.data;
+  const data = query.data;
+  const dbOk = data.database.status === 'ready';
+  const external = data.external_operations;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-900">{t('health.title')}</h1>
           <p className="text-sm text-slate-500">{t('health.subtitle')}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void healthQuery.refetch()}
-            disabled={healthQuery.isFetching}
-          >
+        <div className="flex items-center gap-3">
+          <StateBadge ok={data.overall === 'ok'} label={t(`health.overall_${data.overall}`)} />
+          <Button variant="outline" onClick={() => void query.refetch()}>
             {t('health.refresh')}
           </Button>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
         </div>
       </div>
 
-      <QueryState
-        isLoading={healthQuery.isLoading}
-        isError={healthQuery.isError}
-        onRetry={() => void healthQuery.refetch()}
-        errorText={healthQuery.error ? formatApiErrorMessage(healthQuery.error) : ''}
-        retryLabel={t('common.retry')}
-        isEmpty={!data}
-        emptyText={t('health.status_unknown')}
-      >
-        {data && (
-          <div className="space-y-4">
-            <Card>
-              <CardContent className="flex flex-wrap items-center gap-4 pt-4">
-                <span className="font-semibold">{t('health.overall')}</span>
-                <StatusBadge status={data.overall} />
-                <span className="text-xs text-slate-500">
-                  {t('health.version')}: {data.app_version} · {t('health.generated')}:{' '}
-                  {formatDateTime(data.generated_at)}
-                </span>
-              </CardContent>
-            </Card>
+      {data.verdicts.length > 0 && (
+        <div className="rounded-[var(--radius-md)] border border-warning/40 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="mb-1 font-semibold">{t('health.attention')}</p>
+          <ul className="space-y-1">
+            {data.verdicts.map((verdict, index) => (
+              <li key={`${verdict.code}-${index}`}>
+                {t(`health.verdict_${verdict.code}`)} {verdict.detail ? `— ${verdict.detail}` : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
-            <Section title={t('health.sec_database')} status={data.sections.database.status}>
-              {data.sections.database.latency_ms !== null && (
-                <p>{t('health.db_latency', { ms: data.sections.database.latency_ms })}</p>
-              )}
-              {data.sections.database.schema_version && (
-                <p dir="ltr" className="text-start">
-                  {t('health.db_schema', { version: data.sections.database.schema_version })}
-                </p>
-              )}
-              {data.sections.database.schema_matches_app === false && (
-                <p className="font-semibold text-danger">{t('health.db_schema_mismatch')}</p>
-              )}
-            </Section>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('health.database')}</CardTitle>
+            <StateBadge
+              ok={dbOk}
+              label={t(dbOk ? 'health.database_ready' : 'health.database_unavailable')}
+            />
+          </CardHeader>
+          <CardContent>
+            <Row
+              label={t('health.schema')}
+              value={`${data.database.schema_version ?? '—'} / ${
+                data.database.expected_schema ?? '—'
+              }`}
+            />
+            <Row
+              label={t('health.latency')}
+              value={data.database.latency_ms === null ? '—' : `${data.database.latency_ms} ms`}
+            />
+            {data.database.reason && (
+              <Row label={t('health.reason')} value={data.database.reason} />
+            )}
+          </CardContent>
+        </Card>
 
-            <Section title={t('health.sec_backup')} status={data.sections.backup.status}>
-              {data.sections.backup.newest_verified_file ? (
-                <>
-                  <p dir="ltr" className="text-start">
-                    {t('health.backup_newest', { file: data.sections.backup.newest_verified_file })}
-                  </p>
-                  {data.sections.backup.newest_age_hours !== null && (
-                    <p>
-                      {t('health.backup_age', { hours: data.sections.backup.newest_age_hours })}
-                    </p>
+        <BackupCard data={data.backup} />
+
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('health.disk')}</CardTitle>
+            <StateBadge
+              ok={(data.disk.backups.free_bytes ?? 0) >= data.disk.min_free_bytes}
+              label={t('health.disk_state')}
+            />
+          </CardHeader>
+          <CardContent>
+            <Row
+              label={t('health.disk_data')}
+              value={`${formatBytes(data.disk.data.free_bytes)} / ${formatBytes(
+                data.disk.data.total_bytes,
+              )} (${data.disk.data.free_percent ?? '—'}%)`}
+            />
+            <Row
+              label={t('health.disk_backups')}
+              value={`${formatBytes(data.disk.backups.free_bytes)} / ${formatBytes(
+                data.disk.backups.total_bytes,
+              )} (${data.disk.backups.free_percent ?? '—'}%)`}
+            />
+            {data.disk.secondary && (
+              <Row
+                label={t('health.disk_secondary')}
+                value={`${formatBytes(data.disk.secondary.free_bytes)} (${
+                  data.disk.secondary.free_percent ?? '—'
+                }%)`}
+              />
+            )}
+            <Row label={t('health.disk_minimum')} value={formatBytes(data.disk.min_free_bytes)} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('health.external_ops')}</CardTitle>
+            <StateBadge
+              ok={external.total_pending === 0}
+              label={t('health.external_pending', { count: external.total_pending })}
+            />
+          </CardHeader>
+          <CardContent>
+            <Row
+              label={t('health.eta_queue')}
+              value={`${external.ereceipt.pending} / ${external.ereceipt.failed}`}
+            />
+            <Row
+              label={t('health.eda_queue')}
+              value={`${external.tt_events.pending} / ${external.tt_events.failed}`}
+            />
+            {external.ereceipt.last_error && (
+              <Row label={t('health.last_error')} value={external.ereceipt.last_error} />
+            )}
+            {external.tt_events.last_error && (
+              <Row label={t('health.last_error')} value={external.tt_events.last_error} />
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('health.services')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Row
+              label="ETA"
+              value={
+                <span className="flex items-center gap-2">
+                  {t(`health.mode_${data.services.eta.mode}`)}
+                  {data.services.eta.fail_closed_active && (
+                    <Badge tone="danger">{t('health.fail_closed')}</Badge>
                   )}
-                </>
-              ) : (
-                <p className="font-semibold text-danger">{t('health.backup_never')}</p>
+                </span>
+              }
+            />
+            <Row
+              label="EDA"
+              value={
+                <span className="flex items-center gap-2">
+                  {t(`health.mode_${data.services.eda.mode}`)}
+                  {data.services.eda.fail_closed_active && (
+                    <Badge tone="danger">{t('health.fail_closed')}</Badge>
+                  )}
+                </span>
+              }
+            />
+            <p className="pt-2 text-xs leading-6 text-slate-500">{data.services.eta.detail}</p>
+            <p className="text-xs leading-6 text-slate-500">{data.services.eda.detail}</p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('health.printer')}</CardTitle>
+            <StateBadge
+              ok={!data.printer.configured || data.printer.reachable === true}
+              label={t(
+                !data.printer.configured
+                  ? 'health.printer_not_configured'
+                  : data.printer.reachable
+                    ? 'health.reachable'
+                    : 'health.unreachable',
               )}
-              {data.sections.backup.last_job?.status === 'failure' && (
-                <p className="text-danger">
-                  {t('health.backup_last_failed', {
-                    error: data.sections.backup.last_job.error ?? '—',
-                  })}
-                </p>
-              )}
-              <p>
-                {t(
-                  data.sections.backup.secondary_configured
-                    ? 'health.backup_secondary_yes'
-                    : 'health.backup_secondary_no',
-                )}
-              </p>
-            </Section>
+            />
+          </CardHeader>
+          <CardContent>
+            <Row
+              label={t('health.printer_address')}
+              value={data.printer.configured ? `${data.printer.host}:${data.printer.port}` : '—'}
+            />
+            {data.printer.detail && <Row label={t('health.detail')} value={data.printer.detail} />}
+          </CardContent>
+        </Card>
 
-            <Section title={t('health.sec_disk')} status={data.sections.disk.status}>
-              {data.sections.disk.volumes.map((v) => (
-                <p key={v.path} dir="ltr" className="text-start">
-                  {v.free_bytes === undefined
-                    ? t('health.disk_unreadable', { path: v.path })
-                    : t('health.disk_free', {
-                        path: v.path,
-                        free_gb: (v.free_bytes / GIB).toFixed(1),
-                        percent: (v.free_percent ?? 0).toFixed(1),
-                      })}
-                </p>
-              ))}
-              <p className="text-xs text-slate-500">
-                {t('health.disk_limit', {
-                  gb: (data.sections.disk.min_free_bytes / GIB).toFixed(0),
-                  percent: data.sections.disk.min_free_percent,
-                })}
-              </p>
-            </Section>
+        <Card>
+          <CardHeader>
+            <CardTitle>{t('health.app')}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Row label={t('health.version')} value={data.app.version} />
+            <Row label={t('health.environment')} value={data.app.environment} />
+            <Row label={t('health.uptime')} value={formatHours(data.app.uptime_seconds / 3600)} />
+          </CardContent>
+        </Card>
+      </div>
 
-            <Section title={t('health.sec_compliance')} status={data.sections.compliance.status}>
-              {(['ereceipt', 'tt'] as const).map((key) => {
-                const q = data.sections.compliance[key];
-                if (!q) return null;
-                return (
-                  <p key={key}>
-                    <span className="font-semibold">{t(`health.${key}`)}:</span>{' '}
-                    {t('health.queue_line', { pending: q.pending, failed: q.failed })}
-                    {q.simulated && (
-                      <Badge tone="warning" className="ms-2">
-                        {t('health.simulated')}
-                      </Badge>
-                    )}
-                  </p>
-                );
-              })}
-            </Section>
-
-            <Section title={t('health.sec_alerts')} status={data.sections.alerts.status}>
-              {Object.keys(data.sections.alerts.active_by_severity ?? {}).length === 0 ? (
-                <p>{t('health.alerts_none')}</p>
-              ) : (
-                Object.entries(data.sections.alerts.active_by_severity ?? {}).map(
-                  ([severity, count]) => (
-                    <p key={severity}>
-                      {t(`alerts.severity_${severity}`)}: {count}
-                    </p>
-                  ),
-                )
-              )}
-            </Section>
-
-            <Section title={t('health.sec_printer')} status={data.sections.printer.status}>
-              <p>
-                {t(
-                  data.sections.printer.configured
-                    ? 'health.printer_configured'
-                    : 'health.printer_not_configured',
-                )}
-              </p>
-            </Section>
-          </div>
-        )}
-      </QueryState>
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('health.recent_errors')}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {data.recent_errors.length === 0 ? (
+            <p className="text-sm text-slate-500">{t('health.no_errors')}</p>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-xs text-slate-500">
+                  <th className="py-1 text-start">{t('health.error_time')}</th>
+                  <th className="py-1 text-start">{t('health.error_action')}</th>
+                  <th className="py-1 text-start">{t('health.error_message')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.recent_errors.map((row, index) => (
+                  <tr key={`${row.at}-${index}`} className="border-t border-slate-100">
+                    <td className="py-1 text-slate-500">{row.at ? formatDateTime(row.at) : '—'}</td>
+                    <td className="py-1 font-medium">{row.action}</td>
+                    <td className="py-1 text-slate-600">{row.message ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

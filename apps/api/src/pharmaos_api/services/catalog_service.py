@@ -19,10 +19,12 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Select, func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
+from pharmaos_api.medication_names import medication_name_key
 from pharmaos_api.models import (
     Medication,
     MedicationBarcode,
@@ -229,15 +231,59 @@ def _apply_fields(med: Medication, values: dict[str, Any]) -> list[str]:
     return changed
 
 
+async def _ensure_name_free(
+    session: AsyncSession, *, name_key: str, exclude_id: uuid.UUID | None = None
+) -> None:
+    """Refuse a trade name another live medication already owns.
+
+    The partial unique index on name_key is the last line of defence; this check
+    is what turns the collision into a named error instead of a raw unique
+    violation. Both run: the check alone cannot survive two concurrent writers,
+    and the index alone cannot say what went wrong.
+    """
+    stmt = select(Medication.id).where(
+        Medication.name_key == name_key, Medication.is_deleted.is_(False)
+    )
+    if exclude_id is not None:
+        stmt = stmt.where(Medication.id != exclude_id)
+    if (await session.execute(stmt)).scalar_one_or_none() is not None:
+        raise ApiError(
+            ErrorCode.TRADE_NAME_TAKEN,
+            409,
+            message="Another medication already uses this trade name.",
+        )
+
+
+def _is_name_key_violation(exc: IntegrityError) -> bool:
+    """True when the unique violation came from the name_key index."""
+    return "uq_medications_name_key" in str(exc.orig)
+
+
 async def create_medication(
     session: AsyncSession, *, actor: User, values: dict[str, Any]
 ) -> Medication:
     if not values.get("trade_name"):
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="trade_name is required.")
-    med = Medication(trade_name=values["trade_name"], created_by=actor.id, updated_by=actor.id)
+    name_key = medication_name_key(values["trade_name"])
+    await _ensure_name_free(session, name_key=name_key)
+    med = Medication(
+        trade_name=values["trade_name"],
+        name_key=name_key,
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
     _apply_fields(med, values)
     session.add(med)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        if _is_name_key_violation(exc):
+            raise ApiError(
+                ErrorCode.TRADE_NAME_TAKEN,
+                409,
+                message="Another medication already uses this trade name.",
+            ) from exc
+        raise
     await ddi_service.sync_medication_ingredients_from_catalog(session, med, actor_id=actor.id)
     await session.commit()
     await session.refresh(med)
@@ -247,6 +293,14 @@ async def create_medication(
 async def update_medication(
     session: AsyncSession, *, actor: User, med: Medication, values: dict[str, Any]
 ) -> Medication:
+    # The duplicate check runs BEFORE the rename is applied to the object: the
+    # query inside it autoflushes, and a trade_name already set on the instance
+    # would go out with the new key and hit the index as a raw IntegrityError
+    # instead of the named error this is here to produce.
+    if values.get("trade_name") is not None:
+        new_key = medication_name_key(values["trade_name"])
+        if new_key != med.name_key:
+            await _ensure_name_free(session, name_key=new_key, exclude_id=med.id)
     changed = _apply_fields(med, values)
     if changed:
         med.updated_by = actor.id

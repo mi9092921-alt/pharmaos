@@ -80,6 +80,26 @@ def runtime_env_file() -> Path:
     return Path(raw).expanduser() if raw else Path(".env")
 
 
+# Hosts that mean "every interface". A comparison set, not a bind address.
+_WILDCARD_LISTEN_HOSTS = frozenset({"", "0.0.0.0", "::", "[::]", "*"})  # noqa: S104
+
+
+def listen_parts(value: str) -> tuple[str, int | None]:
+    """Split a Caddy listen address into (host, port); an empty host means all."""
+    text = (value or "").strip()
+    if not text:
+        return "", None
+    host, sep, port = text.rpartition(":")
+    if not sep:
+        return text.lower(), None
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    try:
+        return host.lower(), int(port)
+    except ValueError:
+        return host.lower(), None
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore")
 
@@ -119,6 +139,24 @@ class Settings(BaseSettings):
     # Bind address — CLAUDE.md security: local API listens on 127.0.0.1 ONLY.
     api_host: str = "127.0.0.1"
     api_port: int = 8000
+
+    # --- Multi-till gateway (opt-in; docs/multi-till-lan-design-ar.md) -------
+    # Off by default: one till on the pharmacy machine, API on 127.0.0.1.
+    # Turning this on does NOT move the API off loopback. The only LAN-facing
+    # process is Caddy, the same TLS terminator the mobile path already uses;
+    # it proxies to the local web server, which proxies /api/v1 to the
+    # loopback API. A pharmacy with two tills opens two browsers at
+    # https://<server-lan-ip>:8443 instead of installing a second stack.
+    till_gateway_enabled: bool = False
+    #: Caddy listen address for the till gateway. Deliberately NOT :8443: that
+    #: is the mobile gateway's port, and two gateways cannot share a socket.
+    till_gateway_listen: str = ":9443"
+    #: The local web server (Next.js standalone) the gateway proxies to.
+    till_web_upstream: str = "127.0.0.1:3000"
+    #: Comma-separated CIDRs/IPs allowed to reach the counter surface. Empty
+    #: means nobody (fail-closed): an enabled gateway with no allowlist must
+    #: serve no till rather than every device on the pharmacy Wi-Fi.
+    till_allowed_cidrs: str = ""
 
     # JWT (CLAUDE.md mandatory settings)
     jwt_algorithm: str = "RS256"
@@ -162,11 +200,18 @@ class Settings(BaseSettings):
     # existing database (R-05). On failure the migrations are NOT applied.
     # Turning it off is an explicit, logged operator decision.
     pre_migration_backup: bool = True
+    # Wave 1 §2: the device refuses to stay quiet about a nearly-full disk or
+    # an ageing backup. Both are operator-tunable and non-secret.
+    disk_free_min_bytes: int = 2 * 1024 * 1024 * 1024  # 2 GiB
+    backup_max_age_hours: float = 36.0
 
     # --- Mobile gateway (plan §4.3, §5.2) -----------------------------------
     #: The LAN URL the phone dials (Caddy terminates TLS on :8443). Empty until
     #: M0ب provisions the gateway; pairing cannot build a QR before it is set.
     mobile_gateway_url: str = ""
+    #: Caddy listen address for the mobile gateway. Checked against
+    #: TILL_GATEWAY_LISTEN so the two gateways can never bind the same socket.
+    mobile_gateway_listen: str = ":8443"
     #: PEM file of the PharmaOS root certificate the phone must pin.
     mobile_root_cert_path: Path | None = None
     # Local offline DDI package. Empty means the API reports the check as
@@ -223,6 +268,33 @@ class Settings(BaseSettings):
         return self.pharmaos_env == "production"
 
     @model_validator(mode="after")
+    def _gateways_must_not_share_an_address(self) -> "Settings":
+        """The till gateway and the mobile gateway need different sockets.
+
+        Both used to default to :8443, so a pharmacy that enabled the till
+        gateway either failed to bind or silently took over the phone surface.
+        Fail at config load, naming both settings, rather than at start-up.
+        """
+        if not self.till_gateway_enabled:
+            return self
+        till_host, till_port = listen_parts(self.till_gateway_listen)
+        mobile_host, mobile_port = listen_parts(self.mobile_gateway_listen)
+        if till_port is None or mobile_port is None or till_port != mobile_port:
+            return self
+        if (
+            till_host in _WILDCARD_LISTEN_HOSTS
+            or mobile_host in _WILDCARD_LISTEN_HOSTS
+            or till_host == mobile_host
+        ):
+            raise ConfigError(
+                f"TILL_GATEWAY_LISTEN ({self.till_gateway_listen!r}) and "
+                f"MOBILE_GATEWAY_LISTEN ({self.mobile_gateway_listen!r}) would bind "
+                "the same address. Give them different ports "
+                "(defaults: till :9443, mobile :8443)."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _refuse_insecure_cookies_when_exposed(self) -> "Settings":
         """F-009: a production API reachable beyond loopback must serve session
         cookies as Secure. The on-device build (127.0.0.1, plain HTTP) is the
@@ -235,6 +307,20 @@ class Settings(BaseSettings):
             raise ConfigError(
                 f"COOKIE_SECURE must be true in production when API_HOST ({self.api_host!r}) "
                 "is not a loopback address (the session would travel over plain HTTP)."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _till_gateway_needs_secure_cookies(self) -> "Settings":
+        """A till session crosses the pharmacy LAN, so it must be Secure.
+
+        Same reasoning as F-009 below, one hop out: the API still sits on
+        loopback, but the browser that holds the cookie is on another machine.
+        """
+        if self.till_gateway_enabled and not self.cookie_secure:
+            raise ConfigError(
+                "COOKIE_SECURE must be true when TILL_GATEWAY_ENABLED is set "
+                "(the till session crosses the LAN)."
             )
         return self
 

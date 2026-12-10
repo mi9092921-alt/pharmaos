@@ -18,6 +18,7 @@ from decimal import Decimal
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.config import get_settings as get_app_settings
@@ -171,6 +172,9 @@ class SaleIn(BaseModel):
     customer_id: uuid.UUID | None = None
     # P2-M5 (review C3): loyalty points to redeem as a discount (needs customer_id).
     redeem_points: int = Field(default=0, ge=0, le=10_000_000)
+    # Feature 2: a cashier-granted discount on this sale, in currency. The branch
+    # setting max_discount_percent caps it; 0 (the schema default) allows none.
+    manual_discount: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
     # DDI-M5: single-use acknowledgment token bound to check_hash.
     ddi_ack_token: str | None = Field(default=None, max_length=128)
     # F-004: client-generated retry key; a repeat returns the original invoice.
@@ -452,36 +456,45 @@ async def create_sale(
             422,
             message="Send either payment_method or payments, not both.",
         )
-    invoice = await sales_service.create_sale(
-        session,
-        branch_id=body.branch_id,
-        lines=[
-            sales_service.SaleLine(
-                quantity=x.quantity,
-                barcode=x.barcode,
-                medication_id=x.medication_id,
-                packaging_id=x.packaging_id,
-                prescription_item_id=x.prescription_item_id,
-            )
-            for x in body.lines
-        ],
-        cashier=current_user,
-        payment_method=body.payment_method or "cash",
-        payments=(
-            [sales_service.PaymentLine(method=p.method, amount=p.amount) for p in body.payments]
-            if body.payments is not None
-            else None
-        ),
-        tendered=body.tendered,
-        expected_total=body.expected_total,
-        serials=body.serials,
-        customer_id=body.customer_id,
-        redeem_points=body.redeem_points,
-        ddi_ack_token=body.ddi_ack_token,
-        idempotency_key=idem_key,
-        discount_percent=body.discount_percent,
-        discount_approval_token=body.discount_approval_token,
-    )
+    try:
+        invoice = await sales_service.create_sale(
+            session,
+            branch_id=body.branch_id,
+            lines=[
+                sales_service.SaleLine(
+                    quantity=x.quantity,
+                    barcode=x.barcode,
+                    medication_id=x.medication_id,
+                    packaging_id=x.packaging_id,
+                    prescription_item_id=x.prescription_item_id,
+                )
+                for x in body.lines
+            ],
+            cashier=current_user,
+            payment_method=body.payment_method or "cash",
+            payments=(
+                [sales_service.PaymentLine(method=p.method, amount=p.amount) for p in body.payments]
+                if body.payments is not None
+                else None
+            ),
+            tendered=body.tendered,
+            expected_total=body.expected_total,
+            serials=body.serials,
+            customer_id=body.customer_id,
+            redeem_points=body.redeem_points,
+            manual_discount=body.manual_discount,
+            ddi_ack_token=body.ddi_ack_token,
+            idempotency_key=idem_key,
+            discount_percent=body.discount_percent,
+            discount_approval_token=body.discount_approval_token,
+        )
+    except DBAPIError as exc:
+        # Wave 1 §1: PostgreSQL dying mid-sale (terminated backend, cluster
+        # restart, disk error) discards the open transaction with the
+        # connection, so nothing partial is ever recorded. The cashier must see
+        # a clean, retryable failure — never a 200 for a sale that was not
+        # committed, and never a raw stack trace.
+        raise ApiError(ErrorCode.DB_UNAVAILABLE, 503) from exc
     items = (
         (await session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == invoice.id)))
         .scalars()

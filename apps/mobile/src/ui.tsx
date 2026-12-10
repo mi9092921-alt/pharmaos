@@ -1,10 +1,73 @@
 /** Small shared pieces: stale badge, offline banner, error text, list scaffolding (plan §9). */
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { isOffline, planFor } from './errors';
 import { t } from './i18n';
 
 export const STALE_MS = 60_000;
+
+/**
+ * Search box that reports the typed text after the user pauses. It lives OUTSIDE DataState on
+ * purpose: a new query key puts the list back into its loading state, and a box inside it would
+ * unmount and drop the keyboard on every keystroke.
+ */
+/** Footer for paged lists: shows only while the server says more rows exist. */
+export function LoadMore({
+  query,
+}: {
+  query: {
+    data?: { has_more?: boolean };
+    fetchNextPage?: () => unknown;
+    isFetchingNextPage?: boolean;
+  };
+}) {
+  if (!query.data?.has_more) return null;
+  if (query.isFetchingNextPage) return <ActivityIndicator style={{ margin: 16 }} />;
+  return (
+    <Text
+      style={[styles.link, { textAlign: 'center', padding: 16 }]}
+      onPress={() => query.fetchNextPage?.()}
+    >
+      {t('list.load_more')}
+    </Text>
+  );
+}
+
+/** Arabic label for a server enum value; an unknown value shows as-is rather than as a key. */
+export function label(prefix: string, value: string): string {
+  const key = `${prefix}.${value}`;
+  const text = t(key);
+  return text === key ? value : text;
+}
+
+export function SearchBox({
+  onSearch,
+  placeholder,
+}: {
+  onSearch: (q?: string) => void;
+  placeholder: string;
+}) {
+  const [text, setText] = useState('');
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const q = text.trim();
+      onSearch(q.length > 0 ? q : undefined);
+    }, 350);
+    return () => clearTimeout(id);
+  }, [text, onSearch]);
+  return (
+    <TextInput
+      value={text}
+      onChangeText={setText}
+      placeholder={placeholder}
+      autoCorrect={false}
+      autoCapitalize="none"
+      returnKeyType="search"
+      style={styles.search}
+    />
+  );
+}
 
 function clock(ts: number): string {
   return new Date(ts).toLocaleTimeString('ar-EG', {
@@ -165,6 +228,17 @@ export const styles = StyleSheet.create({
   bannerMeta: { color: '#92400e', fontSize: 12, textAlign: 'right' },
   error: { color: '#b00020', textAlign: 'right', marginVertical: 8 },
   link: { color: '#2563eb', fontSize: 16, textAlign: 'right', marginTop: 14 },
+  search: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#d0d5dd',
+    borderRadius: 8,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
   chips: {
     flexDirection: 'row-reverse',
     flexWrap: 'wrap',

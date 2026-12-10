@@ -34,7 +34,9 @@ Usage:
     python -m pharmaos_api.cli backup export-key
     python -m pharmaos_api.cli backup import-key [--stdin]
     python -m pharmaos_api.cli backup restore --file PATH [--pgdata DIR]
-    python -m pharmaos_api.cli migrate
+    python -m pharmaos_api.cli migrate [--preflight-only]
+    python -m pharmaos_api.cli health
+    python -m pharmaos_api.cli support-bundle --out PATH
     python -m pharmaos_api.cli compliance-drain
 """
 
@@ -221,39 +223,189 @@ def _backup_restore(backup_file: Path, pgdata: Path, live_port: int, staging_por
     return 0
 
 
-def _migrate(database_url: str | None, migrations_dir: str | None, seeds_dir: str | None) -> int:
-    """Device migration path (decision 7) — bash-script semantics, asyncpg."""
-    from pharmaos_api.config import get_settings
-    from pharmaos_api.migrations_runner import MigrationError, run_migrations
-    from pharmaos_api.services import backup_service
+def _migrate(
+    database_url: str | None,
+    migrations_dir: str | None,
+    seeds_dir: str | None,
+    preflight_only: bool = False,
+) -> int:
+    """Device migration path (decision 7) — bash-script semantics, asyncpg.
 
-    dsn = database_url or get_settings().resolved_database_url
+    Wave 1 §3: the upgrade gate runs first. A database that already has a
+    schema takes a mandatory encrypted backup before the first migration
+    statement; a failed backup aborts the upgrade (exit 4) instead of leaving a
+    half-upgraded pharmacy. `--preflight-only` prints the plan and changes
+    nothing — that is what the installer and a support call use.
+    """
+    from pharmaos_api.config import get_settings
+    from pharmaos_api.migrations_runner import (
+        MigrationError,
+        _load_migrations,
+        default_migrations_dir,
+        run_migrations,
+    )
+    from pharmaos_api.services import backup_service, upgrade_gate
+    from pharmaos_api.utils_async import run_coro_sync
+
+    settings = get_settings()
+    dsn = database_url or settings.resolved_database_url
+    resolved_migrations_dir = Path(migrations_dir) if migrations_dir else default_migrations_dir()
+    migrations = _load_migrations(resolved_migrations_dir)
+    backup_dir = backup_service.default_backup_dir()
+    preflight = run_coro_sync(
+        upgrade_gate.preflight(
+            dsn,
+            migrations=migrations,
+            backup_dir=backup_dir,
+            min_free_bytes=int(settings.disk_free_min_bytes),
+        )
+    )
+    if preflight_only:
+        print(_json.dumps(preflight, indent=2, default=str))
+        return 0
+
+    try:
+        # `main()` already holds the device-wide maintenance lock for migrate.
+        upgrade_state = upgrade_gate.ensure_pre_migration_backup(
+            backup_dir=backup_dir, report=preflight, lock_held=True
+        )
+    except upgrade_gate.UpgradeBlockedError as exc:
+        print(f"migrate blocked before applying anything: {exc}", file=sys.stderr)
+        return 4
+
     try:
         report = run_migrations(
             dsn,
-            migrations_dir=Path(migrations_dir) if migrations_dir else None,
+            migrations_dir=resolved_migrations_dir,
             seeds_dir=Path(seeds_dir) if seeds_dir else None,
-            # R-05: the maintenance lock is already held by main(); an upgrade
-            # backs up first and aborts (nothing applied) if the backup fails.
-            before_pending=(
-                backup_service.pre_migration_backup_hook(hold_maintenance_lock=False)
-                if database_url is None
-                else None
-            ),
         )
     except MigrationError as exc:
         print(f"migrate failed: {exc}", file=sys.stderr)
+        if upgrade_state is not None:
+            print(
+                "the pre-upgrade backup recorded in "
+                f"{backup_dir / upgrade_gate.UPGRADE_STATE_FILENAME} is the rollback point "
+                f"({upgrade_state.get('backup_file')})",
+                file=sys.stderr,
+            )
         return 1
     print(
         _json.dumps(
             {
                 "applied": report["applied"],
                 "skipped": len(report["skipped"]),  # type: ignore[arg-type]
+                "ledger_mismatches": report.get("ledger_mismatches", 0),
                 "seeds": report["seeds"],
+                "pre_upgrade_backup": (
+                    upgrade_state.get("backup_file") if upgrade_state is not None else None
+                ),
             },
             indent=2,
         )
     )
+    return 0
+
+
+#: Redaction for the support bundle. A support zip leaves the pharmacy, so it
+#: carries logs and diagnostics and never a secret (Wave 1 §4).
+_SECRET_LINE_PATTERNS = (
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "authorization",
+    "api_key",
+    "apikey",
+    "private_key",
+    "-----begin",
+    "backup_key",
+    "db_password",
+    "encryption_key",
+    "cookie",
+)
+
+
+def _redact_line(line: str) -> str:
+    lowered = line.lower()
+    if any(pattern in lowered for pattern in _SECRET_LINE_PATTERNS):
+        return "[redacted]\n"
+    return line
+
+
+def _support_bundle(out: Path, logs_dir: Path | None) -> int:
+    """Zip the logs + diagnostics a support call needs, with secrets removed.
+
+    Contents: redacted log files, the backup status file, the upgrade receipt,
+    the operational health report and a versions line. Never the database, never
+    the keystore, never an env dump.
+    """
+    import zipfile
+
+    from pharmaos_api import __version__
+    from pharmaos_api.config import default_data_dir, get_settings
+    from pharmaos_api.services import backup_service, operational_health
+    from pharmaos_api.utils_async import run_coro_sync
+
+    settings = get_settings()
+    data_dir = default_data_dir()
+    log_root = logs_dir or (data_dir / "logs")
+    backup_dir = backup_service.default_backup_dir()
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    def _health() -> dict[str, object]:
+        from pharmaos_api.db import get_session_factory
+
+        async def _go() -> dict[str, object]:
+            async with get_session_factory()() as session:
+                return await operational_health.build_report(session)
+
+        return run_coro_sync(_go())
+
+    try:
+        health = _health()
+    except Exception as exc:  # noqa: BLE001 - a bundle without health still helps
+        health = {"error": f"operational health unavailable: {exc}"}
+
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr(
+            "versions.txt",
+            f"app_version={__version__}\n"
+            f"environment={settings.pharmaos_env}\n"
+            f"expected_schema={backup_service.SUPPORTED_SCHEMA_VERSION}\n",
+        )
+        bundle.writestr("operational-health.json", _json.dumps(health, indent=2, default=str))
+        status_file = backup_dir / backup_service.STATUS_FILENAME
+        if status_file.is_file():
+            bundle.writestr(
+                "backup-status.json",
+                status_file.read_text(encoding="utf-8", errors="replace"),
+            )
+        upgrade_file = backup_dir / "upgrade_state.json"
+        if upgrade_file.is_file():
+            bundle.writestr(
+                "upgrade-state.json",
+                upgrade_file.read_text(encoding="utf-8", errors="replace"),
+            )
+        if log_root.is_dir():
+            for log_file in sorted(log_root.glob("*.log"))[-20:]:
+                try:
+                    text = log_file.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                redacted = "".join(_redact_line(line) for line in text.splitlines(True))
+                bundle.writestr(f"logs/{log_file.name}", redacted)
+    print(str(out))
+    return 0
+
+
+async def _health_report() -> int:
+    """Print the operational health report (same payload as the dashboard)."""
+    from pharmaos_api.db import get_session_factory
+    from pharmaos_api.services import operational_health
+
+    async with get_session_factory()() as session:
+        report = await operational_health.build_report(session)
+    print(_json.dumps(report, indent=2, default=str))
     return 0
 
 
@@ -1095,6 +1247,21 @@ def main(argv: list[str] | None = None) -> int:
     m_cmd.add_argument("--database-url", default=None)
     m_cmd.add_argument("--migrations-dir", default=None)
     m_cmd.add_argument("--seeds-dir", default=None)
+    # Wave 1 §3: show what an upgrade would do (and whether a backup is
+    # required) without touching the database.
+    m_cmd.add_argument("--preflight-only", action="store_true")
+
+    sb_cmd = sub.add_parser(
+        "support-bundle",
+        help="Zip redacted logs + diagnostics (no secrets) for a support call.",
+    )
+    sb_cmd.add_argument("--out", required=True, help="Destination .zip path.")
+    sb_cmd.add_argument("--logs-dir", default=None, help="Default: <data dir>/logs.")
+
+    sub.add_parser(
+        "health",
+        help="Print the operational health report (database, backup, disk, queues).",
+    )
 
     args = parser.parse_args(argv)
 
@@ -1208,7 +1375,16 @@ def _dispatch(args: argparse.Namespace) -> int:  # noqa: C901 (flat CLI dispatch
     if args.command == "compliance-drain":
         return asyncio.run(_compliance_drain())
     if args.command == "migrate":
-        return _migrate(args.database_url, args.migrations_dir, args.seeds_dir)
+        return _migrate(
+            args.database_url,
+            args.migrations_dir,
+            args.seeds_dir,
+            preflight_only=bool(args.preflight_only),
+        )
+    if args.command == "support-bundle":
+        return _support_bundle(Path(args.out), Path(args.logs_dir) if args.logs_dir else None)
+    if args.command == "health":
+        return asyncio.run(_health_report())
     if args.command == "catalog-seed":
         return asyncio.run(_catalog_seed(args.file, args.source, args.update_prices))
     if args.command == "skeleton-sale":

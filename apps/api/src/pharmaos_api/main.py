@@ -38,12 +38,14 @@ from pharmaos_api.routers import (
     config,
     customers,
     devices,
+    exchanges,
     finance,
     inventory,
     mobile,
     mobile_auth,
     mobile_pairing,
     notifications,
+    parked,
     pos,
     prescriptions,
     purchases,
@@ -52,6 +54,7 @@ from pharmaos_api.routers import (
     returns,
     shortages,
     stocktake,
+    system_health,
     users,
 )
 from pharmaos_api.routers import (
@@ -60,6 +63,7 @@ from pharmaos_api.routers import (
 from pharmaos_api.routers import (
     license as license_router,
 )
+from pharmaos_api.security.client_identity import ClientIdentityMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -142,6 +146,12 @@ async def _run_boot_migrations() -> None:
     """Run database migrations in-process at boot (decision 7).
 
     Ensures no separate CLI process is needed.
+
+    Wave 1 §3: an upgrade is gated. Pending migrations on an existing database
+    first take a mandatory encrypted backup (recorded in upgrade_state.json);
+    if that backup fails, migrations do NOT run and readiness reports
+    `upgrade_backup_failed` — a half-upgraded pharmacy is worse than an old
+    schema that still sells. A fresh device has nothing to lose and skips it.
     """
     from pharmaos_api.config import get_settings
 
@@ -155,15 +165,36 @@ async def _run_boot_migrations() -> None:
             default_seeds_dir,
             run_migrations_async,
         )
-        from pharmaos_api.services import backup_service
+        from pharmaos_api.services import backup_service, upgrade_gate
 
         s = get_settings()
+        migrations = _load_migrations(default_migrations_dir())
+        backup_dir = backup_service.default_backup_dir()
+        preflight = await upgrade_gate.preflight(
+            s.resolved_database_url,
+            migrations=migrations,
+            backup_dir=backup_dir,
+            min_free_bytes=int(s.disk_free_min_bytes),
+        )
+        blockers = preflight.get("blockers") or []
+        if blockers:
+            logger.warning("upgrade preflight: %s", "; ".join(str(b) for b in blockers))
+        if preflight.get("backup_required"):
+            logger.info(
+                "upgrade pending: %d migration(s) will be applied after a pre-upgrade backup",
+                len(preflight.get("pending") or []),  # type: ignore[arg-type]
+            )
+
         report = await run_migrations_async(
             s.resolved_database_url,
-            migrations=_load_migrations(default_migrations_dir()),
+            migrations=migrations,
             seeds=_load_seeds(default_seeds_dir()),
-            # R-05: an upgrade takes an encrypted backup first; if it fails the
-            # pending migrations are NOT applied (the error is logged below).
+            # R-05: the one mandatory backup before an upgrade touches the schema.
+            # It is the same encrypted backup the upgrade gate takes (same
+            # create_backup_job into default_backup_dir), so the boot path wires
+            # it through the runner hook only - never both, or an upgrade would
+            # dump the database twice. If it fails the pending migrations are NOT
+            # applied and the API keeps serving the schema it is on.
             before_pending=backup_service.pre_migration_backup_hook(hold_maintenance_lock=True),
         )
         applied = report.get("applied")
@@ -375,17 +406,24 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     app.state.license_scheduler = license_scheduler
 
     # Middleware LIFO order (outermost executed first):
-    # SecurityHeaders (1st) -> LicenseGate (2nd) -> LoginRateLimit (3rd) -> app
+    # ClientIdentity (1st) -> SecurityHeaders -> LicenseGate -> LoginRateLimit -> app
     app.add_middleware(LoginRateLimitMiddleware)
     app.add_middleware(MaintenanceGateMiddleware)
     app.add_middleware(LicenseGateMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    # Outermost (added last): resolves who the caller really is once, for the
+    # rate limiters and for every audit row written inside the request. See
+    # security/client_identity.py for the gateway trust rule.
+    app.add_middleware(ClientIdentityMiddleware)
 
     app.include_router(license_router.router)
     app.include_router(backup.router)
     app.include_router(health_router.router)
+    app.include_router(system_health.router)
     app.include_router(auth.router)
     app.include_router(pos.router)
+    app.include_router(parked.router)
+    app.include_router(exchanges.router)
     app.include_router(users.router)
     app.include_router(config.router)
     app.include_router(catalog.router)

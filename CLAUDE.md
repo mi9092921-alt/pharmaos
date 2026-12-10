@@ -506,6 +506,8 @@ const PERMISSIONS = {
   'cashier.open_session':    ['super_admin', 'branch_manager', 'cashier'],
   'cashier.close_session':   ['super_admin', 'branch_manager'],
   'cashier.view_cash':       ['super_admin', 'branch_manager'],
+  // إدخال/إخراج الدرج (WAVE 2 / B-16): النقد الذي يتحرك بلا بيع — الكاشير صاحب الدرج
+  'cashier.cash_movement':   ['super_admin', 'branch_manager', 'cashier'],
 
   // =================== المشتريات ===================
   'purchases.view':          ['super_admin', 'branch_manager', 'pharmacist'],
@@ -532,6 +534,10 @@ POST /api/v1/catalog/import                     → multipart (branch_id + dry_r
 الأعمدة (إنجليزية موحّدة للاتجاهين — الثابت _COLUMNS في catalog_io_service.py):
   trade_name_en*        إلزامي — مفتاح المطابقة (باركود → gtin → اسم تام)
   trade_name_ar, scientific_name, manufacturer, drug_class, route, gtin   اختيارية
+  requires_prescription, controlled_substance
+                        اختياريتان (1/0) — للدواء الجديد فقط: الدواء القائم يحتفظ بقيمه،
+                        ودواء جديد بخلية فارغة يُنشأ «يحتاج روشتة» ويُحصى في نتيجة الاستيراد
+                        للمراجعة (لا تُستنتج القيمة من drug_class أبدًا)
   price_egp             سعر العلبة (level-1) — يحدّث سعر دواء قائم + price history
   branch                اسم الفرع — لو معبأ يجب أن يطابق الفرع المختار (branch_mismatch)
   batch_number, expiry_date (YYYY-MM-DD), quantity, purchase_price
@@ -754,6 +760,7 @@ const rateLimits = {
 ✅ Soft Delete فقط — مع audit trail
 ✅ SQL Injection: استخدم parameterized queries دائماً
 ✅ HTTPS فقط للـ Cloud — محلياً: localhost only (الـ API لا يستمع إلا على 127.0.0.1)
+✅ استثناء واحد فقط: بوابة التِلات المتعددة (opt-in، مطفية افتراضيًا). الـ API يبقى على 127.0.0.1، وCaddy وحده يستمع على LAN:8443 بشهادة الجذر، بقائمة عناوين مسموحة إلزامية وCOOKIE_SECURE=true، وكل تغيير في سجل التِلات مُدقَّق — docs/multi-till-lan-design-ar.md
 ✅ Database Backup: تلقائي يومي + تشفير + نسخة سحابية أحادية الاتجاه
 ✅ Session Invalidation عند تغيير كلمة المرور
 ✅ حماية Controlled Substances: سجل منفصل + إشعارات + لا حذف نهائياً
@@ -788,6 +795,8 @@ AUDITED_OPERATIONS = [
     'cash_session.opened', 'cash_session.closed', 'cash_session.discrepancy',
     # المزامنة
     'sync.conflict_resolved', 'sync.failed',
+    # التِلات (بوابة الشبكة المحلية)
+    'till.registered', 'till.approved', 'till.revoked',
 ]
 ```
 

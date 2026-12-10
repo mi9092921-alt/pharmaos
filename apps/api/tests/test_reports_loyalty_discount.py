@@ -145,7 +145,10 @@ async def test_return_on_discounted_invoice_refunds_what_was_paid(
         .one()
     )
     view = await return_service.get_returnable(db_session, second.id)
-    assert Decimal(str(view["paid_ratio"])) == Decimal("0.900000")
+    # 1.0, not 0.9: the sale now writes line totals NET of the discount, so the
+    # preview refunds the recorded line total directly. The ratio only scales an
+    # invoice from before that change (subtotal + tax != total).
+    assert Decimal(str(view["paid_ratio"])) == Decimal("1.000000")
 
     ret1 = await return_service.create_return(
         db_session,

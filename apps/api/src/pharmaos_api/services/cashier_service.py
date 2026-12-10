@@ -459,7 +459,17 @@ async def day_report(
     sc_out_n, sc_out = _bucket("store_credit", False)
     store_credit_sales_n = sc_in_n + sc_out_n
     store_credit_sales = _q2(sc_in + sc_out)
-    total_sales = _q2(cash_in + card_in + cash_out + card_out + credit_sales + store_credit_sales)
+    # WAVE 2 / B19: the trade-in value of an exchange, tendered on the replacement
+    # invoice. It is gross sales (the customer bought the replacement at its full
+    # price) and it moves no cash — the matching refund line on the credit note
+    # carries the other half, so the day nets to the difference the customer paid.
+    ex_in_n, ex_in = _bucket("exchange", True)
+    ex_out_n, ex_out = _bucket("exchange", False)
+    exchange_sales_n = ex_in_n + ex_out_n
+    exchange_sales = _q2(ex_in + ex_out)
+    total_sales = _q2(
+        cash_in + card_in + cash_out + card_out + credit_sales + store_credit_sales + exchange_sales
+    )
 
     # Debt collected today (money IN from debtors) and debt cancelled by returns.
     collection_rows = (await session.execute(text("""
@@ -489,7 +499,8 @@ async def day_report(
                 LEFT JOIN (
                     SELECT return_id, -SUM(amount) AS amt
                     FROM payments
-                    WHERE method = 'credit' AND return_id IS NOT NULL AND NOT is_deleted
+                    WHERE method IN ('credit', 'exchange') AND return_id IS NOT NULL
+                      AND NOT is_deleted
                     GROUP BY return_id
                 ) rel ON rel.return_id = r.id
                 WHERE r.branch_id = :b AND NOT r.is_deleted AND CAST(r.created_at AS date) = :d
@@ -513,7 +524,21 @@ async def day_report(
     cash_refund_n, cash_refund = _refund_bucket("cash")
     card_refund_n, card_refund = _refund_bucket("card")
     credit_refund_n, credit_refund = _refund_bucket("store_credit")
-    total_refunds = _q2(cash_refund + card_refund + credit_refund + relief_total)
+
+    # WAVE 2 / B19 — the part of a credit note applied to a replacement sale. It
+    # is not money out of the drawer, but it IS a refund: the customer gave goods
+    # back and the day's net sales only balance when both halves are counted.
+    exchange_refund_row = (await session.execute(text("""
+                SELECT COUNT(*), COALESCE(-SUM(p.amount), 0)
+                FROM payments p
+                JOIN returns r ON r.id = p.return_id
+                WHERE r.branch_id = :b AND NOT r.is_deleted AND NOT p.is_deleted
+                  AND p.method = 'exchange' AND CAST(r.created_at AS date) = :d
+                """).bindparams(b=branch_id, d=day))).one()
+    exchange_refund_n, exchange_refund = int(exchange_refund_row[0]), _q2(
+        Decimal(exchange_refund_row[1])
+    )
+    total_refunds = _q2(cash_refund + card_refund + credit_refund + relief_total + exchange_refund)
 
     # C5 — the day's expenses (by payment method, on their own expense_date).
     expense_rows = (await session.execute(text("""
@@ -550,9 +575,11 @@ async def day_report(
         "refunds_card": {"count": card_refund_n, "total": str(card_refund)},
         "refunds_store_credit": {"count": credit_refund_n, "total": str(credit_refund)},
         "refunds_debt_relief": {"count": relief_n, "total": str(relief_total)},
+        "refunds_exchange": {"count": exchange_refund_n, "total": str(exchange_refund)},
         "total_refunds": str(total_refunds),
         "credit_sales": {"count": credit_n, "total": str(credit_sales)},
         "store_credit_sales": {"count": store_credit_sales_n, "total": str(store_credit_sales)},
+        "exchange_sales": {"count": exchange_sales_n, "total": str(exchange_sales)},
         "collections_cash": {"count": coll_cash_n, "total": str(coll_cash)},
         "collections_card": {"count": coll_card_n, "total": str(coll_card)},
         "net_total_sales": str(_q2(total_sales - total_refunds)),
@@ -571,6 +598,7 @@ async def day_report(
         + cash_out_n
         + card_out_n
         + credit_n
-        + store_credit_sales_n,
+        + store_credit_sales_n
+        + exchange_sales_n,
         "total_sales": str(total_sales),
     }

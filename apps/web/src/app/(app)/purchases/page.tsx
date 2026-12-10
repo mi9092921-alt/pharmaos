@@ -16,7 +16,7 @@ import {
 
 import { DateInput } from '@/components/date-input';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   ApiRequestError,
@@ -275,11 +275,24 @@ function CreateOrderModal({
   const [medTerm, setMedTerm] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // Keyboard entry for a PO: type → arrows → Enter adds the line and returns
+  // the cursor to the search box; Enter inside qty/cost hops to the next field.
+  // The hit list is skipped by Tab (tabIndex -1) so it never traps the cursor.
+  const medTermRef = useRef<HTMLInputElement>(null);
+  const costRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [medIdx, setMedIdx] = useState(0);
+  const debouncedMedTerm = useDebouncedValue(medTerm, 250);
+
   const medQuery = useQuery({
-    queryKey: ['po-med-search', medTerm],
-    queryFn: () => searchMedications(medTerm),
-    enabled: medTerm.trim().length >= 2,
+    queryKey: ['po-med-search', debouncedMedTerm],
+    queryFn: () => searchMedications(debouncedMedTerm),
+    enabled: debouncedMedTerm.trim().length >= 2,
   });
+
+  // The debounce holds the PREVIOUS term for up to 250 ms, so right after a line
+  // is added the old hit list is still in hand and a fast second Enter would add
+  // the same line again. Only trust hits that belong to what is typed now.
+  const medHits = debouncedMedTerm === medTerm ? (medQuery.data ?? []) : [];
 
   const addLineMut = useMutation({
     mutationFn: (m: MedOption) => getMedication(m.id),
@@ -302,6 +315,9 @@ function CreateOrderModal({
         },
       ]);
       setMedTerm('');
+      setMedIdx(0);
+      // Keep the cursor in the search box: the next line is one type-away.
+      medTermRef.current?.focus();
     },
     onError: (e) => toast.error(t(`errors.${e instanceof ApiRequestError ? e.code : 'E-SYS-001'}`)),
   });
@@ -362,23 +378,52 @@ function CreateOrderModal({
         <div className="space-y-2">
           <Label>{t('po.add_line')}</Label>
           <Input
+            ref={medTermRef}
             placeholder={t('po.search_med')}
             value={medTerm}
-            onChange={(e) => setMedTerm(e.target.value)}
+            onChange={(e) => {
+              setMedTerm(e.target.value);
+              setMedIdx(0);
+            }}
+            onKeyDown={(e) => {
+              const hits = medHits;
+              if (hits.length === 0) return;
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setMedIdx((i) => Math.min(i + 1, hits.length - 1));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setMedIdx((i) => Math.max(i - 1, 0));
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const hit = hits[medIdx];
+                // One add at a time: a second Enter while the line is still
+                // resolving would queue the same medication twice.
+                if (hit && !addLineMut.isPending) addLineMut.mutate(hit);
+              } else if (e.key === 'Escape') {
+                setMedTerm('');
+              }
+            }}
           />
           {medTerm.trim().length >= 2 && (
             <div className="max-h-40 overflow-auto rounded-[var(--radius-md)] border border-border">
-              {medQuery.isLoading ? (
+              {debouncedMedTerm !== medTerm || medQuery.isLoading ? (
                 <p className="p-2 text-xs text-slate-500">{t('po.searching')}</p>
-              ) : (medQuery.data ?? []).length === 0 ? (
+              ) : medHits.length === 0 ? (
                 <p className="p-2 text-xs text-slate-500">{t('po.no_results')}</p>
               ) : (
-                (medQuery.data ?? []).map((m) => (
+                medHits.map((m, i) => (
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => addLineMut.mutate(m)}
-                    className="block w-full px-3 py-2 text-start text-sm hover:bg-primary-50"
+                    tabIndex={-1}
+                    onClick={() => {
+                      if (!addLineMut.isPending) addLineMut.mutate(m);
+                    }}
+                    onMouseEnter={() => setMedIdx(i)}
+                    className={`block w-full px-3 py-2 text-start text-sm ${
+                      i === medIdx ? 'bg-primary-50 text-primary-700' : 'hover:bg-primary-50'
+                    }`}
                   >
                     {m.trade_name_ar ?? m.trade_name}
                   </button>
@@ -421,6 +466,12 @@ function CreateOrderModal({
                       className="numeric h-8 w-24"
                       value={l.qty}
                       onChange={(e) => updateLine(l.uid, { qty: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          costRefs.current[l.uid]?.focus();
+                        }
+                      }}
                     />
                     {Number(l.qty) > 0 && baseFactor(l.packaging, l.packaging_id) > 1 && (
                       <p className="numeric mt-1 text-[11px] text-slate-500">
@@ -431,9 +482,18 @@ function CreateOrderModal({
                   </td>
                   <td className="p-2">
                     <Input
+                      ref={(el) => {
+                        costRefs.current[l.uid] = el;
+                      }}
                       className="numeric h-8 w-24"
                       value={l.cost}
                       onChange={(e) => updateLine(l.uid, { cost: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          medTermRef.current?.focus();
+                        }
+                      }}
                     />
                   </td>
                   <td className="p-2">

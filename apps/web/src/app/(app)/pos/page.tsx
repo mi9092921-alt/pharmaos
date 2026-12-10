@@ -192,6 +192,7 @@ export default function PosPage() {
   const [results, setResults] = useState<PosSearchHit[] | null>(null);
   const [resultIdx, setResultIdx] = useState(0);
   const [searching, setSearching] = useState(false);
+  const searchSeq = useRef(0);
   const [payOpen, setPayOpen] = useState(false);
   const [rxPickerFor, setRxPickerFor] = useState<number | null>(null);
   const [customer, setCustomer] = useState<CustomerSummary | null>(null);
@@ -384,14 +385,24 @@ export default function PosPage() {
     },
   });
 
-  const searchByName = async () => {
-    const term = scanVal.trim();
-    if (term.length < 2 || searching || !branchId) return;
+  // A barcode scanner types digits and ends with Enter; anything else is a
+  // name. Without this split the natural keystroke path (type a name, press
+  // Enter, exactly what the mouseless smoke test row 3 describes) went to the
+  // barcode endpoint and came back as E-VAL-001 "unknown code".
+  const BARCODE_SHAPE = /^\d{6,}$/;
+
+  const runSearch = async (raw: string, opts: { fallbackToScan?: boolean } = {}) => {
+    const term = raw.trim();
+    if (term.length < 2 || !branchId) return;
+    // Last write wins: a fast typist or an Enter pressed mid-flight must not
+    // have an older response overwrite the newer list.
+    const seq = ++searchSeq.current;
     setSearching(true);
     try {
       // Search the global catalog, then overlay branch shelf and on-hand stock
       // so an out-of-stock item can still be identified or requested.
       const rows = await searchPosMedications(branchId, term);
+      if (seq !== searchSeq.current) return;
       const found: PosSearchHit[] = rows.map((r) => ({
         id: r.medication_id,
         trade_name: r.trade_name,
@@ -401,12 +412,29 @@ export default function PosPage() {
       }));
       setResults(found);
       setResultIdx(0);
+      // Nothing matched the name. On an explicit Enter this may be a barcode the
+      // catalog does not index (an in-house code, or a Code128 label the import
+      // accepted), so try the scan endpoint. Live typing NEVER falls back: it
+      // would toast "unknown code" on every partial number the cashier types and
+      // pull the cursor back to the scan box each time.
+      if (found.length === 0 && opts.fallbackToScan) scanMut.mutate(term);
     } catch (e) {
       toast.error(t(`errors.${errCode(e)}`));
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   };
+
+  // Live name search: results appear while typing, so a name sale is
+  // "type → Enter" instead of "type → F3 → Enter → ↓ → Enter". Barcode-shaped
+  // input is skipped: a scanner ends its burst with Enter and the scan path
+  // wins, so a scan never fires a wasted catalog request.
+  const debouncedScan = useDebouncedValue(scanVal, 250);
+  useEffect(() => {
+    const term = debouncedScan.trim();
+    if (term.length < 2 || BARCODE_SHAPE.test(term) || !branchId || results !== null) return;
+    void runSearch(term);
+  }, [debouncedScan, branchId]);
 
   const pickResult = async (med: MedOption) => {
     const hit = results?.find((r) => r.id === med.id);
@@ -687,7 +715,7 @@ export default function PosPage() {
       }
       if (e.key === 'F3') {
         e.preventDefault();
-        void searchByName();
+        void runSearch(scanVal, { fallbackToScan: true });
         return;
       }
       if (e.key === 'F4') {
@@ -810,7 +838,9 @@ export default function PosPage() {
             if (e.key === 'Enter') {
               e.preventDefault();
               const code = scanVal.trim();
-              if (code) scanMut.mutate(code);
+              if (!code) return;
+              if (BARCODE_SHAPE.test(code)) scanMut.mutate(code);
+              else void runSearch(code, { fallbackToScan: true });
             }
           }}
         />

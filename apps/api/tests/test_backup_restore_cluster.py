@@ -13,7 +13,9 @@ import asyncio
 import io
 import json
 import os
+import re
 import shutil
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -25,22 +27,56 @@ from pharmaos_api import pg_bin
 from pharmaos_api.migrations_runner import run_migrations
 from pharmaos_api.security import crypto, keystore
 from pharmaos_api.services import backup_service
+from tests.rbac_seed_support import fetch_permission_codes as _fetch_permission_codes
+from tests.rbac_seed_support import seeded_permission_codes as _seeded_permission_codes
 
 _DB_PASSWORD = "R3store!Test#42"
 _LIVE_PORT = 55432
 
 
-def _pg_server_available() -> bool:
-    if shutil.which("initdb"):
-        return True
+def _initdb_path() -> str | None:
+    """initdb for THIS platform: PG_BIN_DIR first, then PATH, POSIX or Windows name.
+
+    The old check only looked for ``initdb.exe`` under PG_BIN_DIR, so a Linux box
+    with PG_BIN_DIR set (or with the binaries on PATH) skipped this whole file
+    silently while claiming it "needs PostgreSQL server binaries".
+    """
     env = os.environ.get("PG_BIN_DIR")
-    return bool(env) and (Path(env) / "initdb.exe").is_file()
+    if env:
+        for name in ("initdb", "initdb.exe"):
+            candidate = Path(env) / name
+            if candidate.is_file():
+                return str(candidate)
+        return None
+    return shutil.which("initdb") or shutil.which("initdb.exe")
 
 
-pytestmark = pytest.mark.skipif(
-    not _pg_server_available(),
-    reason="needs PostgreSQL server binaries (initdb/pg_ctl on PATH or PG_BIN_DIR)",
-)
+def _pg_server_available() -> tuple[bool, str]:
+    initdb = _initdb_path()
+    if initdb is None:
+        return False, (
+            "needs PostgreSQL server binaries (initdb/pg_ctl): set PG_BIN_DIR or put them on PATH"
+        )
+    try:
+        out = subprocess.run(
+            [initdb, "--version"], capture_output=True, text=True, check=False, timeout=20
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"cannot run {initdb}: {exc}"
+    match = re.search(r"(\d+)", out.stdout or out.stderr or "")
+    major = int(match.group(1)) if match else 0
+    if major < 17:
+        # Not a silent skip: the restore path calls
+        # `initdb --locale-provider=builtin`, which PostgreSQL 17 introduced.
+        return False, (
+            f"needs PostgreSQL 17+ server binaries (restore calls initdb "
+            f"--locale-provider=builtin); {initdb} reports {major or 'unknown'}"
+        )
+    return True, ""
+
+
+_PG_AVAILABLE, _PG_SKIP_REASON = _pg_server_available()
+pytestmark = pytest.mark.skipif(not _PG_AVAILABLE, reason=_PG_SKIP_REASON)
 
 
 def _dsn(db: str) -> str:
@@ -156,8 +192,10 @@ def test_full_cluster_restore_lifecycle(tmp_path: Path, monkeypatch: pytest.Monk
 
         verification = report["verification"]  # type: ignore[index]
         assert verification["users"] == 1  # type: ignore[index]
-        # + ddi.acknowledge, mobile.access, receivables.view|collect|set_limit
-        assert verification["permissions"] == 53  # type: ignore[index]
+        # The expected permission count comes from the seed that was applied, so
+        # adding a permission code cannot leave this assertion behind.
+        seeded_permissions = _seeded_permission_codes()
+        assert verification["permissions"] == len(seeded_permissions)  # type: ignore[index]
         assert verification["encrypted_field_verified"] is True  # type: ignore[index]
 
         # The promoted cluster serves on the live port with the restored data,
@@ -165,6 +203,8 @@ def test_full_cluster_restore_lifecycle(tmp_path: Path, monkeypatch: pytest.Monk
         users, national_id = _run(_fetch_proof(_dsn("pharmaos")))
         assert users == 1
         assert national_id == "29801011234567"
+        # Not just the count: the restored cluster holds exactly the seeded codes.
+        assert _run(_fetch_permission_codes(_dsn("pharmaos"))) == seeded_permissions
 
         # Rollback point removed after confirmed success.
         assert not (tmp_path / "pgdata.previous").exists()

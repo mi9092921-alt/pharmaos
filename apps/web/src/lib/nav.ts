@@ -57,6 +57,14 @@ export const NAV_ITEMS: readonly NavItem[] = [
     ready: true,
   },
   { href: '/reports', labelKey: 'nav.reports', permission: 'reports.inventory', ready: true },
+  // Wave 1 §5: the owner's operational health screen (database, backup, disk,
+  // external queues, printer, version, recent errors).
+  {
+    href: '/system-health',
+    labelKey: 'nav.system_health',
+    permission: 'settings.view',
+    ready: true,
+  },
   { href: '/users', labelKey: 'nav.users', permission: 'settings.users', ready: true },
   { href: '/settings', labelKey: 'nav.settings', permission: 'settings.view', ready: true },
   {

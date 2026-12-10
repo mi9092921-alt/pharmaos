@@ -10,6 +10,7 @@ import {
   drainEreceipts,
   drainTtEvents,
   type EReceiptRow,
+  getComplianceServices,
   listEreceipts,
   listInventoryBranches,
   listTtEvents,
@@ -79,6 +80,8 @@ export default function CompliancePage() {
         {t('compliance.simulator_note')}
       </p>
 
+      <ComplianceServiceBanner />
+
       <div className="flex gap-1 border-b border-border">
         <Tabs
           value={tab}
@@ -97,6 +100,51 @@ export default function CompliancePage() {
       ) : (
         <p className="py-10 text-center text-sm text-slate-500">{t('errors.E-AUTH-002')}</p>
       )}
+    </div>
+  );
+}
+
+/** Wave 1 §1: ETA/EDA service state, said out loud.
+ *
+ * The queue can fill silently when credentials are missing or the connection
+ * is down, and the pharmacy only finds out at an audit. This banner states the
+ * mode (local simulator vs real credentials), whether production fail-closed
+ * is holding rows back, and how much work is waiting — and it renders nothing
+ * at all when the state cannot be read, so it can never break the page.
+ */
+function ComplianceServiceBanner() {
+  const stateQuery = useQuery({
+    queryKey: ['compliance-services'],
+    queryFn: getComplianceServices,
+    staleTime: 30_000,
+  });
+  const state = stateQuery.data;
+  if (!state) return null;
+  const blocked = state.eta.fail_closed_active || state.eda.fail_closed_active;
+  const pending = state.queues?.total_pending ?? 0;
+  const failed = state.queues?.total_failed ?? 0;
+  return (
+    <div
+      className={
+        blocked
+          ? 'rounded-[var(--radius-md)] border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-900'
+          : 'rounded-[var(--radius-md)] border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-700'
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold">{t('compliance.services_title')}</span>
+        <Badge tone={state.eta.state === 'ready' ? 'success' : 'warning'}>
+          ETA: {t(`health.mode_${state.eta.mode}`)}
+        </Badge>
+        <Badge tone={state.eda.state === 'ready' ? 'success' : 'warning'}>
+          EDA: {t(`health.mode_${state.eda.mode}`)}
+        </Badge>
+        <Badge tone={pending === 0 ? 'success' : 'warning'}>
+          {t('compliance.services_pending', { count: pending })}
+        </Badge>
+        {failed > 0 && <Badge tone="danger">{failed}</Badge>}
+      </div>
+      {blocked && <p className="pt-1">{t('compliance.services_blocked')}</p>}
     </div>
   );
 }

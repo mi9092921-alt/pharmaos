@@ -3,7 +3,7 @@ import { FlatList, Text } from 'react-native';
 
 import { useNotifications, useUnreadCount } from '../src/api/queries';
 import { t } from '../src/i18n';
-import { DataState, Row, styles } from '../src/ui';
+import { DataState, label, LoadMore, Row, styles } from '../src/ui';
 
 export default function NotificationsScreen() {
   const query = useNotifications();
@@ -19,9 +19,12 @@ export default function NotificationsScreen() {
         data={data?.items ?? []}
         onRefresh={refetch}
         refreshing={isPending}
+        ListFooterComponent={<LoadMore query={query} />}
         keyExtractor={(item) => item.id}
         ListEmptyComponent={<Text style={styles.rowTitle}>{t('state.empty')}</Text>}
-        renderItem={({ item }) => <Row title={t(item.title_key)} value={item.priority} />}
+        renderItem={({ item }) => (
+          <Row title={t(item.title_key)} value={label('priority', item.priority)} />
+        )}
       />
     </DataState>
   );

@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from pharmaos_api.errors import ApiError, ErrorCode
+from pharmaos_api.security.client_identity import client_address
 
 _MAX_KEYS = 20_000
 
@@ -115,8 +116,14 @@ def bucket(*parts: str) -> str:
 
 
 def client_ip(request: Request) -> str:
-    """The socket peer. Never `X-Forwarded-For` — see the module docstring."""
-    return request.client.host if request.client else "unknown"
+    """The real client address: the socket peer, or the address the till
+    gateway vouched for (loopback peer plus the gateway secret).
+
+    Never `X-Forwarded-For` (see the module docstring). The trust decision lives
+    in `security.client_identity`, so every limiter and every audit row agrees
+    on who the caller is.
+    """
+    return client_address(request)
 
 
 def enforce(scope: str, key: str) -> None:

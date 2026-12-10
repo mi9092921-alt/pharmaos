@@ -9,6 +9,7 @@ import {
   importCatalog,
   listInventoryBranches,
   type CatalogImportReport,
+  type CatalogRejectedRow,
 } from '@/lib/api';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
@@ -23,6 +24,8 @@ const REJECT_COLUMN: Record<string, string> = {
   empty_name: 'trade_name_en',
   trade_name_too_long: 'trade_name_en',
   bad_price: 'price_egp',
+  empty_price: 'price_egp',
+  zero_price: 'price_egp',
   invalid_shelf: 'shelf_location',
   missing_expiry: 'expiry_date',
   bad_expiry: 'expiry_date',
@@ -36,7 +39,24 @@ const REJECT_COLUMN: Record<string, string> = {
   bad_min_stock_level: 'min_stock_level',
   bad_max_stock_level: 'max_stock_level',
   branch_mismatch: 'branch',
+  bad_requires_prescription: 'requires_prescription',
+  bad_controlled_substance: 'controlled_substance',
 };
+
+/** Every reason a rejected row carries: one row can fail several independent
+ *  checks (a bad price AND an unreadable flag cell), so the payload sends a
+ *  list and the first one stays in `reason` for older callers. */
+const reasonsOf = (r: CatalogRejectedRow): string[] => r.reasons ?? [r.reason];
+
+/** The spreadsheet columns a row's reasons point at, deduped, for the column cell. */
+const columnsOf = (r: CatalogRejectedRow): string =>
+  Array.from(
+    new Set(
+      reasonsOf(r)
+        .map((x) => REJECT_COLUMN[x])
+        .filter(Boolean),
+    ),
+  ).join(', ') || '—';
 
 /**
  * Catalog import (super_admin only): branch + file, PREVIEW (dry_run) first —
@@ -232,8 +252,24 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                 />
               )}
               <Stat label={t('catalog.import_batches')} value={String(report.batches)} />
+              {(report.batches_skipped ?? 0) > 0 && (
+                <Stat
+                  label={t('catalog.import_batches_skipped')}
+                  value={String(report.batches_skipped)}
+                />
+              )}
               <Stat label={t('catalog.import_qty_total')} value={report.quantity_total} />
             </div>
+            {(report.requires_prescription_defaulted ?? 0) > 0 && (
+              <p className="rounded-[var(--radius-sm)] bg-amber-50 p-2 text-xs leading-5 text-amber-800">
+                {t('catalog.import_rx_defaulted')}: {report.requires_prescription_defaulted}
+              </p>
+            )}
+            {(report.flag_mismatch_count ?? 0) > 0 && (
+              <p className="rounded-[var(--radius-sm)] bg-amber-50 p-2 text-xs leading-5 text-amber-800">
+                {t('catalog.import_flag_mismatch')}: {report.flag_mismatch_count}
+              </p>
+            )}
             {report.rejected.length > 0 && (
               <div>
                 <p className="mb-1 font-medium text-danger-600">
@@ -241,11 +277,16 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                   {report.rejected.length >= 50 ? '+' : ''})
                 </p>
                 <p className="mb-1 text-xs leading-5 text-slate-600">
+                  {/* Rows per reason. A row can carry more than one reason, so these
+                      counts can add up past the ROW count printed above — the number
+                      above the table stays the number of rejected rows. */}
                   {Array.from(
-                    report.rejected.reduce(
-                      (m, r) => m.set(r.reason, (m.get(r.reason) ?? 0) + 1),
-                      new Map<string, number>(),
-                    ),
+                    report.rejected.reduce((m, r) => {
+                      for (const reason of reasonsOf(r)) {
+                        m.set(reason, (m.get(reason) ?? 0) + 1);
+                      }
+                      return m;
+                    }, new Map<string, number>()),
                   )
                     .map(
                       ([reason, count]) =>
@@ -273,10 +314,12 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                           </td>
                           <td className="max-w-40 truncate p-1.5">{r.trade_name ?? '—'}</td>
                           <td className="p-1.5 font-mono text-[11px] text-slate-500" dir="ltr">
-                            {REJECT_COLUMN[r.reason] ?? '—'}
+                            {columnsOf(r)}
                           </td>
                           <td className="p-1.5 text-slate-600">
-                            {t(`catalog.reject.${r.reason}`)}
+                            {reasonsOf(r)
+                              .map((x) => t(`catalog.reject.${x}`))
+                              .join(' · ')}
                           </td>
                         </tr>
                       ))}

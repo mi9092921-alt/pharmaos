@@ -5,7 +5,7 @@ import { useState } from 'react';
 
 import { useAlerts, useAlertsSummary } from '../src/api/queries';
 import { t } from '../src/i18n';
-import { Chips, DataState, Row, styles } from '../src/ui';
+import { Chips, DataState, label, LoadMore, Row, styles } from '../src/ui';
 
 export default function AlertsScreen() {
   const [severity, setSeverity] = useState<string | undefined>();
@@ -30,10 +30,14 @@ export default function AlertsScreen() {
         data={data?.items ?? []}
         onRefresh={refetch}
         refreshing={isPending}
+        ListFooterComponent={<LoadMore query={query} />}
         keyExtractor={(item) => item.id}
         ListEmptyComponent={<Text style={styles.rowTitle}>{t('state.empty')}</Text>}
         renderItem={({ item }) => (
-          <Row title={t(item.message_key)} value={`${item.severity} · ${item.status}`} />
+          <Row
+            title={t(item.message_key)}
+            value={`${label('sev', item.severity)} · ${label('status', item.status)}`}
+          />
         )}
       />
     </DataState>

@@ -49,7 +49,7 @@ export interface InventoryItem {
   reorder_point: string | null;
   is_low_stock: boolean;
   status: 'low' | 'out' | 'ok';
-  valuation?: Money; // only with reports.financial
+  valuation?: Money; // only when the server's financial redaction allows it
 }
 
 export interface ShortageItem {

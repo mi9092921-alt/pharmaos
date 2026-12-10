@@ -44,6 +44,14 @@ export const ALL_ROLES: readonly SystemRoleCode[] = [
   SystemRole.VIEWER,
 ];
 
+/**
+ * The one permission that means "may see margin, cost and other money data"
+ * (decision D15ب). Declared once here so no client and no screen retypes the
+ * string: web/desktop call `canSeeFinancial`, the API imports the same code in
+ * services/financial_redaction.py, and the seed is generated from this file.
+ */
+export const FINANCIAL_PERMISSION = 'reports.financial';
+
 /** The detailed permission matrix — transcribed exactly from CLAUDE.md. */
 export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   // =================== المخزون ===================
@@ -88,7 +96,7 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   // =================== التقارير ===================
   'reports.sales': ['super_admin', 'branch_manager'],
   'reports.inventory': ['super_admin', 'branch_manager', 'pharmacist'],
-  'reports.financial': ['super_admin', 'branch_manager'],
+  [FINANCIAL_PERMISSION]: ['super_admin', 'branch_manager'],
   'reports.audit': ['super_admin'],
   'reports.export': ['super_admin', 'branch_manager'],
 
@@ -152,4 +160,13 @@ export function hasPermission(roleCode: string | null | undefined, permission: s
   if (!roleCode) return false;
   const allowed = PERMISSIONS[permission];
   return allowed !== undefined && (allowed as readonly string[]).includes(roleCode);
+}
+
+/**
+ * May this role see margin, cost and other money numbers? The single client-side
+ * entry point for that rule (UX only — the API redacts authoritatively in
+ * services/financial_redaction.py).
+ */
+export function canSeeFinancial(roleCode: string | null | undefined): boolean {
+  return hasPermission(roleCode, FINANCIAL_PERMISSION);
 }

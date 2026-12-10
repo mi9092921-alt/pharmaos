@@ -70,6 +70,20 @@ extraResources:
   - from: ../../installer/uninstall-steps.ps1
     to: uninstall-steps.ps1
 
+# Wave 1 §4 - code signing. electron-builder signs automatically when a
+# certificate is provided: CSC_LINK (path/base64 of a .pfx) + CSC_KEY_PASSWORD,
+# or a certificate already in the Windows store selected with
+# PHARMAOS_SIGNING_SUBJECT. No certificate is committed to the repo, and an
+# unsigned build stays possible for internal test builds - build-installer.ps1
+# then refuses to treat it as a release (PHARMAOS_RELEASE=1 requires a valid
+# signature).
+win:
+  signingHashAlgorithms:
+    - sha256
+  rfc3161TimeStampServer: http://timestamp.digicert.com
+  # offline-audit-allow: the RFC 3161 timestamp authority is contacted by the
+  # BUILD machine only, never by the pharmacy device.
+
 nsis:
   # Per-machine (Program Files + ProgramData data dir) - decision: admin
   # installs once, the DAILY USER runs PharmaOS without elevation.

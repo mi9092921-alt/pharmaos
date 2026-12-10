@@ -6,7 +6,7 @@ import { useState } from 'react';
 
 import { useExpiry } from '../src/api/queries';
 import { t } from '../src/i18n';
-import { Chips, DataState, Row, styles } from '../src/ui';
+import { Chips, DataState, label, LoadMore, Row, styles } from '../src/ui';
 
 export default function ExpiryScreen() {
   const [bucket, setBucket] = useState<string | undefined>();
@@ -28,6 +28,7 @@ export default function ExpiryScreen() {
         data={data?.items ?? []}
         onRefresh={refetch}
         refreshing={isPending}
+        ListFooterComponent={<LoadMore query={query} />}
         keyExtractor={(item) => item.batch_id}
         ListEmptyComponent={<Text style={styles.rowTitle}>{t('state.empty')}</Text>}
         renderItem={({ item }) => (
@@ -38,7 +39,7 @@ export default function ExpiryScreen() {
           >
             <Row
               title={item.medication_name}
-              value={`${item.expiry_date} · ${item.days_left}ي · ${item.bucket}`}
+              value={`${item.expiry_date} · ${item.days_left}ي · ${label('bucket', item.bucket)}`}
             />
           </Text>
         )}

@@ -257,3 +257,41 @@ walks each response for financial keys. The pharmacist sees none on any route; t
 is what gives the pharmacist result teeth. The observed shape per (role, route) is pinned in
 `apps/api/tests/snapshots/mobile_redaction.json`, so a new field on a mobile route shows up as
 a diff instead of passing quietly.
+
+## D53 — Cost, purchase price and margin are financial data on every channel (2026-12-10)
+
+Owner decision, relayed 2026-12-10. The rule was inconsistent: the mobile channel
+already hid cost from roles without the financial permission, while the web
+shipped inventory valuation and batch purchase prices to anyone holding
+`reports.inventory` or `inventory.view`, and a purchase-price correction was
+gated by a stock permission alone.
+
+The rule now: **a payload field or an action that reveals cost, purchase price or
+margin requires the financial permission, on every channel, and nothing else
+gates it.** Concretely:
+
+- `GET /reports/inventory/valuation` requires the financial permission itself —
+  the report is entirely quantity x purchase price, so there is nothing left to
+  show a role without it.
+- The general inventory reads (`/inventory/batches`, `/inventory/batch-report`,
+  `/inventory/expiry-alerts`, `/reports/inventory/expiry-waste`) stay open to
+  `inventory.view` / `reports.inventory` and blank the money fields for a role
+  without the permission, through `services/financial_redaction.redact_fields`.
+  A cashier keeps stock, quantities and expiry dates; cost, value and margin
+  arrive as null.
+- The two writes that set a purchase price — `PATCH /inventory/batches/{id}` and
+  `POST /inventory/receive` — require the financial permission on top of their
+  stock permission.
+- Web gates the cost columns, the batch-report capital figures, the expiry-waste
+  values and the "edit purchase price" control with the shared
+  `canSeeFinancial(role)` probe, so no screen offers a control the API will
+  refuse.
+- Mobile already read through the same probe; it needed no change and its
+  redaction snapshots stay green.
+
+Reason: purchase price is not needed at the counter, and the role that sets cost
+is the role that answers for margin; one rule on every channel beats a mobile-only
+exception.
+
+No permission is added or renumbered: this reuses `reports.financial`, so the
+matrix stays at 54 permissions / 144 grants.

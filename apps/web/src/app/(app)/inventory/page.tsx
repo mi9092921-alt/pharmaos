@@ -14,10 +14,13 @@ import {
   Tabs,
 } from '@pharmaos/ui';
 
+import { canSeeFinancial } from '@pharmaos/shared';
+
 import { DateInput } from '@/components/date-input';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   adjustBatch,
@@ -66,6 +69,10 @@ export default function InventoryPage() {
   const canReceive = useAuth((s) => s.hasPermission('inventory.purchase'));
   const canAdjust = useAuth((s) => s.hasPermission('inventory.adjust'));
   const canEdit = useAuth((s) => s.hasPermission('inventory.edit'));
+  // Decision D53: cost, purchase price and margin are financial data on every
+  // channel. The shared probe is the same rule the API applies — a role without
+  // it never sees a cost column or a price control it could not use.
+  const canSeeCost = useAuth((s) => canSeeFinancial(s.user?.role));
   const [tab, setTab] = useState<'stock' | 'expiry' | 'report'>('stock');
   const [branchId, setBranchId] = useState('');
 
@@ -121,13 +128,16 @@ export default function InventoryPage() {
         <StockTab
           branchId={branchId}
           currencyCode={currencyCode}
-          canReceive={canReceive}
+          canReceive={canReceive && canSeeCost}
           canAdjust={canAdjust}
           canEdit={canEdit}
+          canSeeCost={canSeeCost}
         />
       )}
-      {tab === 'expiry' && <ExpiryAlertsTab branchId={branchId} canAdjust={canAdjust} />}
-      {tab === 'report' && <BatchReportTab branchId={branchId} />}
+      {tab === 'expiry' && (
+        <ExpiryAlertsTab branchId={branchId} canAdjust={canAdjust} canSeeCost={canSeeCost} />
+      )}
+      {tab === 'report' && <BatchReportTab branchId={branchId} canSeeCost={canSeeCost} />}
     </div>
   );
 }
@@ -138,12 +148,14 @@ function StockTab({
   canReceive,
   canAdjust,
   canEdit,
+  canSeeCost,
 }: {
   branchId: string;
   currencyCode: string;
   canReceive: boolean;
   canAdjust: boolean;
   canEdit: boolean;
+  canSeeCost: boolean;
 }) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -342,7 +354,8 @@ function StockTab({
           medicationId={batchesFor.id}
           medName={batchesFor.name}
           canAdjust={canAdjust}
-          canEditPrice={canReceive}
+          canEditPrice={canReceive && canSeeCost}
+          canSeeCost={canSeeCost}
           onClose={() => setBatchesFor(null)}
         />
       )}
@@ -434,6 +447,7 @@ function BatchesModal({
   medName,
   canAdjust,
   canEditPrice,
+  canSeeCost,
   onClose,
 }: {
   branchId: string;
@@ -442,6 +456,7 @@ function BatchesModal({
   medName: string;
   canAdjust: boolean;
   canEditPrice: boolean;
+  canSeeCost: boolean;
   onClose: () => void;
 }) {
   const batchesQuery = useQuery({
@@ -480,7 +495,7 @@ function BatchesModal({
               <th className="p-2 text-start">{t('inventory.batch_number')}</th>
               <th className="p-2 text-start">{t('inventory.expiry')}</th>
               <th className="p-2 text-start">{t('inventory.quantity')}</th>
-              <th className="p-2 text-start">{t('inventory.purchase_price')}</th>
+              {canSeeCost && <th className="p-2 text-start">{t('inventory.purchase_price')}</th>}
               <th className="p-2 text-start">{t('inventory.status')}</th>
               {hasActions && <th className="p-2 text-start"></th>}
             </tr>
@@ -491,9 +506,11 @@ function BatchesModal({
                 <td className="p-2 font-mono text-slate-800">{b.batch_number}</td>
                 <td className="p-2 tabular-nums text-slate-600">{b.expiry_date}</td>
                 <td className="p-2 tabular-nums text-slate-800">{fmt(b.quantity)}</td>
-                <td className="p-2 tabular-nums text-slate-800">
-                  {formatUnitCost(b.purchase_price, currencyCode)}
-                </td>
+                {canSeeCost && (
+                  <td className="p-2 tabular-nums text-slate-800">
+                    {formatUnitCost(b.purchase_price, currencyCode)}
+                  </td>
+                )}
                 <td className="p-2">
                   <Badge tone={STATUS_TONE[b.status] ?? 'neutral'}>{statusLabel(b.status)}</Badge>
                 </td>
@@ -859,11 +876,31 @@ function ReceiveModal({
   const [newSupplier, setNewSupplier] = useState('');
   const [addingSupplier, setAddingSupplier] = useState(false);
 
+  // Keyboard chain: a receive is reachable without a mouse: scan → batch →
+  // expiry → qty → price → submit. Refs give each step a focus target; every
+  // field stays an ordinary input for mouse users.
+  const scanRef = useRef<HTMLInputElement>(null);
+  const medTermRef = useRef<HTMLInputElement>(null);
+  const batchRef = useRef<HTMLInputElement>(null);
+  const expiryBoxRef = useRef<HTMLDivElement>(null);
+  const qtyRef = useRef<HTMLInputElement>(null);
+  const priceRef = useRef<HTMLInputElement>(null);
+  const [medIdx, setMedIdx] = useState(0);
+  const focusExpiry = () => expiryBoxRef.current?.querySelector('input')?.focus();
+
+  useEffect(() => {
+    scanRef.current?.focus();
+  }, []);
+
+  // The picker used to fire one request per keystroke; 250 ms keeps typing
+  // smooth on a shop connection without a felt delay.
+  const debouncedTerm = useDebouncedValue(term, 250);
+
   const suppliersQuery = useQuery({ queryKey: ['suppliers'], queryFn: listSuppliers });
   const searchQuery = useQuery({
-    queryKey: ['med-search', term],
-    queryFn: () => searchMedications(term),
-    enabled: term.trim().length >= 2,
+    queryKey: ['med-search', debouncedTerm],
+    queryFn: () => searchMedications(debouncedTerm),
+    enabled: debouncedTerm.trim().length >= 2,
   });
   const levelsQuery = useQuery({
     queryKey: ['medication', med?.id],
@@ -926,6 +963,13 @@ function ReceiveModal({
         if (!data.medication) toast.info(t('inventory.scan_unknown'));
       }
       setScan(''); // ready for the next pack scan
+      // Jump past whatever the label already supplied: a 2D pack that carries
+      // batch and expiry lands the cursor straight on quantity.
+      const hasBatch = !!(data.batch_number ?? batchNumber.trim());
+      const hasExpiry = !!(data.expiry_date ?? expiry);
+      if (!hasBatch) batchRef.current?.focus();
+      else if (!hasExpiry) focusExpiry();
+      else qtyRef.current?.focus();
     },
     onError: onErr,
   });
@@ -1012,6 +1056,7 @@ function ReceiveModal({
         <div className="space-y-1.5 rounded-[var(--radius-md)] bg-primary-50/60 p-3">
           <Label className="text-xs">{t('inventory.scan_gs1')}</Label>
           <Input
+            ref={scanRef}
             className="font-mono"
             value={scan}
             placeholder={t('inventory.scan_placeholder')}
@@ -1068,20 +1113,52 @@ function ReceiveModal({
           ) : (
             <>
               <Input
+                ref={medTermRef}
                 value={term}
-                onChange={(e) => setTerm(e.target.value)}
+                onChange={(e) => {
+                  setTerm(e.target.value);
+                  setMedIdx(0);
+                }}
                 placeholder={t('inventory.pick_medication')}
+                onKeyDown={(e) => {
+                  if (results.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setMedIdx((i) => Math.min(i + 1, results.length - 1));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setMedIdx((i) => Math.max(i - 1, 0));
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const picked = results[medIdx];
+                    if (picked) {
+                      setMed(picked);
+                      setTerm('');
+                      batchRef.current?.focus();
+                    }
+                  } else if (e.key === 'Escape') {
+                    setTerm('');
+                  }
+                }}
               />
               {results.length > 0 && (
                 <div className="max-h-40 overflow-y-auto rounded-[var(--radius-md)] border border-border">
-                  {results.map((m) => (
+                  {results.map((m, i) => (
                     <button
                       key={m.id}
                       type="button"
-                      className="block w-full px-3 py-2 text-start text-sm hover:bg-primary-50"
+                      // Tab skips the list: arrows and Enter drive it, so the
+                      // keyboard reaches batch/expiry/qty instead of tabbing
+                      // through every hit.
+                      tabIndex={-1}
+                      className={`block w-full px-3 py-2 text-start text-sm ${
+                        i === medIdx ? 'bg-primary-50 text-primary-700' : 'hover:bg-primary-50'
+                      }`}
+                      onMouseEnter={() => setMedIdx(i)}
                       onClick={() => {
                         setMed(m);
                         setTerm('');
+                        batchRef.current?.focus();
                       }}
                     >
                       {m.trade_name_ar ?? m.trade_name}
@@ -1108,13 +1185,30 @@ function ReceiveModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label>{t('inventory.batch_number')}</Label>
-            <Input value={batchNumber} onChange={(e) => setBatchNumber(e.target.value)} required />
+            <Input
+              ref={batchRef}
+              value={batchNumber}
+              onChange={(e) => setBatchNumber(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  focusExpiry();
+                }
+              }}
+              required
+            />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-1.5" ref={expiryBoxRef}>
             <Label>{t('inventory.expiry')}</Label>
             <DateInput
               value={expiry}
               onChange={(e) => setExpiry(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  qtyRef.current?.focus();
+                }
+              }}
               required
               aria-label={t('inventory.expiry')}
             />
@@ -1122,9 +1216,16 @@ function ReceiveModal({
           <div className="space-y-1.5">
             <Label>{t('inventory.quantity')}</Label>
             <Input
+              ref={qtyRef}
               inputMode="decimal"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  priceRef.current?.focus();
+                }
+              }}
               required
             />
             {levels.length > 0 && (
@@ -1154,9 +1255,19 @@ function ReceiveModal({
               {selectedLevel ? ` (${selectedLevel.name_ar})` : ''}
             </Label>
             <Input
+              ref={priceRef}
               inputMode="decimal"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
+              onKeyDown={(e) => {
+                // Enter on the last required field commits: selling price,
+                // shelf and supplier are optional, so a plain receive is
+                // scan → qty → price → Enter with no mouse at all.
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  if (ready && !receiveMut.isPending) receiveMut.mutate();
+                }
+              }}
               required
             />
           </div>
@@ -1287,7 +1398,15 @@ const SEV_TONE: Record<string, 'danger' | 'warning'> = {
 
 const ALERT_BUCKETS = ['expired', 'within_30', 'within_60', 'within_90'] as const;
 
-function ExpiryAlertsTab({ branchId, canAdjust }: { branchId: string; canAdjust: boolean }) {
+function ExpiryAlertsTab({
+  branchId,
+  canAdjust,
+  canSeeCost,
+}: {
+  branchId: string;
+  canAdjust: boolean;
+  canSeeCost: boolean;
+}) {
   const qc = useQueryClient();
   const alertsQuery = useQuery({
     queryKey: ['expiry-alerts', branchId],
@@ -1362,9 +1481,12 @@ function ExpiryAlertsTab({ branchId, canAdjust }: { branchId: string; canAdjust:
                 <Badge tone={SEV_TONE[bucket.severity] ?? 'neutral'}>
                   {t(`inventory.severity_${bucket.severity}`)}
                 </Badge>
-                <div className="text-xs text-slate-500">
-                  {t('inventory.value')}: <span className="tabular-nums">{bucket.total_value}</span>
-                </div>
+                {canSeeCost && (
+                  <div className="text-xs text-slate-500">
+                    {t('inventory.value')}:{' '}
+                    <span className="tabular-nums">{bucket.total_value}</span>
+                  </div>
+                )}
               </CardContent>
             </Card>
           );
@@ -1394,7 +1516,7 @@ function ExpiryAlertsTab({ branchId, canAdjust }: { branchId: string; canAdjust:
                       <th className="p-2 text-start">{t('inventory.expiry')}</th>
                       <th className="p-2 text-start">{t('inventory.days_left')}</th>
                       <th className="p-2 text-start">{t('inventory.quantity')}</th>
-                      <th className="p-2 text-start">{t('inventory.value')}</th>
+                      {canSeeCost && <th className="p-2 text-start">{t('inventory.value')}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1407,7 +1529,9 @@ function ExpiryAlertsTab({ branchId, canAdjust }: { branchId: string; canAdjust:
                         <td className="p-2 tabular-nums text-slate-600">{b.expiry_date}</td>
                         <td className="p-2 tabular-nums text-slate-600">{b.days_left}</td>
                         <td className="p-2 tabular-nums text-slate-800">{fmt(b.quantity)}</td>
-                        <td className="p-2 tabular-nums text-slate-800">{b.value}</td>
+                        {canSeeCost && (
+                          <td className="p-2 tabular-nums text-slate-800">{b.value}</td>
+                        )}
                         <td className="p-2">
                           <Button
                             size="sm"
@@ -1447,7 +1571,7 @@ function ExpiryAlertsTab({ branchId, canAdjust }: { branchId: string; canAdjust:
 
 const REPORT_STATUSES: BatchStatus[] = ['active', 'quarantined', 'expired', 'recalled', 'depleted'];
 
-function BatchReportTab({ branchId }: { branchId: string }) {
+function BatchReportTab({ branchId, canSeeCost }: { branchId: string; canSeeCost: boolean }) {
   const reportQuery = useQuery({
     queryKey: ['batch-report', branchId],
     queryFn: () => getBatchReport(branchId),
@@ -1466,8 +1590,16 @@ function BatchReportTab({ branchId }: { branchId: string }) {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <KpiCard label={t('inventory.sellable_value')} value={data.sellable_value} tone="success" />
-        <KpiCard label={t('inventory.locked_value')} value={data.locked_value} tone="danger" />
+        {canSeeCost && (
+          <KpiCard
+            label={t('inventory.sellable_value')}
+            value={data.sellable_value}
+            tone="success"
+          />
+        )}
+        {canSeeCost && (
+          <KpiCard label={t('inventory.locked_value')} value={data.locked_value} tone="danger" />
+        )}
         <KpiCard
           label={t('inventory.total_batches')}
           value={String(data.totals.batch_count)}
@@ -1483,7 +1615,7 @@ function BatchReportTab({ branchId }: { branchId: string }) {
                 <th className="p-2 text-start">{t('inventory.report_status')}</th>
                 <th className="p-2 text-start">{t('inventory.report_count')}</th>
                 <th className="p-2 text-start">{t('inventory.report_qty')}</th>
-                <th className="p-2 text-start">{t('inventory.report_value')}</th>
+                {canSeeCost && <th className="p-2 text-start">{t('inventory.report_value')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -1496,7 +1628,9 @@ function BatchReportTab({ branchId }: { branchId: string }) {
                     </td>
                     <td className="p-2 tabular-nums text-slate-800">{row.count}</td>
                     <td className="p-2 tabular-nums text-slate-800">{fmt(row.total_quantity)}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.total_value}</td>
+                    {canSeeCost && (
+                      <td className="p-2 tabular-nums text-slate-800">{row.total_value}</td>
+                    )}
                   </tr>
                 );
               })}

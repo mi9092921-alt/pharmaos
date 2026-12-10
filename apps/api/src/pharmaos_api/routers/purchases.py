@@ -21,9 +21,11 @@ from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import success_envelope
 from pharmaos_api.models import User
+from pharmaos_api.routers.inventory import hide_cost_fields
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import purchase_service as posvc
 from pharmaos_api.services import supplier_service as svc
+from pharmaos_api.services.financial_redaction import can_see_financial
 
 router = APIRouter(prefix="/api/v1", tags=["purchases"])
 
@@ -31,6 +33,14 @@ _view = Depends(require_permission("purchases.view"))
 _manage = Depends(require_permission("purchases.create"))
 _approve = Depends(require_permission("purchases.approve"))
 _receive = Depends(require_permission("purchases.receive"))
+
+# Decision D53: an order line carries unit_cost and line_total, and goods-in
+# writes each batch's purchase price from it. Receiving stays open to whoever
+# holds purchases.receive today (goods-in at the door is an operation, and the
+# cost was chosen on the order by a manager), so the RULE is applied to the
+# delivered payload instead: a caller without the financial permission gets the
+# order back with its cost fields blanked.
+_PO_COST_FIELDS = ("unit_cost", "line_total", "subtotal", "tax_amount", "total")
 
 _MAX = Decimal("1000000")
 
@@ -156,9 +166,22 @@ class ReceiveIn(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=80)
 
 
-async def _order_response(session: AsyncSession, po_id: uuid.UUID) -> dict[str, object]:
+async def _order_response(
+    session: AsyncSession, po_id: uuid.UUID, *, actor: User | None = None
+) -> dict[str, object]:
+    """One order as the caller may see it (decision D53 blanks the money fields
+    for a caller without the financial permission)."""
     po = await posvc.get_purchase_order(session, po_id)
-    return success_envelope(await posvc.to_dict(session, po, await posvc.get_items(session, po_id)))
+    body = await posvc.to_dict(session, po, await posvc.get_items(session, po_id))
+    if actor is None:
+        return success_envelope(body)
+    return success_envelope(
+        hide_cost_fields(
+            body,
+            can_fin=await can_see_financial(session, actor),
+            extra_fields=_PO_COST_FIELDS,
+        )
+    )
 
 
 @router.get("/purchases/orders")
@@ -170,6 +193,7 @@ async def list_orders(
     limit: int = Query(default=50, ge=1, le=posvc.MAX_PAGE_SIZE),
     session: AsyncSession = Depends(get_session),
     scope: frozenset[uuid.UUID] | None = Depends(request_scope),
+    actor: User = Depends(get_current_user),
     _: None = _view,
 ) -> dict[str, object]:
     rows, total = await posvc.list_purchase_orders(
@@ -182,7 +206,12 @@ async def list_orders(
         allowed_branch_ids=scope,
     )
     return success_envelope(
-        rows, meta={"page": skip // limit + 1, "total": total, "per_page": limit}
+        hide_cost_fields(
+            rows,
+            can_fin=await can_see_financial(session, actor),
+            extra_fields=_PO_COST_FIELDS,
+        ),
+        meta={"page": skip // limit + 1, "total": total, "per_page": limit},
     )
 
 
@@ -190,9 +219,10 @@ async def list_orders(
 async def get_order(
     po_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
     _: None = _view,
 ) -> dict[str, object]:
-    return await _order_response(session, po_id)
+    return await _order_response(session, po_id, actor=actor)
 
 
 @router.post("/purchases/orders")
@@ -294,4 +324,4 @@ async def receive_order(
         ],
         idempotency_key=body.idempotency_key,
     )
-    return await _order_response(session, po_id)
+    return await _order_response(session, po_id, actor=actor)

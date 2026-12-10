@@ -423,8 +423,6 @@ async def test_boot_migrations_are_gated_by_the_backup(
 ) -> None:
     """The real boot function: backup fails => pending migration NOT applied and
     boot survives; backup ok => hook sees the pending version, then it applies."""
-    from types import SimpleNamespace
-
     from pharmaos_api import main as main_module
     from pharmaos_api import migrations_runner
 
@@ -435,8 +433,15 @@ async def test_boot_migrations_are_gated_by_the_backup(
     )
     _write(tmp_path, "20260101000200_beta.sql", "CREATE TABLE beta (id int);")
 
-    fake = SimpleNamespace(pharmaos_env="production", resolved_database_url=dsn)
-    monkeypatch.setattr(config_module, "get_settings", lambda: fake)
+    # A real Settings object, not a hand-built namespace: the boot path reads
+    # pharmaos_env, resolved_database_url, disk_free_min_bytes and whatever it
+    # grows next, and a stand-in silently breaks the moment one is added. An
+    # explicit DATABASE_URL is honoured only off a production device, and the
+    # only environment the boot path skips is "test", so "development" exercises
+    # exactly the same code.
+    settings = config_module.Settings(pharmaos_env="development", database_url=dsn)
+    assert settings.resolved_database_url == dsn
+    monkeypatch.setattr(config_module, "get_settings", lambda: settings)
     monkeypatch.setattr(migrations_runner, "default_migrations_dir", lambda: _migs(tmp_path))
     monkeypatch.setattr(migrations_runner, "default_seeds_dir", lambda: _seeds(tmp_path))
 

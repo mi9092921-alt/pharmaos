@@ -127,6 +127,33 @@ async function inspectDeviceRecovery(
   }
 }
 
+/**
+ * Wave 1 §3 — readiness after an upgrade.
+ *
+ * `/api/v1/health` only says the process is up. `/api/v1/health/ready` says the
+ * database is at the schema THIS build expects, and names the reason when it is
+ * not (`upgrade_backup_failed`, `schema_mismatch`, `db_unreachable`). Opening a
+ * window onto a database the build does not understand is how a pharmacy ends
+ * up selling from wrong data, so boot stops with the reason instead.
+ */
+interface ReadinessBody {
+  status?: string;
+  reason?: string;
+  detail?: string;
+  schema?: string | null;
+  expected_schema?: string | null;
+}
+
+async function fetchReadiness(apiPort: number): Promise<ReadinessBody | null> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${apiPort}/api/v1/health/ready`);
+    return (await res.json()) as ReadinessBody;
+  } catch (e) {
+    log(`boot: readiness query failed: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
 async function waitHttp(url: string, timeoutMs: number, what: string): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -379,6 +406,21 @@ export class Orchestrator {
       // ---- watchdog: cleans the tree if THIS process dies (decision 14) ----
       log('boot: watchdog');
       spawnWatchdog(this.p.watchdogScript, process.pid, this.p.dataDir);
+
+      // ---- Wave 1 §3: a refused upgrade must be visible, not silent -------
+      const readiness = await fetchReadiness(API_PORT);
+      if (readiness && readiness.status && readiness.status !== 'ready') {
+        const reason = readiness.reason ?? 'unknown';
+        log(`boot: readiness ${readiness.status} (${reason})`);
+        return {
+          ok: false,
+          stage: 'migrate',
+          error:
+            `The database is not at the schema this version expects (${reason}). ` +
+            'Nothing was migrated: the previous schema and your data are intact. ' +
+            `Logs: ${this.p.logsDir}`,
+        };
+      }
 
       // ---- first-run state: query over fast HTTP (falls back to CLI) -------
       onProgress?.('setup', 'جاري فحص حالة النظام...');

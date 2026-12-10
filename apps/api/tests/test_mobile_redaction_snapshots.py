@@ -181,8 +181,13 @@ async def branch_id(db_session: AsyncSession) -> uuid.UUID:
     med_id = (
         await db_session.execute(
             text(
+                # Idempotent: this fixture runs once per test in one shared QA
+                # database, and uq_medications_name_key makes a second identical
+                # insert a duplicate. Reuse the row instead of failing the gate.
                 "INSERT INTO medications (trade_name, trade_name_ar, is_medicine) "
-                "VALUES ('snapshot stocked item', 'صنف لقطة', true) RETURNING id"
+                "VALUES ('snapshot stocked item', 'صنف لقطة', true) "
+                "ON CONFLICT (name_key) WHERE is_deleted = false "
+                "DO UPDATE SET trade_name = EXCLUDED.trade_name RETURNING id"
             )
         )
     ).scalar_one()

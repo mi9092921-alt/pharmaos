@@ -1,8 +1,13 @@
 """Audited-operations registry (CLAUDE.md AUDITED_OPERATIONS).
 
-Append-only registry — codes are added, never removed or renamed. These are the
-critical operations that MUST be recorded in audit_logs. The set is transcribed
-exactly from CLAUDE.md; wiring is added as each operation's feature ships.
+Append-only in the DATA sense — a code that has ever been written to audit_logs
+is never renamed or reused. A code with no call site and no row behind it is
+not history: `batch.expired_dispensed` was defined from the spec but could
+never fire (expired batches use status 'expired' and FEFO excludes them, so no
+dispense-from-expired path exists). It was removed in B30 after confirming
+nothing emitted it. CLAUDE.md AUDITED_OPERATIONS still lists it; the spec line
+is the last trace and is deliberately left as written (spec vs code drift noted
+in docs/progress-and-roadmap.md).
 """
 
 
@@ -32,7 +37,6 @@ class AuditAction:
     MEDICATION_DELETED = "medication.deleted"
     CATALOG_IMPORTED = "catalog.imported"
     CATALOG_EXPORTED = "catalog.exported"
-    BATCH_EXPIRED_DISPENSED = "batch.expired_dispensed"
     BATCH_QUARANTINED = "batch.quarantined"
     CONTROLLED_SUBSTANCE_DISPENSED = "controlled_substance.dispensed"
     # Stocktake (الجرد)
@@ -53,7 +57,7 @@ class AuditAction:
     USER_ROLE_CHANGED = "user.role_changed"
     USER_DEACTIVATED = "user.deactivated"
     USER_BRANCHES_CHANGED = "user.branches_changed"
-    USER_PASSWORD_RESET = "user.password_reset"  # noqa: S105
+    USER_PASSWORD_RESET = "user.password_reset"  # noqa: S105  audit action name, not a secret
     USER_PROFILE_CHANGED = "user.profile_changed"
     # Finance
     EXPENSE_DELETED = "expense.deleted"
@@ -65,6 +69,15 @@ class AuditAction:
     CASH_SESSION_OPENED = "cash_session.opened"
     CASH_SESSION_CLOSED = "cash_session.closed"
     CASH_SESSION_DISCREPANCY = "cash_session.discrepancy"
+    # WAVE 2 / B20 — drawer pay-in / pay-out
+    CASH_DRAWER_PAY_IN = "cash_drawer.pay_in"
+    CASH_DRAWER_PAY_OUT = "cash_drawer.pay_out"
+    # WAVE 2 / B19 — exchange (return + replacement in one movement)
+    EXCHANGE_CREATED = "exchange.created"
+    # WAVE 2 / B18 — parked / held sale
+    PARKED_SALE_CREATED = "parked_sale.parked"
+    PARKED_SALE_RESUMED = "parked_sale.resumed"
+    PARKED_SALE_CANCELLED = "parked_sale.cancelled"
     # Sync
     SYNC_CONFLICT_RESOLVED = "sync.conflict_resolved"
     SYNC_FAILED = "sync.failed"

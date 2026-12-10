@@ -9,6 +9,7 @@ import asyncpg
 import pytest
 
 from pharmaos_api.services import backup_service
+from tests.rbac_seed_support import seeded_permission_codes
 
 
 @pytest.fixture
@@ -44,8 +45,10 @@ async def test_backup_roundtrip_and_restore_drill(
 
     counts = backup_service.restore_drill(backup_file, drill_database_url=drill_db_url)
     assert counts["users"] >= 1  # the seeded user made it through the drill
-    # + ddi.acknowledge, mobile.access, receivables.*, cashier.cash_movement
-    assert counts["permissions"] == 54
+    # Derived from the seed, never a literal: WAVE 2 keeps adding permissions
+    # (this run added cashier.drawer_movement), and a stale literal here has
+    # already broken this drill once.
+    assert counts["permissions"] == len(seeded_permission_codes())
 
     # The drill is a recovery test, not only a decrypt test: every business
     # count used by the release runbook must match the source snapshot.

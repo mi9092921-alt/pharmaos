@@ -21,6 +21,7 @@ from pharmaos_api.branch_access import accessible_branch_ids
 from pharmaos_api.config import get_settings
 from pharmaos_api.deps import user_has_permission
 from pharmaos_api.errors import ApiError, ErrorCode
+from pharmaos_api.services.financial_redaction import can_see_financial, redact_params
 from pharmaos_api.timeutil import pharmacy_today
 
 LIMIT_DEFAULT = 25
@@ -28,25 +29,9 @@ LIMIT_MAX = 100
 SKIP_MAX = 500
 SKIP_MAX_EXPIRY = 2000
 
-# Deny-by-default allowlist for alert/notification params on the mobile channel.
-# A key not listed here is dropped unless the caller holds reports.financial.
-SAFE_PARAM_KEYS = frozenset(
-    {
-        "rule_key",
-        "severity",
-        "status",
-        "bucket",
-        "days",
-        "days_left",
-        "reason",
-        "entity_type",
-        "quantity",
-        "count",
-        "threshold",
-        "expiry_date",
-        "medication_name",
-    }
-)
+# The redaction rule and its deny-by-default allowlist live in
+# services/financial_redaction.py (one copy for every channel). This module
+# re-exports `redact_params` so the mobile channel keeps reading it from here.
 
 ALERT_STATUSES = ("active", "acknowledged", "resolved")
 ALERT_SEVERITIES = ("critical", "warning", "info")
@@ -97,16 +82,6 @@ def _check_choice(value: str | None, allowed: tuple[str, ...]) -> str | None:
     if value not in allowed:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422)
     return value
-
-
-def redact_params(params: dict[str, Any] | None, *, can_see_financial: bool) -> dict[str, Any]:
-    """Deny-by-default redaction (plan §6.3). Financial keys survive only for
-    callers holding reports.financial."""
-    if not params:
-        return {}
-    if can_see_financial:
-        return dict(params)
-    return {k: v for k, v in params.items() if k in SAFE_PARAM_KEYS}
 
 
 async def resolve_branch(
@@ -319,7 +294,7 @@ async def dashboard(session: AsyncSession, user: Any, branch_id: uuid.UUID) -> d
             }
         )
 
-    if await _can(session, user, "reports.financial"):
+    if await can_see_financial(session, user):
         valuation = (
             await session.execute(
                 text(
@@ -386,7 +361,7 @@ async def alerts(
 ) -> dict[str, Any]:
     status = _check_choice(status, ALERT_STATUSES)
     severity = _check_choice(severity, ALERT_SEVERITIES)
-    can_fin = await _can(session, user, "reports.financial")
+    can_fin = await can_see_financial(session, user)
     rows = (
         (
             await session.execute(
@@ -527,7 +502,7 @@ async def inventory(
     skip: int,
 ) -> dict[str, Any]:
     status = _check_choice(status, INVENTORY_STATUSES)
-    can_fin = await _can(session, user, "reports.financial")
+    can_fin = await can_see_financial(session, user)
     rows = (
         (
             await session.execute(
@@ -722,7 +697,7 @@ async def notifications(
     limit: int,
     skip: int,
 ) -> dict[str, Any]:
-    can_fin = await _can(session, user, "reports.financial")
+    can_fin = await can_see_financial(session, user)
     rows = (
         (
             await session.execute(

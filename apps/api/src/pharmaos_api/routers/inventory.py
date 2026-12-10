@@ -29,6 +29,11 @@ from pharmaos_api.models import MedicationBatch, User
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import inventory_service as svc
 from pharmaos_api.services import pack_serial_service
+from pharmaos_api.services.financial_redaction import (
+    FINANCIAL_PERMISSION,
+    can_see_financial,
+    redact_fields,
+)
 from pharmaos_api.uploads import read_capped
 
 router = APIRouter(prefix="/api/v1", tags=["inventory"])
@@ -37,6 +42,58 @@ _view = Depends(require_permission("inventory.view"))
 _receive = Depends(require_permission("inventory.purchase"))
 _adjust = Depends(require_permission("inventory.adjust"))
 _edit = Depends(require_permission("inventory.edit"))
+# Decision D53: cost, purchase price and margin are financial data on every
+# channel. An action that WRITES a purchase price is behind the same permission
+# as reading one — the role that sets cost is the role that answers for margin.
+_financial = Depends(require_permission(FINANCIAL_PERMISSION))
+
+# The money fields these payloads carry. The rule that decides who may see them
+# lives in services/financial_redaction.py; this is only the list of names this
+# module's own responses use, so a cashier still gets stock without cost.
+_COST_FIELDS = frozenset(
+    {
+        "purchase_price",
+        "cost",
+        "margin",
+        "value",
+        "total_value",
+        "sellable_value",
+        "locked_value",
+        "expired_value",
+    }
+)
+
+
+def hide_cost_fields(
+    payload: object, *, can_fin: bool, extra_fields: tuple[str, ...] = ()
+) -> object:
+    """Blank every money field on a delivered payload for a caller without the
+    financial permission (decision D53). Delegates the blanking itself to the
+    shared `redact_fields`; nested dicts and lists are walked so one call covers
+    a report's rows and its totals alike."""
+    if can_fin:
+        return payload
+    money = _COST_FIELDS | set(extra_fields)
+    if isinstance(payload, dict):
+        present = tuple(key for key in payload if key in money)
+        redacted = (
+            redact_fields(payload, fields=present, can_see_financial=False)
+            if present
+            else dict(payload)
+        )
+        return {
+            key: (
+                value
+                if key in money
+                else hide_cost_fields(value, can_fin=False, extra_fields=extra_fields)
+            )
+            for key, value in (redacted if redacted is not None else payload).items()
+        }
+    if isinstance(payload, list):
+        return [
+            hide_cost_fields(item, can_fin=False, extra_fields=extra_fields) for item in payload
+        ]
+    return payload
 
 
 def _batch(b: MedicationBatch) -> dict[str, object]:
@@ -158,6 +215,7 @@ async def list_batches(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=svc.MAX_PAGE_SIZE),
     session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
     _: None = _view,
 ) -> dict[str, object]:
     """Batches for a branch in FEFO order; optionally scoped to one medication."""
@@ -169,8 +227,13 @@ async def list_batches(
         skip=skip,
         limit=limit,
     )
+    # D53: a batch row carries the unit purchase price. A cashier (inventory.view
+    # without the financial permission) still gets the batch and its quantity; the price
+    # arrives blanked, from the same shared rule the mobile channel uses.
+    can_fin = await can_see_financial(session, actor)
     return success_envelope(
-        rows, meta={"page": skip // limit + 1, "total": total, "per_page": limit}
+        hide_cost_fields(rows, can_fin=can_fin),
+        meta={"page": skip // limit + 1, "total": total, "per_page": limit},
     )
 
 
@@ -181,8 +244,13 @@ async def receive_stock(
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
     _: None = _receive,
+    _fin: None = _financial,
 ) -> dict[str, object]:
-    """Receive a batch (prefill from a 2D GS1 scan via /catalog/parse-gs1)."""
+    """Receive a batch (prefill from a 2D GS1 scan via /catalog/parse-gs1).
+
+    Receiving SETS the batch's purchase price, so it is a financial write
+    (decision D53) as well as a stock one: the financial permission is required on
+    top of `inventory.purchase`, exactly like the price-correction endpoint."""
     enforce_csrf(request)
     if body.selling_price is not None and not await user_has_permission(
         session, actor, "inventory.edit"
@@ -215,8 +283,13 @@ async def update_batch_purchase_price(
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
     _: None = _receive,
+    _fin: None = _financial,
 ) -> dict[str, object]:
-    """Correct a batch's unit purchase price (inventory.purchase; reason mandatory; audited).
+    """Correct a batch's unit purchase price (inventory.purchase + the financial permission;
+    reason mandatory; audited).
+
+    Decision D53: writing cost is financial data on every channel, so the price
+    correction carries the financial permission as well as the stock one.
 
     Forward-looking only: sales already made keep the unit cost frozen on their
     invoice lines (invoice_items.unit_cost), so reported profit never changes.
@@ -250,7 +323,11 @@ async def adjust_batch(
     batch = await svc.adjust_batch(
         session, actor=actor, batch=batch, quantity_delta=body.quantity_delta, reason=body.reason
     )
-    return success_envelope(_batch(batch))
+    # D53: a pharmacist holds inventory.adjust without the financial permission — the
+    # adjusted batch comes back with its quantity but not its purchase price.
+    return success_envelope(
+        hide_cost_fields(_batch(batch), can_fin=await can_see_financial(session, actor))
+    )
 
 
 @router.post("/inventory/batches/{batch_id}/status")
@@ -269,7 +346,9 @@ async def set_batch_status(
     batch = await svc.set_batch_status(
         session, actor=actor, batch=batch, status=body.status, reason=body.reason
     )
-    return success_envelope(_batch(batch))
+    return success_envelope(
+        hide_cost_fields(_batch(batch), can_fin=await can_see_financial(session, actor))
+    )
 
 
 @router.get("/inventory/branches")
@@ -445,22 +524,33 @@ async def rebuild_cache(
 async def expiry_alerts(
     branch_id: uuid.UUID = Query(),
     session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
     _: None = _view,
 ) -> dict[str, object]:
     """Near-expiry alerts for a branch's active stock, bucketed 30 / 60 / 90 days
-    (+ an already-expired bucket). Severities follow CLAUDE.md ALERT_RULES."""
-    return success_envelope(await svc.expiry_alerts(session, branch_id=branch_id))
+    (+ an already-expired bucket). Severities follow CLAUDE.md ALERT_RULES.
+
+    D53: the bucket values (quantity x purchase price) are cost, so they are
+    blanked for a caller without the financial permission; the batch list, dates and
+    quantities stay."""
+    data = await svc.expiry_alerts(session, branch_id=branch_id)
+    return success_envelope(hide_cost_fields(data, can_fin=await can_see_financial(session, actor)))
 
 
 @router.get("/inventory/batch-report")
 async def batch_report(
     branch_id: uuid.UUID = Query(),
     session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
     _: None = _view,
 ) -> dict[str, object]:
     """Batch inventory by status (count / quantity / value) with the sellable vs.
-    locked-up (quarantined + expired + recalled) capital split."""
-    return success_envelope(await svc.batch_status_report(session, branch_id=branch_id))
+    locked-up (quarantined + expired + recalled) capital split.
+
+    D53: counts and quantities are stock; the capital figures are cost. A caller
+    without the financial permission gets the same report with the money fields blank."""
+    data = await svc.batch_status_report(session, branch_id=branch_id)
+    return success_envelope(hide_cost_fields(data, can_fin=await can_see_financial(session, actor)))
 
 
 @router.post("/inventory/expiry-sweep")

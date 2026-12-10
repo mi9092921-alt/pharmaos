@@ -33,6 +33,11 @@ export const ERROR_CODES = {
   SESSION_NOT_OPEN: 'E-CSH-002', // الجلسة ليست مفتوحة
   CASH_MOVEMENT_EXCEEDS_DRAWER: 'E-CSH-003', // الدرج لا يحوي هذا المبلغ
   CASH_MOVEMENT_REASON_INVALID: 'E-CSH-004', // السبب لا يناسب حركة النقد
+  EXCHANGE_NOT_ALLOWED: 'E-EXC-001', // الفاتورة لم تُسدد على الكاشير — استخدم مرتجعًا وبيعًا جديدًا
+  EXCHANGE_EMPTY: 'E-EXC-002', // الاستبدال يحتاج أصنافًا مرتجعة وأصنافًا بديلة
+  EXCHANGE_DIFFERENCE_UNSETTLED: 'E-EXC-003', // فرق الاستبدال يجب تسويته
+  PARKED_SALE_NOT_OPEN: 'E-PRK-001', // البيع المعلّق لم يعد مفتوحًا
+  PARKED_SALE_EMPTY: 'E-PRK-002', // التعليق يحتاج سطرًا واحدًا على الأقل
   PRESCRIPTION_REQUIRED: 'E-RX-001', // الدواء يتطلب وصفة ولم تُربط
   PRESCRIPTION_EXCEEDED: 'E-RX-002', // الكمية تتجاوز المتبقي من الوصفة
   PRESCRIPTION_INVALID: 'E-RX-003', // بند الوصفة غير مطابق لهذا الصنف

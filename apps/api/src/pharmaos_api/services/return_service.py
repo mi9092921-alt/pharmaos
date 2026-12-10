@@ -92,13 +92,43 @@ def _merge_lines(lines: list[ReturnLine]) -> list[ReturnLine]:
     return [ReturnLine(invoice_item_id=i, quantity=q) for i, q in merged.items()]
 
 
-def _paid_ratio(invoice: Invoice) -> Decimal:
-    """Fraction of the (pre-discount) line prices the customer actually paid:
-    total / (total + loyalty discount). 1 when the invoice has no discount."""
-    gross = invoice.total + invoice.discount_amount
-    if invoice.discount_amount > 0 and gross > 0:
-        return invoice.total / gross
-    return Decimal(1)
+async def _paid_ratio(session: AsyncSession, invoice: Invoice) -> Decimal:
+    """Fraction of the recorded line prices the customer actually paid.
+
+    The line rows carry ``subtotal + tax_amount`` (that is how the sale writes
+    them: every line's total is net of the concession the invoice took off the
+    VAT-reducing base), and the customer paid ``total``. The ratio is therefore
+    ``total / (subtotal + tax_amount)`` in EVERY era and under both readings of
+    the loyalty switch, with nothing inferred from a comparison that can be true
+    for the wrong reason:
+
+    * before the discount rework, the lines kept the pre-discount prices and the
+      invoice kept the pre-discount subtotal, so the same fraction applies;
+    * a manual discount and a loyalty redemption on the SAME invoice (the case
+      the old ``subtotal + tax == total`` probe got wrong once the switch was
+      off) needs no special case: the lines are what they are.
+
+    A 100%-discounted invoice (total 0) refunds 0, which the old "ratio is 1"
+    reading would have refunded in full.
+    """
+    # The LINE rows are the truth, not the header: migration 000300 lists (and
+    # deliberately does not repair) invoices whose stored subtotal disagrees with
+    # their items, and on such a row the header formula refunds short. The items
+    # are what the customer was charged, so the ratio is measured against them.
+    lines_total = (
+        await session.execute(
+            select(func.coalesce(func.sum(InvoiceItem.line_total), 0)).where(
+                InvoiceItem.invoice_id == invoice.id, InvoiceItem.is_deleted.is_(False)
+            )
+        )
+    ).scalar_one()
+    if lines_total <= 0:
+        lines_total = invoice.subtotal + invoice.tax_amount
+    if lines_total <= 0:
+        return Decimal(1)
+    ratio = invoice.total / lines_total
+    # Defensive: a return never refunds more than was paid.
+    return ratio if ratio < 1 else Decimal(1)
 
 
 async def _next_return_number(session: AsyncSession, branch_id: uuid.UUID) -> str:
@@ -253,7 +283,7 @@ async def get_returnable(session: AsyncSession, invoice_id: uuid.UUID) -> dict[s
         "currency_code": invoice.currency_code,
         # Fraction of each line's price actually paid after a loyalty redemption
         # discount (1 when none) — lets the UI preview the refund.
-        "paid_ratio": str(_paid_ratio(invoice).quantize(Decimal("0.000001"))),
+        "paid_ratio": str((await _paid_ratio(session, invoice)).quantize(Decimal("0.000001"))),
         "lines": lines,
     }
 
@@ -266,8 +296,17 @@ async def create_return(
     lines: list[ReturnLine],
     reason: str | None = None,
     refund_method: str = "cash",
+    defer_settlement: bool = False,
+    commit: bool = True,
 ) -> Return:
-    """Create a credit note for part or all of a completed sale (one atomic tx)."""
+    """Create a credit note for part or all of a completed sale (one atomic tx).
+
+    `defer_settlement` (WAVE 2 / B19) builds the credit note — stock back, lines,
+    loyalty reversal, debt relief, audit — but leaves the money booking to the
+    caller, which is what an exchange needs: the credit note's value is only known
+    to be a trade-in once the replacement invoice exists. `commit=False` keeps the
+    whole exchange (return + replacement) in the caller's transaction.
+    """
     if not lines:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Empty return.")
     if refund_method not in _REFUND_METHODS:
@@ -308,7 +347,7 @@ async def create_return(
     gross_request = Decimal("0")
     # A loyalty redemption discount is spread pro rata over the invoice's lines, so a
     # return refunds what was actually PAID (never more than the customer paid).
-    paid_ratio = _paid_ratio(invoice)
+    paid_ratio = await _paid_ratio(session, invoice)
     for line in lines:
         if line.quantity <= 0:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Quantity must be positive.")
@@ -530,27 +569,19 @@ async def create_return(
         cash_session_id=credit_note.cash_session_id,
     )
 
-    # A store-credit refund becomes a spendable balance for the customer.
-    if refund_method == "store_credit" and total - relief > 0:
-        await store_credit_service.issue_for_return(
+    # A store-credit refund becomes a spendable balance for the customer, and the
+    # rest of the credit leaves through the money ledger (negative), atomic with
+    # the credit note. WAVE 2 / B19: an exchange settles the same credit note
+    # against a replacement sale instead (settle_refund, called by
+    # exchange_service after the replacement invoice exists), so it defers this.
+    if not defer_settlement:
+        await settle_refund(
             session,
             actor=actor,
+            credit_note=credit_note,
             invoice=invoice,
-            return_id=credit_note.id,
-            branch_id=invoice.branch_id,
-            amount=total - relief,
-        )
-
-    # Refund in the money ledger (negative), atomic with the credit note.
-    if total - relief > 0:
-        await payment_service.record(
-            session,
-            actor=actor,
-            branch_id=invoice.branch_id,
-            amount=-(total - relief),
-            method=refund_method,
-            return_id=credit_note.id,
-            cash_session_id=credit_note.cash_session_id,
+            refund_method=refund_method,
+            relief=relief,
         )
 
     await audit_service.record(
@@ -568,9 +599,75 @@ async def create_return(
             "line_count": len(computed),
         },
     )
-    await session.commit()
-    await session.refresh(credit_note)
+    if commit:
+        await session.commit()
+        await session.refresh(credit_note)
+    else:
+        await session.flush()
     return credit_note
+
+
+async def settle_refund(
+    session: AsyncSession,
+    *,
+    actor: User,
+    credit_note: Return,
+    invoice: Invoice,
+    refund_method: str,
+    relief: Decimal = Decimal("0.00"),
+    exchange_credit: Decimal = Decimal("0.00"),
+) -> Decimal:
+    """Book how a credit note's value leaves the pharmacy (NO commit).
+
+    `exchange_credit` is the part applied to a replacement sale: it is booked as
+    an `exchange` line on the credit note (negative, mirrored by the positive
+    `exchange` tender on the replacement invoice) and recorded on the row, so the
+    report can tell a trade-in from money paid out. Whatever is left leaves by
+    `refund_method` (store credit is issued as a balance instead of cash).
+    """
+    net_refund = (credit_note.total - relief).quantize(_CENTS)
+    applied = Decimal(exchange_credit).quantize(_CENTS)
+    if applied < 0:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Negative exchange credit.")
+    if applied > net_refund:
+        raise ApiError(
+            ErrorCode.EXCHANGE_DIFFERENCE_UNSETTLED,
+            422,
+            message="The exchange credit is larger than the credit note.",
+        )
+    remainder = (net_refund - applied).quantize(_CENTS)
+    credit_note.exchange_credit = applied
+
+    if applied > 0:
+        await payment_service.record(
+            session,
+            actor=actor,
+            branch_id=credit_note.branch_id,
+            amount=-applied,
+            method="exchange",
+            return_id=credit_note.id,
+            cash_session_id=credit_note.cash_session_id,
+        )
+    if remainder > 0:
+        if refund_method == "store_credit":
+            await store_credit_service.issue_for_return(
+                session,
+                actor=actor,
+                invoice=invoice,
+                return_id=credit_note.id,
+                branch_id=credit_note.branch_id,
+                amount=remainder,
+            )
+        await payment_service.record(
+            session,
+            actor=actor,
+            branch_id=credit_note.branch_id,
+            amount=-remainder,
+            method=refund_method,
+            return_id=credit_note.id,
+            cash_session_id=credit_note.cash_session_id,
+        )
+    return applied
 
 
 # --------------------------- read models ---------------------------

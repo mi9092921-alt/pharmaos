@@ -83,8 +83,16 @@ def issue_token_pair(user: User) -> tuple[str, str]:
 
 
 async def refresh_tokens(session: AsyncSession, refresh_token: str) -> tuple[User, str, str]:
-    """Validate a refresh token (incl. token_version) and rotate the pair."""
+    """Validate a refresh token (incl. token_version) and rotate the pair.
+
+    A refresh token minted for another audience — the mobile app's, which is
+    bound to a device session and to the mobile surface's field rules — must
+    never mint a web session here. The web pair carries no `aud` claim, so any
+    audience at all is a token that does not belong to this endpoint.
+    """
     payload = decode_token(refresh_token, expected_type="refresh")
+    if payload.get("aud") is not None:
+        raise ApiError(ErrorCode.UNAUTHORIZED, 401)
     user = await get_active_user_by_id(session, uuid.UUID(payload["sub"]))
     if user is None or payload.get("token_version") != user.token_version:
         raise ApiError(ErrorCode.UNAUTHORIZED, 401)

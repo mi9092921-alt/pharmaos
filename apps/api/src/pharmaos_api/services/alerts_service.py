@@ -71,6 +71,10 @@ _ALERT_RULES: dict[str, dict[str, str]] = {
     "backup_overdue": {"severity": "critical", "entity_type": "branch"},
     # R-06: free space on the backup volume(s) below the health thresholds.
     "disk_space_low": {"severity": "critical", "entity_type": "branch"},
+    # Wave 1 §2: a job that failed, a corrupt file or a missing second
+    # destination is a separate condition from "no backup in 36h" - each one
+    # needs its own message.
+    "backup_failed": {"severity": "critical", "entity_type": "branch"},
     "inventory_drift": {"severity": "critical", "entity_type": "medication"},
     # Shelf slots (M5): ONE aggregate per branch — a per-medication alert
     # would flood notifications on the first evaluation after rollout.
@@ -411,6 +415,66 @@ async def _eval_backup_overdue(session: AsyncSession, branch_id: uuid.UUID) -> l
     ]
 
 
+def _backup_health_snapshot() -> dict[str, object] | None:
+    """Backup subsystem verdict for the alert rules (None = not configured).
+
+    Shares backup_service.backup_health with the owner dashboard, so the alert
+    and the screen can never disagree about what is wrong.
+    """
+    if _configured_backup_dir() is None:
+        return None
+    from pharmaos_api.config import get_settings
+
+    settings = get_settings()
+    return backup_service.backup_health(
+        backup_dir=backup_service.default_backup_dir(),
+        secondary_dir=settings.backup_secondary_path,
+        min_free_bytes=int(settings.disk_free_min_bytes),
+        max_age_hours=float(settings.backup_max_age_hours),
+    )
+
+
+_BACKUP_FAILURE_CODES = frozenset(
+    {
+        "backup_job_failed",
+        "backup_never_run",
+        "backup_corrupt",
+        "secondary_missing",
+        "secondary_corrupt",
+        "secondary_stale",
+    }
+)
+
+
+async def _eval_backup_failed(session: AsyncSession, branch_id: uuid.UUID) -> list[Finding]:
+    """The backup job itself is unhealthy (failed, corrupt, or the second
+    destination is unreachable) — distinct from `backup_overdue`, which only
+    measures age."""
+    health = _backup_health_snapshot()
+    if health is None:
+        return []
+    raw_issues = health.get("issues")
+    issues = (
+        [i for i in raw_issues if isinstance(i, dict) and i.get("code") in _BACKUP_FAILURE_CODES]
+        if isinstance(raw_issues, list)
+        else []
+    )
+    if not issues:
+        return []
+    return [
+        Finding(
+            rule_key="backup_failed",
+            entity_type="branch",
+            entity_id=None,
+            params={
+                "codes": ",".join(str(i.get("code")) for i in issues),
+                "detail": "; ".join(str(i.get("detail") or "") for i in issues)[:400],
+            },
+            dedup_key="backup_failed",
+        )
+    ]
+
+
 async def _eval_disk_space_low(session: AsyncSession, branch_id: uuid.UUID) -> list[Finding]:
     """Backup volume (and the optional secondary destination) nearly full.
 
@@ -543,6 +607,7 @@ _EVALUATORS = {
     "tt_report_failed": _eval_tt_report_failed,
     "sync_failed": _eval_sync_failed,
     "backup_overdue": _eval_backup_overdue,
+    "backup_failed": _eval_backup_failed,
     "disk_space_low": _eval_disk_space_low,
     "inventory_drift": _eval_inventory_drift,
     "missing_location": _eval_missing_location,

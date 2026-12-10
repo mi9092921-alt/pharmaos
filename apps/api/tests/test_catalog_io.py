@@ -18,17 +18,27 @@ import io
 import os
 import subprocess
 import uuid
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
 import openpyxl
 import pytest
 from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from pharmaos_api.models import Branch, Medication, Role, User
+from pharmaos_api.models import (
+    Branch,
+    Medication,
+    MedicationBarcode,
+    PrescriptionItem,
+    Role,
+    User,
+)
 from pharmaos_api.security.passwords import hash_password
 from pharmaos_api.services import catalog_io_service as catalog_io
+from pharmaos_api.services import prescription_service
 
 EXPORT = "/api/v1/catalog/export"
 TEMPLATE = "/api/v1/catalog/import-template"
@@ -384,8 +394,11 @@ async def test_import_round_trip_clean(admin, branch):
     # duplicates are only per (medication, batch_number), so nothing is rejected
     assert report["rejected"] == []
     assert report["to_update"] == 1
-    assert report["batches"] == 1  # the exported batch, seen once
-    assert report["quantity_total"] == "4.000"
+    # The exported batch already exists on the branch: re-importing the file must
+    # NOT book it again (it used to, and 4 became 8 on hand).
+    assert report["batches"] == 0
+    assert report["batches_skipped"] == 1
+    assert report["quantity_total"] == "0"
 
 
 async def test_import_rejects_bad_rows_with_reasons(admin, branch):
@@ -394,19 +407,30 @@ async def test_import_rejects_bad_rows_with_reasons(admin, branch):
         [
             _row("", price_egp="1"),  # empty_name
             _row("Bad Price", price_egp="abc"),  # bad_price
-            _row("No Batch", quantity="3"),  # missing_batch_number
-            _row("No Expiry", expiry_date="", quantity="3", batch_number="B1"),  # missing_expiry
-            _row("Bad Expiry", quantity="3", batch_number="B1", expiry_date="31/05/2027"),
+            _row("No Batch", price_egp="2.00", quantity="3"),  # missing_batch_number
+            _row(
+                "No Expiry", price_egp="2.00", expiry_date="", quantity="3", batch_number="B1"
+            ),  # missing_expiry
+            _row(
+                "Bad Expiry",
+                price_egp="2.00",
+                quantity="3",
+                batch_number="B1",
+                expiry_date="31/05/2027",
+            ),
             _row(
                 "Stale",
+                price_egp="2.00",
                 quantity="3",
                 batch_number="B1",
                 expiry_date=(dt.date.today() - dt.timedelta(days=1)).isoformat(),
             ),
-            _row("Bad Qty", quantity="-2", batch_number="B1"),  # bad_quantity
-            _row("Wrong Branch", branch="فرع آخر"),  # branch_mismatch
-            _row("Dup", quantity="1", batch_number="B9"),  # duplicate_batch_in_file
-            _row("Dup", quantity="2", batch_number="B9"),
+            _row("Bad Qty", price_egp="2.00", quantity="-2", batch_number="B1"),  # bad_quantity
+            _row("Wrong Branch", price_egp="2.00", branch="فرع آخر"),  # branch_mismatch
+            _row(
+                "Dup", price_egp="2.00", quantity="1", batch_number="B9"
+            ),  # duplicate_batch_in_file
+            _row("Dup", price_egp="2.00", quantity="2", batch_number="B9"),
         ]
     )
     resp = await _post_import(client, csrf, branch.id, payload)
@@ -456,16 +480,21 @@ async def test_import_rejects_long_trade_names_without_unexpected_error(admin, b
     assert await _med_count(db_session) == before
 
 
-async def test_import_ambiguous_name_rejected(admin, branch, db_session: AsyncSession):
-    client, csrf = admin
+async def test_a_second_live_medication_with_the_same_name_is_refused(
+    admin, branch, db_session: AsyncSession
+):
+    """The duplicate guard now gets there first: two live medications cannot share
+    a trade name, so the import's ambiguous_name branch is unreachable for live
+    rows and stays only as a safety net for restored data. The second row is
+    refused at the index even when the case differs, because the key is casefolded.
+    """
     shared = f"Ambig {uuid.uuid4().hex[:6]}"
     db_session.add(Medication(trade_name=shared))
-    db_session.add(Medication(trade_name=shared))
     await db_session.commit()
-    payload = _xlsx([_row(shared, price_egp="1.00")])
-    resp = await _post_import(client, csrf, branch.id, payload)
-    report = resp.json()["data"]
-    assert [r["reason"] for r in report["rejected"]] == ["ambiguous_name"]
+    db_session.add(Medication(trade_name=shared.upper()))
+    with pytest.raises(IntegrityError):
+        await db_session.commit()
+    await db_session.rollback()
 
 
 async def test_import_csv_with_bom(admin, branch, db_session: AsyncSession):
@@ -578,13 +607,130 @@ async def test_import_accepts_two_letter_shelf(admin, branch):
     assert sorted(slotted.values()) == ["AA1", "AB12", "ZZ9"]
 
 
+async def test_import_rejects_empty_price_on_a_new_medication(admin, branch):
+    """A row with no price_egp used to create a sellable product at 0.00 that
+    then rang up for free. A NEW medication now needs a price; the row is
+    rejected with its own reason instead of being created for nothing."""
+    client, csrf = admin
+    name = f"NoPrice {uuid.uuid4().hex[:6]}"
+    payload = _xlsx([_row(name)])  # no price_egp at all
+    preview = await _post_import(client, csrf, branch.id, payload, dry_run=True)
+    assert preview.status_code == 200, preview.text
+    data = preview.json()["data"]
+    assert [r["reason"] for r in data["rejected"]] == ["empty_price"]
+    assert data["rejected"][0]["row"] == 2
+    assert data["to_create"] == 0
+
+    execute = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert execute.status_code == 200, execute.text
+    assert execute.json()["data"]["aborted"] is True
+    assert execute.json()["data"]["rejected"][0]["reason"] == "empty_price"
+
+
+async def test_import_rejects_explicit_zero_price(admin, branch):
+    client, csrf = admin
+    payload = _xlsx([_row(f"ZeroPrice {uuid.uuid4().hex[:6]}", price_egp="0.00")])
+    preview = await _post_import(client, csrf, branch.id, payload, dry_run=True)
+    assert preview.status_code == 200, preview.text
+    assert [r["reason"] for r in preview.json()["data"]["rejected"]] == ["zero_price"]
+
+
+async def test_import_existing_medication_keeps_its_price_when_the_cell_is_empty(
+    admin, branch, db_session: AsyncSession
+):
+    """The empty-cell-keeps-the-value rule still holds for a medication that
+    already exists: only a NEW one is refused."""
+    client, csrf = admin
+    name = f"KeepPrice {uuid.uuid4().hex[:6]}"
+    first = await _post_import(
+        client, csrf, branch.id, _xlsx([_row(name, price_egp="12.50")]), dry_run=False
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["aborted"] is False
+
+    again = await _post_import(client, csrf, branch.id, _xlsx([_row(name)]), dry_run=True)
+    assert again.status_code == 200, again.text
+    assert again.json()["data"]["rejected"] == []
+
+    price = (
+        await db_session.execute(
+            text("""
+                SELECT mp.selling_price
+                FROM medication_packaging mp
+                JOIN medications m ON m.id = mp.medication_id
+                WHERE m.trade_name = :name AND mp.level = 1 AND NOT mp.is_deleted
+                """),
+            {"name": name},
+        )
+    ).scalar_one()
+    assert str(price) == "12.50"
+
+
+async def test_import_twice_does_not_double_stock(admin, branch, db_session: AsyncSession):
+    """Loading the same file twice used to book the batch twice: one batch of 10
+    became two batches and 20 on hand. The in-file seen-set never looked at the
+    database, so a second load must now be a no-op."""
+    client, csrf = admin
+    name = f"TwiceImport {uuid.uuid4().hex[:6]}"
+    rows = [_row(name, price_egp="10.00", quantity="10", batch_number="B-TW-1")]
+
+    first = await _post_import(client, csrf, branch.id, _xlsx(rows), dry_run=False)
+    assert first.status_code == 200, first.text
+    first_data = first.json()["data"]
+    assert first_data["aborted"] is False
+    assert first_data["batches"] == 1
+    assert first_data["batches_skipped"] == 0
+
+    async def stock() -> str:
+        row = (
+            await db_session.execute(
+                text("""
+                    SELECT bi.cached_quantity
+                    FROM branch_inventory bi
+                    JOIN medications m ON m.id = bi.medication_id
+                    WHERE m.trade_name = :name AND bi.branch_id = :branch
+                    """),
+                {"name": name, "branch": branch.id},
+            )
+        ).scalar_one()
+        return str(row)
+
+    assert await stock() == "10.000"
+
+    preview = await _post_import(client, csrf, branch.id, _xlsx(rows), dry_run=True)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["data"]["batches_skipped"] == 1
+    assert preview.json()["data"]["batches"] == 0
+
+    second = await _post_import(client, csrf, branch.id, _xlsx(rows), dry_run=False)
+    assert second.status_code == 200, second.text
+    second_data = second.json()["data"]
+    assert second_data["aborted"] is False
+    assert second_data["batches"] == 0
+    assert second_data["batches_skipped"] == 1
+    assert second_data["quantity_total"] == "0"
+    assert await stock() == "10.000"
+
+    batch_count = (
+        await db_session.execute(
+            text("""
+                SELECT count(*) FROM medication_batches b
+                JOIN medications m ON m.id = b.medication_id
+                WHERE m.trade_name = :name AND NOT b.is_deleted
+                """),
+            {"name": name},
+        )
+    ).scalar_one()
+    assert batch_count == 1
+
+
 async def test_import_rejects_three_letters_and_leading_zero(admin, branch):
     client, csrf = admin
     payload = _xlsx(
         [
-            _row("Bad A0", shelf_location="A0"),
-            _row("Bad 1A", shelf_location="1A"),
-            _row("Bad AAA1", shelf_location="AAA1"),
+            _row("Bad A0", price_egp="2.00", shelf_location="A0"),
+            _row("Bad 1A", price_egp="2.00", shelf_location="1A"),
+            _row("Bad AAA1", price_egp="2.00", shelf_location="AAA1"),
         ]
     )
     preview = await _post_import(client, csrf, branch.id, payload, dry_run=True)
@@ -776,6 +922,7 @@ async def test_import_stock_settings_and_shelf_optional_without_quantity(
         [
             _row(
                 name,
+                price_egp="5.00",
                 reorder_point="15",
                 min_stock_level="4.5",
                 max_stock_level="80",
@@ -867,11 +1014,11 @@ async def test_import_rejects_bad_stock_settings_and_invalid_shelf(
     payload = _xlsx(
         [
             _row(valid_name, price_egp="10.00", shelf_location="B7"),
-            _row("Neg Reorder", reorder_point="-1"),
-            _row("Prec Min", min_stock_level="1.2345"),
-            _row("Over Max", max_stock_level="1000001"),
-            _row("Bad Shelf", shelf_location="BADSHELF"),
-            _row("Dash Shelf", shelf_location="---"),
+            _row("Neg Reorder", price_egp="2.00", reorder_point="-1"),
+            _row("Prec Min", price_egp="2.00", min_stock_level="1.2345"),
+            _row("Over Max", price_egp="2.00", max_stock_level="1000001"),
+            _row("Bad Shelf", price_egp="2.00", shelf_location="BADSHELF"),
+            _row("Dash Shelf", price_egp="2.00", shelf_location="---"),
         ]
     )
     preview = await _post_import(client, csrf, branch.id, payload, dry_run=True)
@@ -934,5 +1081,289 @@ async def test_import_round_trip_with_stock_settings_and_shelf(admin, branch):
     report = again.json()["data"]
     assert report["rejected"] == []
     assert report["to_update"] == 1
-    assert report["batches"] == 1
-    assert report["quantity_total"] == "6.000"
+    assert report["batches"] == 0  # already on the branch: not re-received
+    assert report["batches_skipped"] == 1
+    assert report["quantity_total"] == "0"
+
+
+# ------------- prescription / controlled-substance flags (P2-M8 safety) -------------
+
+
+async def _stored_flags(db_session: AsyncSession, name: str) -> tuple[bool, bool]:
+    row = (
+        await db_session.execute(
+            select(Medication.requires_prescription, Medication.controlled_substance).where(
+                Medication.trade_name == name, Medication.is_deleted.is_(False)
+            )
+        )
+    ).one()
+    return bool(row[0]), bool(row[1])
+
+
+async def test_import_new_med_without_flag_cell_fails_closed(admin, branch, db_session):
+    """A new medication with no flag cell is created prescription-only and counted
+    for review — the column default (FALSE) sold an imported Tramadol as OTC."""
+    client, csrf = admin
+    name = f"RxDefault {uuid.uuid4().hex[:6]}"
+    payload = _xlsx(
+        [
+            _row(
+                name,
+                drug_class="Opioid",
+                price_egp="15.00",
+                quantity="5",
+                batch_number="B-RX1",
+            )
+        ]
+    )
+    preview = await _post_import(client, csrf, branch.id, payload)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["data"]["requires_prescription_defaulted"] == 1
+    assert (
+        await db_session.execute(select(Medication).where(Medication.trade_name == name))
+    ).scalar_one_or_none() is None  # a preview writes nothing
+
+    resp = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    report = resp.json()["data"]
+    assert report["created"] == 1
+    assert report["requires_prescription_defaulted"] == 1
+    # drug_class is never interpreted: the default comes from the empty cell
+    assert await _stored_flags(db_session, name) == (True, False)
+
+
+async def test_import_reads_both_flag_columns(admin, branch, db_session):
+    client, csrf = admin
+    rx = f"RxYes {uuid.uuid4().hex[:6]}"
+    otc = f"RxNo {uuid.uuid4().hex[:6]}"
+    payload = _xlsx(
+        [
+            _row(rx, requires_prescription="1", controlled_substance="1", price_egp="10.00"),
+            _row(otc, requires_prescription="0", controlled_substance="false", price_egp="10.00"),
+        ]
+    )
+    resp = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    report = resp.json()["data"]
+    assert report["created"] == 2
+    assert report["requires_prescription_defaulted"] == 0
+    assert await _stored_flags(db_session, rx) == (True, True)
+    assert await _stored_flags(db_session, otc) == (False, False)
+
+
+async def test_import_never_flips_flags_of_an_existing_medication(admin, branch, db_session):
+    """An existing medication keeps its stored flags; a file asking for the
+    opposite is reported, never applied."""
+    client, csrf = admin
+    name = f"RxExisting {uuid.uuid4().hex[:6]}"
+    db_session.add(
+        Medication(trade_name=name, requires_prescription=True, controlled_substance=True)
+    )
+    await db_session.commit()
+
+    mismatch = _xlsx([_row(name, requires_prescription="0", controlled_substance="0")])
+    resp = await _post_import(client, csrf, branch.id, mismatch, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    report = resp.json()["data"]
+    assert report["aborted"] is False
+    assert report["flag_mismatch_count"] == 1
+    assert report["flag_mismatches"][0]["trade_name"] == name
+    assert await _stored_flags(db_session, name) == (True, True)
+
+    # a file that agrees with the stored flags is not a mismatch
+    same = _xlsx([_row(name, requires_prescription="1", controlled_substance="true")])
+    resp = await _post_import(client, csrf, branch.id, same, dry_run=False)
+    assert resp.json()["data"]["flag_mismatch_count"] == 0
+    assert await _stored_flags(db_session, name) == (True, True)
+
+
+async def test_import_rejects_an_unreadable_flag_cell(admin, branch, db_session):
+    client, csrf = admin
+    name = f"RxBad {uuid.uuid4().hex[:6]}"
+    payload = _xlsx([_row(name, requires_prescription="maybe", price_egp="10.00")])
+    resp = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    report = resp.json()["data"]
+    assert report["aborted"] is True and report["created"] == 0
+    assert report["rejected"] == [
+        {
+            "row": 2,
+            "trade_name": name,
+            "reason": "bad_requires_prescription",
+            "reasons": ["bad_requires_prescription"],
+        }
+    ]
+    assert (
+        await db_session.execute(select(Medication).where(Medication.trade_name == name))
+    ).scalar_one_or_none() is None
+
+
+async def test_import_row_reports_a_price_reason_and_a_flag_reason_together(
+    admin, branch, db_session
+):
+    """The two families of checks must not hide each other: a row with a bad
+    price AND an unreadable flag comes back with both, and the row count above
+    the table stays a row count."""
+    client, csrf = admin
+    name = f"RxBoth {uuid.uuid4().hex[:6]}"
+    payload = _xlsx([_row(name, price_egp="12.345", controlled_substance="maybe")])
+    resp = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    report = resp.json()["data"]
+    assert report["aborted"] is True
+    assert len(report["rejected"]) == 1  # one row, not one reason
+    assert report["rejected"][0]["reasons"] == [
+        "bad_controlled_substance",
+        "bad_price",
+    ]
+    assert report["rejected"][0]["reason"] == "bad_controlled_substance"
+
+
+async def test_export_carries_flags_and_reimport_is_clean(admin, branch, db_session):
+    """The exported 1/0 cells come back unchanged: re-importing that row is a
+    no-op, not a flag mismatch."""
+    client, csrf = admin
+    name = f"RxRound {uuid.uuid4().hex[:6]}"
+    db_session.add(
+        Medication(trade_name=name, requires_prescription=True, controlled_substance=True)
+    )
+    await db_session.commit()
+
+    exported = await client.get(EXPORT)
+    assert exported.status_code == 200
+    wb = openpyxl.load_workbook(io.BytesIO(exported.content))
+    data_rows = list(wb.worksheets[0].iter_rows(values_only=True))
+    cols = [str(c).lower() if c is not None else "" for c in data_rows[0]]
+    mine = [
+        {c: ("" if v is None else str(v)) for c, v in zip(cols, row, strict=False)}
+        for row in data_rows[1:]
+        if row and row[0] == name
+    ]
+    assert len(mine) == 1
+    assert mine[0]["requires_prescription"] == "1"
+    assert mine[0]["controlled_substance"] == "1"
+
+    again = await _post_import(client, csrf, branch.id, _xlsx(mine), name="rt_flags.xlsx")
+    assert again.status_code == 200, again.text
+    report = again.json()["data"]
+    assert report["rejected"] == []
+    assert report["to_create"] == 0
+    assert report["flag_mismatch_count"] == 0
+
+
+async def test_imported_controlled_med_blocks_sale_and_writes_register(
+    client, db_session: AsyncSession, branch: Branch
+):
+    """End to end: the imported medication cannot be sold without a prescription,
+    and dispensing it against one appends the controlled-substance register row."""
+    username = await _seed_user(db_session, "super_admin")
+    csrf = await _login(client, username)
+    actor = (await db_session.execute(select(User).where(User.username == username))).scalar_one()
+
+    name = f"RxTramadol {uuid.uuid4().hex[:6]}"
+    payload = _xlsx(
+        [
+            _row(
+                name,
+                drug_class="Opioid analgesic",
+                requires_prescription="1",
+                controlled_substance="1",
+                price_egp="15.00",
+                quantity="10",
+                batch_number="B-CTRL-1",
+                purchase_price="10.00",
+            )
+        ]
+    )
+    resp = await _post_import(client, csrf, branch.id, payload, dry_run=False)
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"]["created"] == 1
+
+    med = (
+        await db_session.execute(select(Medication).where(Medication.trade_name == name))
+    ).scalar_one()
+    pkg_id = (
+        await db_session.execute(
+            text(
+                "SELECT id FROM medication_packaging "
+                "WHERE medication_id = :m AND level = 1 AND NOT is_deleted"
+            ).bindparams(m=med.id)
+        )
+    ).scalar_one()
+
+    def _sale_line(item_id: uuid.UUID | None = None) -> dict[str, object]:
+        line: dict[str, object] = {
+            "medication_id": str(med.id),
+            "packaging_id": str(pkg_id),
+            "quantity": "1",
+        }
+        if item_id is not None:
+            line["prescription_item_id"] = str(item_id)
+        return line
+
+    # 1) no prescription -> the sale is refused (E-RX-001)
+    blocked = await client.post(
+        "/api/v1/pos/sale",
+        headers={"X-CSRF-Token": csrf},
+        json={"branch_id": str(branch.id), "lines": [_sale_line()], "payment_method": "cash"},
+    )
+    assert blocked.status_code == 422, blocked.text
+    assert blocked.json()["error"]["code"] == "E-RX-001"
+
+    # 2) with a prescription -> sold, and the register records the dispense
+    rx = await prescription_service.create_prescription(
+        db_session,
+        actor=actor,
+        branch_id=branch.id,
+        customer_id=None,
+        doctor_name="د. سامي فؤاد",
+        doctor_license_no="LIC-5566",
+        prescription_date=dt.date.today(),
+        notes=None,
+        items=[prescription_service.NewPrescriptionItem(med.id, pkg_id, Decimal("2"))],
+    )
+    item_id = (
+        await db_session.execute(
+            select(PrescriptionItem.id).where(PrescriptionItem.prescription_id == rx.id)
+        )
+    ).scalar_one()
+
+    sold = await client.post(
+        "/api/v1/pos/sale",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "branch_id": str(branch.id),
+            "lines": [_sale_line(item_id)],
+            "payment_method": "cash",
+        },
+    )
+    assert sold.status_code == 200, sold.text
+
+    logs = (
+        await db_session.execute(
+            text(
+                "SELECT count(*), sum(quantity_dispensed) FROM controlled_substance_log "
+                "WHERE medication_id = :m"
+            ).bindparams(m=med.id)
+        )
+    ).one()
+    assert logs[0] == 1 and Decimal(logs[1]) == Decimal("1")
+
+
+async def test_import_row_with_a_barcode_on_a_deleted_medication(admin, branch, db_session):
+    """A live barcode can outlive its soft-deleted medication. It must not resolve
+    to the deleted record: the preview used to die on the missing name."""
+    client, csrf = admin
+    dead = Medication(trade_name=f"RxDead {uuid.uuid4().hex[:6]}", is_deleted=True)
+    db_session.add(dead)
+    await db_session.flush()
+    barcode = f"629{uuid.uuid4().int % 10**10:010d}"
+    db_session.add(MedicationBarcode(medication_id=dead.id, barcode=barcode))
+    await db_session.commit()
+
+    name = f"RxLive {uuid.uuid4().hex[:6]}"
+    payload = _xlsx([_row(name, gtin=barcode, price_egp="10.00")])
+    preview = await _post_import(client, csrf, branch.id, payload)
+    assert preview.status_code == 200, preview.text
+    report = preview.json()["data"]
+    assert report["to_create"] == 1 and report["rejected"] == []

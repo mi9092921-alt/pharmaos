@@ -28,6 +28,8 @@ class ErrorCode:
     RATE_LIMITED = "E-AUTH-005"
     USERNAME_TAKEN = "E-USR-001"
     BARCODE_TAKEN = "E-CAT-001"
+    TRADE_NAME_TAKEN = "E-CAT-002"
+    DISCOUNT_LIMIT_EXCEEDED = "E-POS-001"
     ERECEIPT_REJECTED = "E-ETA-001"
     TT_REPORT_FAILED = "E-TT-001"
     PACK_SERIAL_DUPLICATE = "E-TT-002"
@@ -40,6 +42,13 @@ class ErrorCode:
     SESSION_NOT_OPEN = "E-CSH-002"
     CASH_MOVEMENT_EXCEEDS_DRAWER = "E-CSH-003"
     CASH_MOVEMENT_REASON_INVALID = "E-CSH-004"
+    # WAVE 2 / B19 — exchange (الاستبدال)
+    EXCHANGE_NOT_ALLOWED = "E-EXC-001"
+    EXCHANGE_EMPTY = "E-EXC-002"
+    EXCHANGE_DIFFERENCE_UNSETTLED = "E-EXC-003"
+    # WAVE 2 / B18 — parked / held sale (تعليق البيع)
+    PARKED_SALE_NOT_OPEN = "E-PRK-001"
+    PARKED_SALE_EMPTY = "E-PRK-002"
     PRESCRIPTION_REQUIRED = "E-RX-001"
     PRESCRIPTION_EXCEEDED = "E-RX-002"
     PRESCRIPTION_INVALID = "E-RX-003"
@@ -55,6 +64,9 @@ class ErrorCode:
     # docs/phase4-execution-plan-licensing.md §7. Same commit closes the E-SYS-001
     # precedent (used as a literal in main.py, defined in TS only until now).
     UNEXPECTED = "E-SYS-001"
+    # Wave 1 §1: PostgreSQL died mid-operation. A stable code so the POS can
+    # say "the sale was not recorded, retry" instead of a generic failure.
+    DB_UNAVAILABLE = "E-SYS-002"
     LICENSE_REQUIRED = "E-LIC-001"
     LICENSE_READ_ONLY = "E-LIC-002"
     LICENSE_INVALID_SIGNATURE = "E-LIC-003"
@@ -119,6 +131,15 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.SESSION_NOT_OPEN: "The cash session is not open.",
     ErrorCode.CASH_MOVEMENT_EXCEEDS_DRAWER: "The drawer does not hold that much cash.",
     ErrorCode.CASH_MOVEMENT_REASON_INVALID: "The reason does not fit this cash movement.",
+    ErrorCode.EXCHANGE_NOT_ALLOWED: (
+        "This invoice was not paid at the counter; use a return and a new sale."
+    ),
+    ErrorCode.EXCHANGE_EMPTY: "An exchange needs returned lines and replacement lines.",
+    ErrorCode.EXCHANGE_DIFFERENCE_UNSETTLED: (
+        "The difference between the replacement and the returned goods must be settled."
+    ),
+    ErrorCode.PARKED_SALE_NOT_OPEN: "This parked sale is no longer open.",
+    ErrorCode.PARKED_SALE_EMPTY: "A parked sale needs at least one cart line.",
     ErrorCode.PRESCRIPTION_REQUIRED: "This medication requires a linked prescription.",
     ErrorCode.PRESCRIPTION_EXCEEDED: "Quantity exceeds what remains on the prescription.",
     ErrorCode.PRESCRIPTION_INVALID: "Prescription item does not match this medication.",

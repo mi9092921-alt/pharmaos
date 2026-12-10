@@ -2706,7 +2706,10 @@ export function shortagesExportCsvUrl(branchId: string, kind?: string): string {
 export interface CatalogRejectedRow {
   row: number;
   trade_name: string | null;
+  /** the first reason — kept so older callers keep working */
   reason: string;
+  /** every reason the row carries: one row can fail several independent checks */
+  reasons?: string[];
   code?: string;
 }
 
@@ -2723,7 +2726,14 @@ export interface CatalogImportReport {
   created?: number;
   updated?: number;
   batches: number;
+  /** rows whose batch number+expiry already existed on the branch: not re-received */
+  batches_skipped?: number;
   quantity_total: string;
+  /** New medications created prescription-only because the file was silent. */
+  requires_prescription_defaulted?: number;
+  /** Rows asking to change a flag on an EXISTING medication (never applied). */
+  flag_mismatch_count?: number;
+  flag_mismatches?: { row: number; trade_name: string }[];
   valid?: { row: number; action: string; trade_name: string; quantity: string | null }[];
   rows?: { row: number; trade_name: string }[];
   rejected: CatalogRejectedRow[];
@@ -2974,4 +2984,144 @@ export function setCreditLimit(customerId: string, creditLimit: string | null) {
     `/api/v1/customers/${customerId}/credit-limit`,
     { method: 'PUT', body: JSON.stringify({ credit_limit: creditLimit }) },
   );
+}
+
+// ---- Operational health (Wave 1 §5) -------------------------------------
+// One payload for the owner's health screen: database, backup (both
+// destinations), disk, pending external operations, ETA/EDA service state,
+// printer, version and the newest operational errors.
+
+export interface HealthIssue {
+  code: string;
+  detail?: string | null;
+  at?: string | null;
+  severity?: string;
+}
+
+export interface BackupDestination {
+  path: string;
+  exists: boolean;
+  writable: boolean;
+  backup_count: number;
+  newest_file: string | null;
+  newest_age_hours: number | null;
+  newest_checksum_ok: boolean | null;
+  newest_size_bytes: number | null;
+  free_bytes: number | null;
+  total_bytes: number | null;
+  free_percent: number | null;
+}
+
+export interface BackupHealth {
+  state: 'ok' | 'attention';
+  issues: HealthIssue[];
+  last_job: {
+    status?: string;
+    completed_at?: string;
+    backup_file?: string | null;
+    secondary_file?: string | null;
+    secondary_verified?: boolean | null;
+    error?: string | null;
+  } | null;
+  primary: BackupDestination;
+  secondary: BackupDestination | null;
+  policy: Record<string, unknown>;
+  max_age_hours: number;
+  min_free_bytes: number;
+}
+
+export interface DiskSpace {
+  path: string;
+  exists: boolean;
+  free_bytes: number | null;
+  total_bytes: number | null;
+  free_percent: number | null;
+  error?: string | null;
+}
+
+export interface ExternalOperationQueue {
+  pending: number;
+  failed: number;
+  accepted?: number;
+  reported?: number;
+  last_error?: string | null;
+}
+
+export interface ServiceStateEntry {
+  mode: string;
+  state: string;
+  fail_closed_active: boolean;
+  detail: string;
+}
+
+export interface OperationalHealth {
+  generated_at: string;
+  app: {
+    version: string;
+    environment: string;
+    is_production: boolean;
+    started_at: string;
+    uptime_seconds: number;
+  };
+  database: {
+    status: string;
+    reason: string | null;
+    detail?: string | null;
+    schema_version: string | null;
+    expected_schema: string | null;
+    latency_ms: number | null;
+  };
+  backup: BackupHealth;
+  disk: {
+    data: DiskSpace;
+    backups: DiskSpace;
+    secondary: DiskSpace | null;
+    min_free_bytes: number;
+  };
+  external_operations: {
+    ereceipt: ExternalOperationQueue;
+    tt_events: ExternalOperationQueue;
+    total_pending: number;
+    total_failed?: number;
+    available: boolean;
+  };
+  services: {
+    eta: ServiceStateEntry;
+    eda: ServiceStateEntry;
+  };
+  printer: {
+    configured: boolean;
+    host: string | null;
+    port: number | null;
+    reachable: boolean | null;
+    detail: string | null;
+  };
+  recent_errors: Array<{
+    at: string | null;
+    action: string;
+    entity_type: string | null;
+    message: string | null;
+  }>;
+  verdicts: HealthIssue[];
+  overall: 'ok' | 'critical';
+}
+
+export function getOperationalHealth() {
+  return apiFetch<OperationalHealth>('/api/v1/system/operational-health');
+}
+
+export interface ComplianceServiceState {
+  eta: ServiceStateEntry;
+  eda: ServiceStateEntry;
+  queues?: {
+    ereceipt: ExternalOperationQueue;
+    tt_events: ExternalOperationQueue;
+    total_pending: number;
+    total_failed?: number;
+    available: boolean;
+  };
+}
+
+export function getComplianceServices() {
+  return apiFetch<ComplianceServiceState>('/api/v1/compliance/services');
 }

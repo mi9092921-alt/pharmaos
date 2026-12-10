@@ -26,6 +26,7 @@ from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import audit_service, ddi_service
 from pharmaos_api.services import catalog_io_service as catalog_io
 from pharmaos_api.services import catalog_service as svc
+from pharmaos_api.services.financial_redaction import FINANCIAL_PERMISSION
 from pharmaos_api.timeutil import pharmacy_today
 from pharmaos_api.uploads import read_capped
 
@@ -363,6 +364,9 @@ async def parse_gs1_code(
 
 _io_export = Depends(require_permission("catalog.export"))
 _io_import = Depends(require_permission("catalog.import"))
+# Decision D53: the import file carries a purchase_price column, so a bulk
+# import is a financial write on top of the catalog one.
+_io_financial = Depends(require_permission(FINANCIAL_PERMISSION))
 
 
 def _rows_from_xlsx_bytes(raw: bytes) -> list[dict[str, str]]:
@@ -482,6 +486,7 @@ async def import_catalog(
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
     _: None = _io_import,
+    _fin: None = _io_financial,
 ) -> dict[str, object]:
     """Bulk catalog import (.xlsx/.csv) — dry_run=true previews without
     writing; execute re-validates fully in THIS call. Matching is barcode/gtin

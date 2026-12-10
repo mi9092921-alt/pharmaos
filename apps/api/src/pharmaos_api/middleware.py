@@ -23,6 +23,7 @@ from pharmaos_api.config import get_settings
 from pharmaos_api.errors import ApiError, ErrorCode, error_envelope
 from pharmaos_api.licensing import runtime
 from pharmaos_api.maintenance_state import is_active
+from pharmaos_api.security.client_identity import login_bucket_key
 
 _SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -84,8 +85,11 @@ class LoginRateLimitMiddleware(BaseHTTPMiddleware):
             "/api/v1/license/activate",
         ):
             limit = get_settings().login_rate_limit_per_minute
-            client_ip = request.client.host if request.client else "unknown"
-            bucket_key = f"{client_ip}:{path}"
+            # Behind the till gateway every till arrives from 127.0.0.1, so the
+            # socket peer alone would put them in one bucket: one till's bad
+            # sign-ins would lock out the rest. The resolver trusts a
+            # gateway-stamped address only from loopback with the secret.
+            bucket_key = login_bucket_key(request)
             now = time.monotonic()
             bucket = self._hits.setdefault(bucket_key, deque())
             while bucket and now - bucket[0] > self._window:

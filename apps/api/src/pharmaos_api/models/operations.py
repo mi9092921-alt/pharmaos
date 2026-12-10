@@ -4,7 +4,7 @@ import datetime as dt
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Numeric, String, Text, text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -231,6 +231,11 @@ class Return(MandatoryColumnsMixin, Base):
     )
     cash_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("cash_sessions.id"), nullable=True
+    )
+    # WAVE 2 / B19: the part of this credit note applied to a replacement sale
+    # instead of being paid out. `total` stays the full credit.
+    exchange_credit: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default=text("0")
     )
 
 
@@ -522,3 +527,68 @@ class DiscountApproval(MandatoryColumnsMixin, Base):
         UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True, unique=True
     )
     consumed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Exchange(MandatoryColumnsMixin, Base):
+    """A return and its replacement in one movement (WAVE 2 / B19).
+
+    `exchange_credit` is what the credit note contributed to the replacement
+    (min of the two totals); `difference` is signed (positive = the customer paid
+    the difference, negative = the customer was refunded it)."""
+
+    __tablename__ = "exchanges"
+
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("branches.id"), nullable=False
+    )
+    original_invoice_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=False
+    )
+    return_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("returns.id"), nullable=False, unique=True
+    )
+    new_invoice_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=False, unique=True
+    )
+    return_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    new_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    exchange_credit: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    difference: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    settlement_method: Mapped[str] = mapped_column(String(20), nullable=False)
+    cash_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cash_sessions.id"), nullable=True
+    )
+    reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+
+
+class ParkedSale(MandatoryColumnsMixin, Base):
+    """A held cart (WAVE 2 / B18). Books nothing: no stock, no money, no invoice.
+
+    `cart` is the POS payload verbatim; the lifecycle moves parked -> resumed or
+    parked -> cancelled and every transition is audited."""
+
+    __tablename__ = "parked_sales"
+
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("branches.id"), nullable=False
+    )
+    cash_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cash_sessions.id"), nullable=True
+    )
+    customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customers.id"), nullable=True
+    )
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    cart: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    line_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    expected_total: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    currency_code: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'parked'"))
+    parked_at: Mapped[dt.datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=text("NOW()")
+    )
+    resumed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resumed_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True
+    )

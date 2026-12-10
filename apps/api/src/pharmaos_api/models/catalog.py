@@ -4,11 +4,13 @@ scan & sale paths. The SQL migrations remain the schema source."""
 import datetime as dt
 import uuid
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, SmallInteger, String, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, SmallInteger, String, event, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from pharmaos_api.medication_names import medication_name_key
 from pharmaos_api.models.base import Base, MandatoryColumnsMixin
 
 
@@ -16,6 +18,11 @@ class Medication(MandatoryColumnsMixin, Base):
     __tablename__ = "medications"
 
     trade_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Duplicate-name key: trade_name.strip().casefold(), written through
+    # medication_names.medication_name_key by every create and rename
+    # path. A partial unique index on (name_key) WHERE is_deleted = false is the
+    # database half of the guard; the app raises E-CAT-002 before it can fire.
+    name_key: Mapped[str] = mapped_column(String(255), nullable=False)
     trade_name_ar: Mapped[str | None] = mapped_column(String(255), nullable=True)
     scientific_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     manufacturer: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -101,3 +108,16 @@ class MedicationPriceHistory(MandatoryColumnsMixin, Base):
     price_source: Mapped[str] = mapped_column(
         String(30), nullable=False, server_default=text("'manual'")
     )
+
+
+@event.listens_for(Medication, "before_insert")
+@event.listens_for(Medication, "before_update")
+def _set_medication_name_key(mapper: Any, connection: Any, target: Medication) -> None:
+    """Keep name_key in step with trade_name on every ORM write.
+
+    The bulk Core inserts (catalog import, CLI seed) set it explicitly because
+    mapper events do not fire for them; this listener is what stops a plain
+    `Medication(trade_name=...)` — a test, a fixture, a new caller — from writing
+    a row the unique index cannot see.
+    """
+    target.name_key = medication_name_key(target.trade_name)

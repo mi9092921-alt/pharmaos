@@ -64,9 +64,12 @@ async def branch(db_session: AsyncSession) -> Branch:
     return b
 
 
-async def _med(db_session: AsyncSession, tag: str, *, name: str | None = None) -> str:
+async def _med(
+    db_session: AsyncSession, tag: str, *, name: str | None = None, name_ar: str | None = None
+) -> str:
     med = Medication(
-        trade_name=name or f"ShelfM5 {tag} {uuid.uuid4().hex[:6]}", trade_name_ar="دواء رف"
+        trade_name=name or f"ShelfM5 {tag} {uuid.uuid4().hex[:6]}",
+        trade_name_ar=name_ar or "دواء رف",
     )
     db_session.add(med)
     await db_session.commit()
@@ -193,6 +196,29 @@ async def test_failing_rule_is_diagnosed_not_fatal(
 # ------------------------------ import ------------------------------
 
 
+async def test_an_english_name_shared_across_two_rows_is_still_ambiguous(
+    admin, branch, db_session: AsyncSession
+) -> None:
+    """The English path of the ambiguity rule: the importer matches the key against
+    BOTH name columns, so one row's trade_name and another row's trade_name_ar can
+    collide on an English key even though trade_name alone is now unique."""
+    client, csrf = admin
+    bid = str(branch.id)
+    suffix = uuid.uuid4().hex[:6]
+    key = f"EnglishDup {suffix}"
+    a = await _med(db_session, "eng1", name=key)
+    b = await _med(db_session, "eng2", name=f"Other {suffix}", name_ar=key)
+    await _receive(client, csrf, branch_id=bid, medication_id=a)
+    await _receive(client, csrf, branch_id=bid, medication_id=b)
+
+    payload = _xlsx_bytes([(key, "B7")])
+    r = await _post_import(client, csrf, bid, payload, dry_run=True)
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    assert data["valid_count"] == 0
+    assert [e["reason"] for e in data["rejected"]] == ["ambiguous_name"]
+
+
 async def test_import_dry_run_writes_nothing(admin, branch, db_session: AsyncSession):
     client, csrf = admin
     bid = str(branch.id)
@@ -201,10 +227,13 @@ async def test_import_dry_run_writes_nothing(admin, branch, db_session: AsyncSes
     m2 = await _med(db_session, "two", name=f"DryRunB {suffix}")
     await _receive(client, csrf, branch_id=bid, medication_id=m1)
     await _receive(client, csrf, branch_id=bid, medication_id=m2)
-    # same display name twice -> ambiguous
-    dup = f"DupName {suffix}"
-    await _med(db_session, "dup1", name=dup)
-    await _med(db_session, "dup2", name=dup)
+    # Ambiguous -> two live medications the importer cannot tell apart. Two rows
+    # can no longer share a trade_name (uq_medications_name_key), but the importer
+    # also matches trade_name_ar and that column carries no such guard, so a
+    # shared Arabic name is still a real ambiguity the row must be rejected for.
+    dup = f"دواء مكرر {suffix}"
+    await _med(db_session, "dup1", name=f"DupNameA {suffix}", name_ar=dup)
+    await _med(db_session, "dup2", name=f"DupNameB {suffix}", name_ar=dup)
 
     payload = _xlsx_bytes(
         [

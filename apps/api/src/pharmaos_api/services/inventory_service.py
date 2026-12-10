@@ -56,6 +56,8 @@ def _require_stored_precision(value: Decimal, quant: Decimal, label: str) -> Non
     that stored 0.000. Reject it at the boundary instead of rounding it away.
     """
     if value != value.quantize(quant):
+        # Decimal.exponent is an int for every finite value; the type also allows
+        # the special-form strings, which a quantize() argument never is.
         exp = quant.as_tuple().exponent
         places = -exp if isinstance(exp, int) else 0
         raise ApiError(

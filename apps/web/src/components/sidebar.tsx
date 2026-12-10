@@ -58,6 +58,7 @@ const GROUPS: Array<{
       { href: '/alerts', icon: 'alerts' },
       { href: '/notifications', icon: 'notifications' },
       { href: '/reports', icon: 'reports' },
+      { href: '/system-health', icon: 'health' },
       { href: '/users', icon: 'users' },
       { href: '/settings', icon: 'settings' },
       { href: '/system-health', icon: 'alerts' },

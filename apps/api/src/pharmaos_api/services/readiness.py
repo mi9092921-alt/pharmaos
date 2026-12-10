@@ -43,6 +43,19 @@ async def _probe_database() -> str | None:
 
 async def check_readiness() -> dict[str, object]:
     expected = normalize_schema_version(SUPPORTED_SCHEMA_VERSION)
+    # Wave 1 §3: an upgrade that refused to start (pre-upgrade backup failed)
+    # leaves the old schema in place on purpose. Readiness must say why, or the
+    # installer/desktop only sees "unavailable" and nobody knows the cause.
+    from pharmaos_api.services import upgrade_gate
+
+    block = upgrade_gate.last_block()
+    if block is not None:
+        return {
+            "status": "unavailable",
+            "reason": str(block.get("reason")),
+            "detail": block.get("detail"),
+            "expected_schema": expected,
+        }
     try:
         applied_raw = await _probe_database()
     except Exception as exc:  # noqa: BLE001 - any failure here is "not ready"

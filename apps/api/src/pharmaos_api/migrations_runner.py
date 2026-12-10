@@ -18,6 +18,7 @@ migration applied-but-untracked.
 
 import os
 import re
+import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
@@ -165,10 +166,36 @@ async def run_migrations_async(
         for name, sql in seeds:
             await conn.execute(sql)
             seed_names.append(name)
+
+        # A ledger row whose subtotal disagrees with its line items stays
+        # invisible until someone refunds or reports on it (migration 000300
+        # deliberately does not repair history). Surface it here, on every
+        # migrate/upgrade, so nobody ships a database that already has one.
+        try:
+            ledger_mismatches = int(
+                await conn.fetchval("SELECT count(*) FROM ledger_subtotal_mismatches()") or 0
+            )
+            if ledger_mismatches:
+                samples = await conn.fetch(
+                    "SELECT kind, id FROM ledger_subtotal_mismatches() LIMIT 5"
+                )
+                print(  # noqa: T201 - migrate output is the operator's channel
+                    f"WARNING: {ledger_mismatches} ledger row(s) carry a subtotal that does "
+                    "not match their line items: "
+                    + ", ".join(f"{row['kind']} {row['id']}" for row in samples),
+                    file=sys.stderr,
+                )
+        except Exception:  # a missing helper must never fail a migration
+            ledger_mismatches = 0
     finally:
         await conn.close()
 
-    return {"applied": applied, "skipped": skipped, "seeds": seed_names}
+    return {
+        "applied": applied,
+        "skipped": skipped,
+        "seeds": seed_names,
+        "ledger_mismatches": ledger_mismatches,
+    }
 
 
 def run_migrations(
