@@ -658,6 +658,17 @@ async def settle_refund(
                 branch_id=credit_note.branch_id,
                 amount=remainder,
             )
+        if refund_method == "cash" and credit_note.cash_session_id is not None:
+            # Cash leaving the drawer goes through the SAME choke point as a
+            # pay-out: lock the session row, then check the live balance under
+            # it. Without this a refund booked its payment row without ever
+            # touching cash_sessions, so a pay-out racing it read the drawer as
+            # full, both committed, and expected_cash went negative.
+            drawer = await cashier_service.lock_session(session, credit_note.cash_session_id)
+            if drawer is not None and drawer.status == "open":
+                await cashier_service.require_drawer_covers(
+                    session, drawer=drawer, amount=remainder, outflow="refund"
+                )
         await payment_service.record(
             session,
             actor=actor,

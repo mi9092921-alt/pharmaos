@@ -20,11 +20,13 @@ import Link from 'next/link';
 
 import { DdiConfirmModal } from '@/components/ddi-confirm-modal';
 import { DiscountApprovalModal } from '@/components/discount-approval-modal';
+import { ParkSaleModal, ParkedSalesModal } from '@/components/parked-sales';
 
 import {
   ApiRequestError,
   checkPosDrugInteractions,
   createPosSale,
+  getCustomer,
   getStoreCredit,
   type CustomerSummary,
   type DdiCheckResult,
@@ -36,10 +38,14 @@ import {
   type InvoiceReceipt,
   listCustomers,
   listInventoryBranches,
+  listParkedSales,
   listPrescriptions,
   type MedOption,
   parseGs1,
+  type ParkedSale,
+  type ParkedSaleCartLine,
   posScan,
+  resumeParkedSale,
   searchPosMedications,
   type PosLevel,
   type PosSaleResult,
@@ -49,6 +55,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { formatMoney } from '@/lib/format';
+import { fromParkedLines, toParkedLines } from '@/lib/parked-cart';
 import { clearSaleIdempotencyKey, saleIdempotencyKey } from '@/lib/sale-idempotency';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
@@ -216,6 +223,12 @@ export default function PosPage() {
   const [ddiAckToken, setDdiAckToken] = useState<string | null>(null);
   const [stockByMed, setStockByMed] = useState<Record<string, number>>({});
   const [checkingPay, setCheckingPay] = useState(false);
+  // WAVE 2 / B18 — parked (held) carts: park the current cart, and resume one.
+  const [parkOpen, setParkOpen] = useState(false);
+  const [parkedOpen, setParkedOpen] = useState(false);
+  // The parked cart this POS is currently working on. It stays `parked` on the
+  // server until the sale completes, so an abandoned cart never disappears.
+  const [resumedFrom, setResumedFrom] = useState<ParkedSale | null>(null);
 
   useEffect(() => {
     if (!branchId || cart.length === 0) return;
@@ -263,6 +276,16 @@ export default function PosPage() {
     enabled: !!branchId && canOpenSession,
   });
   const noOpenSession = canOpenSession && sessionQuery.data?.session === null;
+
+  // WAVE 2 / B18 — carts waiting in this branch (badge count only; the list
+  // modal runs its own query so opening it always shows fresh rows).
+  const canSell = useAuth((s) => s.hasPermission('sales.create'));
+  const parkedQuery = useQuery({
+    queryKey: ['parked-sales', branchId],
+    queryFn: () => listParkedSales(branchId),
+    enabled: !!branchId && canSell,
+  });
+  const parkedCount = parkedQuery.data?.length ?? 0;
 
   const focusScan = () => {
     scanRef.current?.focus();
@@ -371,6 +394,41 @@ export default function PosPage() {
     const at = line.levels.findIndex((x) => x.id === line.packagingId);
     const next = line.levels[(at + 1) % line.levels.length];
     if (next) switchUnit(i, next.id);
+  };
+
+  // ---------------- parked carts (WAVE 2 / B18) ----------------
+
+  /** The cart exactly as the POS holds it, so resuming restores it rather than
+   * asking the cashier to ring it again (see lib/parked-cart). */
+  const parkCartLines = (): ParkedSaleCartLine[] => toParkedLines(cart);
+
+  const resumeParked = (row: ParkedSale) => {
+    const restored: CartLine[] = fromParkedLines(row.cart.lines);
+    if (restored.length === 0) {
+      toast.error(t('errors.E-PRK-002'));
+      return;
+    }
+    setCart(restored);
+    setSel(0);
+    setRedeemPoints(0);
+    setDiscountPct('');
+    setDiscountApproval(null);
+    setPosSerials([]);
+    setScanVal('');
+    setResults(null);
+    setResumedFrom(row);
+    setParkedOpen(false);
+    // The parked cart carries only a display snapshot of the customer; the real
+    // link is customer_id, so the loyalty balance is read from the server.
+    if (row.customer_id) {
+      void getCustomer(row.customer_id)
+        .then((c) => setCustomer(c))
+        .catch(() => setCustomer(null));
+    } else {
+      setCustomer(null);
+    }
+    toast.success(t('parked.resumed_ok'));
+    focusScan();
   };
 
   // ---------------- scan & name search ----------------
@@ -619,6 +677,7 @@ export default function PosPage() {
     setCart([]);
     setSel(0);
     setDone(null);
+    setResumedFrom(null);
     setCustomer(null);
     setRedeemPoints(0);
     setPosSerials([]);
@@ -706,7 +765,7 @@ export default function PosPage() {
         }
         return;
       }
-      if (payOpen || ddiModalOpen || rxPickerFor !== null) return;
+      if (payOpen || ddiModalOpen || rxPickerFor !== null || parkOpen || parkedOpen) return;
 
       if (e.key === 'F2') {
         e.preventDefault();
@@ -731,6 +790,16 @@ export default function PosPage() {
       if (e.key === 'F8') {
         e.preventDefault();
         removeLine(sel);
+        return;
+      }
+      if (e.key === 'F9') {
+        e.preventDefault();
+        if (cart.length > 0 && !hasInvalidQty) setParkOpen(true);
+        return;
+      }
+      if (e.key === 'F7') {
+        e.preventDefault();
+        setParkedOpen(true);
         return;
       }
 
@@ -803,6 +872,19 @@ export default function PosPage() {
           <Link href="/cashier" className="font-semibold text-primary-700 hover:underline">
             {t('cashier.open')}
           </Link>
+        </div>
+      )}
+
+      {resumedFrom && (
+        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+          <span>
+            {resumedFrom.label
+              ? t('parked.banner', { label: resumedFrom.label })
+              : t('parked.banner_unlabeled')}
+          </span>
+          <span className="whitespace-nowrap text-xs font-semibold">
+            {t('parked.line_count', { count: resumedFrom.line_count })}
+          </span>
         </div>
       )}
 
@@ -886,6 +968,28 @@ export default function PosPage() {
           </div>
         )}
       </div>
+
+      {/* WAVE 2 / B18 — park the cart, or take a parked one back (F9 / F7). */}
+      {canSell && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={cart.length === 0 || hasInvalidQty}
+            onClick={() => setParkOpen(true)}
+          >
+            {t('parked.park')}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setParkedOpen(true)}>
+            {t('parked.list')}
+            {parkedCount > 0 && (
+              <Badge tone="warning" className="ms-2">
+                {parkedCount}
+              </Badge>
+            )}
+          </Button>
+        </div>
+      )}
 
       {/* Cart */}
       <Card>
@@ -1295,6 +1399,28 @@ export default function PosPage() {
             setDone(info);
             setStockByMed({});
             qc.invalidateQueries({ queryKey: ['cash-current', branchId] }); // drawer summary moved
+            // WAVE 2 / B18 — this sale IS the parked cart: mark it resumed and
+            // link the invoice it became (the only way resumed_invoice_id is
+            // ever set). If the link fails the sale still stands, so say so
+            // instead of losing the parked row silently.
+            if (resumedFrom) {
+              const parked = resumedFrom;
+              setResumedFrom(null);
+              resumeParkedSale(parked.id, branchId, info.invoiceId)
+                .then(() => qc.invalidateQueries({ queryKey: ['parked-sales', branchId] }))
+                .catch((e) => {
+                  // The cart was claimed at resume time, so E-PRK-001 here means
+                  // another till closed the same held cart; the sale still stands.
+                  qc.invalidateQueries({ queryKey: ['parked-sales', branchId] });
+                  toast.error(
+                    t(
+                      e instanceof ApiRequestError && e.code === 'E-PRK-001'
+                        ? 'parked.resumed_elsewhere'
+                        : 'parked.link_failed',
+                    ),
+                  );
+                });
+            }
             void startPrintFlow(info);
           }}
           onStockError={() => {
@@ -1309,6 +1435,42 @@ export default function PosPage() {
             }
             focusScan();
           }}
+        />
+      )}
+
+      {parkOpen && (
+        <ParkSaleModal
+          branchId={branchId}
+          lines={parkCartLines()}
+          customer={
+            customer ? { id: customer.id, name: customer.name, phone: customer.phone } : null
+          }
+          expectedTotal={netTotal.toFixed(2)}
+          currency={currency}
+          onClose={() => {
+            setParkOpen(false);
+            focusScan();
+          }}
+          onParked={() => {
+            setParkOpen(false);
+            newSale();
+            qc.invalidateQueries({ queryKey: ['parked-sales', branchId] });
+          }}
+        />
+      )}
+
+      {parkedOpen && (
+        <ParkedSalesModal
+          branchId={branchId}
+          currency={currency}
+          activeId={resumedFrom?.id ?? null}
+          hasCart={cart.length > 0}
+          onClose={() => {
+            setParkedOpen(false);
+            focusScan();
+          }}
+          onResume={resumeParked}
+          onRequeued={(row) => setResumedFrom((cur) => (cur?.id === row.id ? null : cur))}
         />
       )}
 

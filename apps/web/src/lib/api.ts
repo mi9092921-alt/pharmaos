@@ -1506,6 +1506,172 @@ export function getReturn(id: string) {
   return apiFetch<ReturnDetail>(`/api/v1/returns/${id}`);
 }
 
+// ---- Exchanges (WAVE 2 / B19) — "الاستبدال" ----
+//
+// One movement: the returned lines become a credit note, the replacement is sold,
+// and the trade-in is applied to it — only the DIFFERENCE moves money. The trade-in
+// itself is never sent from here: it is the credit note the server creates.
+
+export interface NewExchangeLine {
+  quantity: string;
+  barcode?: string | null;
+  medication_id?: string | null;
+  packaging_id?: string | null;
+  prescription_item_id?: string | null;
+}
+
+/** How the difference was settled. `none` = equal value, `exchange` = the
+ * trade-in covered the replacement exactly, `mixed` = more than one tender. */
+export type ExchangeSettlement = 'cash' | 'card' | 'store_credit' | 'mixed' | 'none' | 'exchange';
+
+export interface ExchangeResult {
+  exchange_id: string;
+  original_invoice_id: string;
+  original_invoice_number: string;
+  return_id: string;
+  return_number: string;
+  return_total: string;
+  new_invoice_id: string;
+  new_invoice_number: string;
+  new_total: string;
+  exchange_credit: string;
+  difference: string;
+  settlement_method: ExchangeSettlement;
+  currency_code: string;
+  customer_id: string | null;
+  cash_session_id: string | null;
+}
+
+/**
+ * POST /exchanges. A payment line with `amount: null` takes whatever is left of
+ * the replacement total on the SERVER (the client's price is only a screen
+ * estimate), so the cashier never types the difference by hand.
+ */
+export function createExchange(input: {
+  branch_id: string;
+  original_invoice_id: string;
+  return_lines: Array<{ invoice_item_id: string; quantity: string }>;
+  new_lines: NewExchangeLine[];
+  payments: Array<{ method: 'cash' | 'card' | 'store_credit' | 'credit'; amount: string | null }>;
+  refund_method: RefundMethod;
+  reason?: string | null;
+}) {
+  return apiFetch<ExchangeResult>('/api/v1/exchanges', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+// ---- Parked sales (WAVE 2 / B18) — "تعليق البيع" ----
+//
+// A parked cart books nothing: no stock, no money, no invoice. The cart is stored
+// exactly as the POS built it, so resuming is "give me that cart back".
+
+export type ParkedSaleStatus = 'parked' | 'resumed' | 'cancelled';
+
+/** One stored POS line. The POS keeps its own richer line shape; only
+ * `quantity` is authoritative to the server, the rest rides along for resume. */
+export interface ParkedSaleCartLine {
+  medicationId: string;
+  packagingId: string;
+  quantity: string;
+  name?: string;
+  shelfLocation?: string | null;
+  levels?: Array<{
+    id: string;
+    level: number;
+    name_ar: string;
+    selling_price: string;
+    is_default_sale: boolean;
+    smallest_unit_factor?: string | null;
+  }>;
+  unitName?: string;
+  unitPrice?: string;
+  requiresPrescription?: boolean;
+  controlled?: boolean;
+  prescriptionItemId?: string | null;
+  prescriptionRemainingHint?: string | null;
+}
+
+/** Display snapshot of the attached customer, kept inside the cart so the list
+ * can name them without a second lookup; `customer_id` stays the real link. */
+export interface ParkedSaleCustomer {
+  id: string;
+  name: string;
+  phone: string | null;
+}
+
+export interface ParkedSaleCart {
+  lines: ParkedSaleCartLine[];
+  customer?: ParkedSaleCustomer | null;
+}
+
+export interface ParkedSale {
+  id: string;
+  branch_id: string;
+  status: ParkedSaleStatus;
+  label: string | null;
+  customer_id: string | null;
+  cart: ParkedSaleCart;
+  line_count: number;
+  expected_total: string | null;
+  currency_code: string | null;
+  parked_at: string;
+  resumed_at: string | null;
+  cancelled_at: string | null;
+  resumed_invoice_id: string | null;
+  /** Who claimed the cart at resume time (the cashier whose till holds it). */
+  resumed_by: string | null;
+  created_by: string | null;
+}
+
+export function listParkedSales(branchId: string, status: ParkedSaleStatus | 'all' = 'parked') {
+  const params = new URLSearchParams({ branch_id: branchId, status, limit: '100' });
+  return apiFetch<ParkedSale[]>(`/api/v1/pos/parked?${params.toString()}`);
+}
+
+export function parkSale(input: {
+  branch_id: string;
+  cart: ParkedSaleCart;
+  label?: string | null;
+  customer_id?: string | null;
+  expected_total?: string | null;
+  currency_code?: string | null;
+}) {
+  return apiFetch<ParkedSale>('/api/v1/pos/parked', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** Mark a parked cart resumed. Passing the invoice it became closes the loop
+ * (E-PRK-001 once it is no longer parked). */
+export function resumeParkedSale(parkedId: string, branchId: string, invoiceId?: string) {
+  const params = new URLSearchParams({ branch_id: branchId });
+  return apiFetch<ParkedSale>(`/api/v1/pos/parked/${parkedId}/resume?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ invoice_id: invoiceId ?? null }),
+  });
+}
+
+/** Put a cart this cashier resumed but did not sell back in the queue
+ * (E-PRK-001 / 403 when it is not theirs). */
+export function requeueParkedSale(parkedId: string, branchId: string, reason?: string) {
+  const params = new URLSearchParams({ branch_id: branchId });
+  return apiFetch<ParkedSale>(`/api/v1/pos/parked/${parkedId}/requeue?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason?.trim() || null }),
+  });
+}
+
+export function cancelParkedSale(parkedId: string, branchId: string, reason?: string) {
+  const params = new URLSearchParams({ branch_id: branchId });
+  return apiFetch<ParkedSale>(`/api/v1/pos/parked/${parkedId}/cancel?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason?.trim() || null }),
+  });
+}
+
 // ---- Prescriptions + controlled-substance register (P2-M8) ----
 
 export type PrescriptionStatus =

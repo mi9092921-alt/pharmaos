@@ -15,26 +15,35 @@ Consumers:
     the rule reappears. What it covers, precisely, and what it does not:
 
     COVERS, anywhere in the repository's non-test code (apps/, packages/,
-    installer/, tools/, any future script):
-      * the permission code spelled out (only this module, the shared RBAC
-        matrix and the seed it generates may contain it);
-      * the same code assembled at runtime ("reports." + "financial", or the two
-        fragments left in one file);
-      * a function that builds a mapping by keeping/dropping another mapping's
-        keys against a literal set of key names (Python via ast: dict
-        comprehension or items()/keys() loop with a membership test; TypeScript
-        via the filter-over-Object.keys/entries shape);
-      * a second SAFE_*_KEYS / ALLOWED_*_KEYS allowlist.
+    installer/, tools/, any future script). Each shape has a probe in the test,
+    so deleting a detector fails a test instead of quietly widening the hole:
+      A. the permission code spelled out as one literal — only this module, the
+         shared RBAC matrix and the seed it generates may contain it;
+      B. the code assembled by `+` chains ("reports." + "financial");
+      C. the code assembled by `join([...])`, with '.', '' or '_' as separator
+         ('.'.join(["reports", "financial"]));
+      D. the code split into a prefix and a suffix, in one file or in two
+         different files ("reports." in one module, `_FIN_PREFIX + "financial"`
+         in another);
+      E. a function that builds a mapping by keeping/dropping another mapping's
+         keys against a literal key set (Python via ast: dict comprehension or
+         .items()/.keys() loop with a membership test, frozenset()/set()/tuple()
+         wrappers included; TypeScript via the filter-over-Object.keys/entries
+         shape). An allowlist WRITE loop (for k, v in fields.items(): if k in
+         _EDITABLE: setattr(...)) is deliberately NOT flagged — same membership
+         test, no filtered copy;
+      F. a second SAFE_*_KEYS / ALLOWED_*_KEYS allowlist.
 
-    DOES NOT COVER, and should not be read as covering:
-      * prose: documentation and comments may name the rule (docs are not code);
-      * tests: a test fixture that spells a literal is not a leak;
-      * a duplicate written in a language or shape outside the two detectors
-        above — e.g. a SQL view that CASEs on the role, a shell script that
-        greps a role list, a rule expressed as a permission matrix copy in
-        another package's data file;
-      * a redaction that renames the permission (a new code with the same
-        meaning) — nothing static can tell that two codes mean the same thing;
+    DOES NOT CATCH — the guard is not broader than this list:
+      * prose: documentation and comments may name the rule (they cannot
+        execute it);
+      * tests: a fixture that spells a literal is not a leak;
+      * data files: JSON/YAML/CSV copies of the rule (a role matrix, a policy
+        document) are not scanned;
+      * a duplicate in a language or shape outside the two detectors above — a
+        SQL view that CASEs on the role, a shell script that greps a role list;
+      * a redaction that RENAMES the permission to a new code with the same
+        meaning — nothing static can tell that two codes mean the same thing;
       * client-side display logic that decides visibility from a role name
         without naming the permission at all.
 

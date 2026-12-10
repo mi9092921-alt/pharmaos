@@ -16,6 +16,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
+import { ExchangePanel } from '@/components/exchange-panel';
 import {
   ApiRequestError,
   createReturn,
@@ -38,7 +39,7 @@ const onErr = (e: unknown) => toast.error(t(`errors.${errCode(e)}`));
 const REFUND_METHODS: RefundMethod[] = ['cash', 'card', 'store_credit'];
 
 export default function ReturnsPage() {
-  const [tab, setTab] = useState<'create' | 'history'>('create');
+  const [tab, setTab] = useState<'create' | 'history' | 'exchange'>('create');
   const [branchId, setBranchId] = useState('');
 
   const branchesQuery = useQuery({ queryKey: ['inv-branches'], queryFn: listInventoryBranches });
@@ -80,12 +81,18 @@ export default function ReturnsPage() {
         onChange={setTab}
         items={[
           { value: 'create', label: t('returns.tab_create') },
+          { value: 'exchange', label: t('exchange.tab') },
           { value: 'history', label: t('returns.tab_history') },
         ]}
       />
 
       {tab === 'create' ? (
         <CreateReturnTab branchId={branchId} />
+      ) : tab === 'exchange' ? (
+        <ExchangePanel
+          branchId={branchId}
+          currency={branches.find((b) => b.id === branchId)?.currency_code ?? 'EGP'}
+        />
       ) : (
         <HistoryTab branchId={branchId} />
       )}

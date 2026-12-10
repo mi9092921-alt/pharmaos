@@ -24,6 +24,14 @@ Rules:
   expected = opening_float + cash payments - cash expenses + Σ(movements).
   Recording a movement and closing the drawer both lock the session row, so a
   movement can never slip in between close's summary and its frozen numbers.
+- ONE drawer choke point for money leaving the drawer (B-16 follow-up):
+  lock_open_session/lock_session take the cash_sessions row lock and
+  require_drawer_covers re-reads the live balance under it. A movement, a cash
+  refund and a cash expense ALL go through that pair, so no outflow can commit
+  between another outflow's balance read and its own write. Without it a
+  pay-out and a cash refund fired together both passed their own check and the
+  drawer read -30.00 (the refund booked a payment row and never touched
+  cash_sessions, so the movement's in-transaction summary never saw it).
 - Day filtering uses the DATABASE's date cast of created_at/opened_at — the
   device runs in the pharmacy's local timezone, matching the local-day
   invoice-numbering convention (INV-YYYYMMDD-…).
@@ -63,6 +71,68 @@ async def get_open_session(
             )
         )
     ).scalar_one_or_none()
+
+
+async def lock_open_session(
+    session: AsyncSession, *, branch_id: uuid.UUID, cashier_id: uuid.UUID
+) -> CashSession | None:
+    """The cashier's open drawer in this branch, ROW-LOCKED (SELECT … FOR UPDATE).
+
+    Half of the single serialisation point for cash leaving a drawer; the other
+    half is require_drawer_covers, which must be called with the row this
+    returns. Every outflow path (movement, cash refund, cash expense) locks the
+    same row before it reads the balance, so two outflows can never both decide
+    they fit.
+    """
+    return (
+        await session.execute(
+            select(CashSession)
+            .where(
+                CashSession.branch_id == branch_id,
+                CashSession.cashier_id == cashier_id,
+                CashSession.status == "open",
+                CashSession.is_deleted.is_(False),
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+
+
+async def lock_session(session: AsyncSession, session_id: uuid.UUID) -> CashSession | None:
+    """One cash session by id, ROW-LOCKED — the same lock lock_open_session takes.
+
+    Used by paths that already hold the session id (a refund carries the id on
+    its credit note) instead of the cashier, so they serialise against the
+    drawer exactly like a movement does.
+    """
+    return (
+        await session.execute(
+            select(CashSession)
+            .where(CashSession.id == session_id, CashSession.is_deleted.is_(False))
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+
+
+async def require_drawer_covers(
+    session: AsyncSession, *, drawer: CashSession, amount: Decimal, outflow: str
+) -> None:
+    """Refuse a cash outflow larger than the LOCKED drawer holds (one rule).
+
+    `drawer` MUST already be row-locked by the caller (lock_open_session /
+    lock_session) and still open; the balance is read inside that lock, which is
+    what makes the check race-free against every other outflow. `outflow` names
+    the caller (movement | refund | expense) so the refusal says which path was
+    stopped.
+    """
+    summary = await session_summary(session, drawer)
+    available = Decimal(str(summary["expected_cash"]))
+    if _q2(amount) > available:
+        raise ApiError(
+            ErrorCode.CASH_MOVEMENT_EXCEEDS_DRAWER,
+            409,
+            details=[{"drawer_cash": str(available), "outflow": outflow}],
+        )
 
 
 async def get_session(session: AsyncSession, session_id: uuid.UUID) -> CashSession:
@@ -216,8 +286,11 @@ async def record_movement(
     """Pay cash into / out of an OPEN drawer (B-16).
 
     A pay-out can never exceed what the drawer should hold (expected cash): the
-    count would otherwise go negative and the shortage would be hidden. Both the
-    session row lock and the in-transaction summary make that check race-free.
+    count would otherwise go negative and the shortage would be hidden. The
+    session row lock and the in-transaction summary come from the shared drawer
+    choke point (lock_session + require_drawer_covers), which a cash refund and a
+    cash expense take too, so the check is race-free against every outflow — not
+    only against another movement.
     """
     if direction not in MOVEMENT_REASONS or reason_code not in MOVEMENT_REASONS[direction]:
         raise ApiError(ErrorCode.CASH_MOVEMENT_REASON_INVALID, 422)
@@ -228,17 +301,12 @@ async def record_movement(
     if reason_code.startswith("other") and clean_note is None:
         raise ApiError(ErrorCode.CASH_MOVEMENT_REASON_INVALID, 422)
 
-    await session.refresh(cash_session, with_for_update=True)
-    if cash_session.status != "open":
+    locked = await lock_session(session, cash_session.id)
+    if locked is None or locked.status != "open":
         raise ApiError(ErrorCode.SESSION_NOT_OPEN, 409)
+    cash_session = locked
     if direction == "out":
-        summary = await session_summary(session, cash_session)
-        if value > Decimal(str(summary["expected_cash"])):
-            raise ApiError(
-                ErrorCode.CASH_MOVEMENT_EXCEEDS_DRAWER,
-                409,
-                details=[{"drawer_cash": str(summary["expected_cash"])}],
-            )
+        await require_drawer_covers(session, drawer=locked, amount=value, outflow="movement")
     row = CashMovement(
         branch_id=cash_session.branch_id,
         cash_session_id=cash_session.id,

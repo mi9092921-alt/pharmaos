@@ -2,25 +2,42 @@
 
 The rule ("who may see margin and cost") is the permission `reports.financial`.
 Two copies drift, and the day they disagree the narrower copy hides a field the
-wider one still ships. This test fails when a second copy reappears, and it
-looks for the SHAPE of the rule rather than for the names the single-source
-module happens to use:
+wider one still ships. This test fails when a second copy reappears.
 
-  1. the permission code, spelled out anywhere in the repo's non-test code;
-  2. the same code assembled by concatenation ("reports." + "financial"), or
-     left behind as its two fragments in one file;
-  3. any function that builds a mapping by keeping or dropping another
-     mapping's keys against a literal set of key names — the shape of a
-     redaction function, whatever it is called and whatever the allowlist is
-     named;
-  4. a second allowlist definition (SAFE_*_KEYS / ALLOWED_*_KEYS);
-  5. the mobile channel holding its own copy instead of importing the shared one.
+WHAT THE GUARD CATCHES — each shape has a probe in `test_probe_*` below, so
+deleting the detection fails a test rather than quietly widening the hole:
+
+  A. the permission code spelled out as one literal, anywhere in the
+     repository's non-test code (only financial_redaction.py, the shared RBAC
+     matrix and the seed it generates may contain it);
+  B. the code assembled by `+` chains ("reports." + "financial");
+  C. the code assembled by `join([...])` ('.'.join(["reports", "financial"])),
+     with '.', '' or '_' as the separator;
+  D. the code split into a prefix and a suffix, in one file or in two
+     different files ("reports." in one module, `_FIN_PREFIX + "financial"` in
+     another);
+  E. a function that builds a mapping by keeping or dropping another mapping's
+     keys against a literal key set (Python via ast; TypeScript via the
+     filter-over-Object.keys/entries shape);
+  F. a second SAFE_*_KEYS / ALLOWED_*_KEYS allowlist.
+
+WHAT IT DOES NOT CATCH — do not read the guard as broader than this:
+
+  * prose: documentation and comments may name the rule (they cannot execute);
+  * tests: a fixture that spells a literal is not a leak;
+  * data files: JSON/YAML/CSV copies of the rule (a role matrix, a policy
+    document) are not scanned;
+  * a duplicate written in a language or shape outside the two detectors above
+    (a SQL view that CASEs on the role, a shell script that greps a role list);
+  * a redaction that RENAMES the permission to a new code with the same meaning
+    — nothing static can tell that two codes mean the same thing;
+  * client display logic that decides visibility from a role name without
+    naming the permission at all.
 
 The scan walks the whole repository (installer/, tools/ and any future script
 included), because a duplicate rule is just as leaky when it lives outside the
-two app directories. It does not scan documentation or tests: prose and test
-fixtures cannot execute a rule. That scope is stated in
-services/financial_redaction.py so the guard does not overclaim.
+two app directories. The same caught/not-caught list is in
+services/financial_redaction.py so the module and its guard cannot drift.
 """
 
 from __future__ import annotations
@@ -57,73 +74,65 @@ SKIP_DIRS = {
     "site-packages",
     "tests",  # tests legitimately spell literals; a rule copy there is not a leak
 }
-# Fragments of the permission code: seeing both in one code file means the code
-# was assembled at runtime instead of imported.
-FRAGMENT_PAIRS = (('"reports."', "'reports.'"), ('"financial"', "'financial'"))
+JOIN_SEPARATORS = (".", "", "_", "-", " ")
+MIN_FRAGMENT = 3
 
 
-def _code_files() -> list[pathlib.Path]:
-    out: list[pathlib.Path] = []
-    for path in REPO.rglob("*"):
-        if path.suffix not in CODE_SUFFIXES or not path.is_file():
-            continue
-        rel = path.relative_to(REPO)
-        if any(part in SKIP_DIRS for part in rel.parts):
-            continue
-        out.append(path)
-    return out
-
-
-def _rel(path: pathlib.Path) -> str:
-    return path.relative_to(REPO).as_posix()
-
-
+# ---------------------------------------------------------------------------
+# detectors — pure functions over (relative path, text) so the probes below can
+# feed them synthetic sources without writing into the repository
+# ---------------------------------------------------------------------------
 def _string_literals(text: str) -> list[str]:
     return [m.group(2) for m in re.finditer(r"""(['"])((?:\\.|(?!\1)[^\\])*)\1""", text)]
 
 
-# --- 1. the permission code, spelled out -------------------------------------
-def test_permission_code_is_declared_in_one_place() -> None:
-    offenders = [
-        _rel(p)
-        for p in _code_files()
-        if _rel(p) not in PERMISSION_DEFINITION_SITES
-        and "reports.financial" in p.read_text(encoding="utf-8", errors="ignore")
-    ]
-    assert offenders == [], (
-        "the financial-visibility rule is spelled out somewhere other than its "
-        "single definition site; import FINANCIAL_PERMISSION from "
-        "services/financial_redaction.py (API) or canSeeFinancial / "
-        f"FINANCIAL_PERMISSION from @pharmaos/shared (client): {offenders}"
-    )
+def _literal_offenders(files: list[tuple[str, str]]) -> list[str]:
+    """A: the permission code as one literal, outside its definition sites."""
+    code = financial_redaction.FINANCIAL_PERMISSION
+    return [rel for rel, text in files if rel not in PERMISSION_DEFINITION_SITES and code in text]
 
 
-# --- 2. the same code assembled at runtime -----------------------------------
-def test_permission_code_is_not_assembled_by_concatenation() -> None:
+def _assembly_offenders(files: list[tuple[str, str]]) -> list[str]:
+    """B, C, D: the permission code rebuilt at runtime."""
+    code = financial_redaction.FINANCIAL_PERMISSION
     offenders: list[str] = []
-    for path in _code_files():
-        rel = _rel(path)
+    prefixes: list[tuple[str, str]] = []
+    suffixes: list[tuple[str, str]] = []
+
+    for rel, text in files:
         if rel in PERMISSION_DEFINITION_SITES:
             continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
+        # B: "reports." + "financial" (any spacing, any number of pieces)
         for chain in re.finditer(r"""(['"][^'"\n]*['"]\s*\+\s*)+['"][^'"\n]*['"]""", text):
-            if financial_redaction.FINANCIAL_PERMISSION in "".join(
-                _string_literals(chain.group(0))
-            ):
-                offenders.append(f"{rel}: {chain.group(0).strip()}")
-        for pair in FRAGMENT_PAIRS:
-            if all(frag in text for frag in pair):
-                offenders.append(f"{rel}: permission code split into fragments")
-    assert offenders == [], f"the permission code is rebuilt at runtime: {offenders}"
+            if code in "".join(_string_literals(chain.group(0))):
+                offenders.append(f"{rel}: + chain {' + '.join(_string_literals(chain.group(0)))}")
+        # C: '.'.join(["reports", "financial"]) / SEP.join([...])
+        for m in re.finditer(r"\.join\(\s*\[([^\]]*)\]\s*\)", text):
+            parts = _string_literals(m.group(1))
+            if len(parts) >= 2 and any(sep.join(parts) == code for sep in JOIN_SEPARATORS):
+                offenders.append(f"{rel}: join([{', '.join(parts)}])")
+        # D: a literal that is a proper prefix or suffix of the code
+        for literal in set(_string_literals(text)):
+            if MIN_FRAGMENT <= len(literal) < len(code):
+                if code.startswith(literal):
+                    prefixes.append((rel, literal))
+                if code.endswith(literal):
+                    suffixes.append((rel, literal))
+
+    for pre_rel, pre in prefixes:
+        for suf_rel, suf in suffixes:
+            if pre + suf == code:
+                offenders.append(f"split fragments: {pre!r} ({pre_rel}) + {suf!r} ({suf_rel})")
+    return offenders
 
 
-# --- 3. the shape of a redaction function ------------------------------------
 def _python_filtering_functions(text: str) -> list[str]:
-    """Functions that build a mapping by keeping/dropping another mapping's
-    keys against a literal set of key names.
+    """E (Python): functions that build a mapping by keeping/dropping another
+    mapping's keys against a literal set of key names.
 
-    A bare `x in ALLOWED_STATUSES` validation is not that shape: the filter has
-    to iterate a mapping's items/keys and select fields by membership.
+    A bare `x in ALLOWED_STATUSES` validation is not that shape, and neither is
+    an allowlist WRITE loop (`for k, v in fields.items(): if k in _EDITABLE:
+    setattr(model, k, v)`) — the filter has to produce a filtered copy.
     """
     try:
         tree = ast.parse(text)
@@ -166,9 +175,6 @@ def _python_filtering_functions(text: str) -> list[str]:
                     for g in sub.generators
                 )
             elif isinstance(sub, ast.For):
-                # An allowlist WRITE loop (`for k, v in fields.items(): if k in
-                # _EDITABLE: setattr(model, k, v)`) has the same membership test
-                # but builds no filtered copy — it is not a redaction.
                 if any(
                     isinstance(n, ast.Call)
                     and isinstance(n.func, ast.Name)
@@ -196,14 +202,11 @@ def _python_filtering_functions(text: str) -> list[str]:
 
 
 def _ts_filtering_functions(text: str) -> list[str]:
-    """A literal key set plus a membership filter applied to a mapping's KEYS.
-
-    Iterating entries to sum or validate values is not this shape; dropping or
-    blanking fields whose KEY is in the set is.
-    """
+    """E (TypeScript): a literal key set plus a membership filter over a
+    mapping's KEYS. Iterating entries to sum or validate values is not this
+    shape; dropping or blanking fields whose key is in the set is."""
     arrays = re.findall(r"\[([^\]\n]*)\]", text)
-    has_key_set = any(len(_string_literals(a)) >= 3 for a in arrays)
-    if not has_key_set:
+    if not any(len(_string_literals(a)) >= 3 for a in arrays):
         return []
     key_filters = [
         r"\.filter\(\s*\(\s*\[\s*\w+\s*\]\s*\)\s*=>\s*!?\w+(\.includes|\.has)\(",
@@ -211,25 +214,69 @@ def _ts_filtering_functions(text: str) -> list[str]:
         r"for\s*\(\s*const\s+\w+\s+of\s+Object\.keys\(",
         r"Object\.fromEntries\([\s\S]{0,200}\.filter\(\s*\(\s*\[\s*\w+\s*\]\s*\)\s*=>",
     ]
-    return (
-        ["<key filter over mapping keys>"] if any(re.search(p, text) for p in key_filters) else []
-    )
+    if any(re.search(p, text) for p in key_filters):
+        return ["<key filter over mapping keys>"]
+    return []
 
 
-def test_no_second_redaction_shaped_function() -> None:
+def _allowlist_offenders(files: list[tuple[str, str]]) -> list[str]:
+    """F: a second deny-by-default key allowlist."""
+    return [
+        rel
+        for rel, text in files
+        if re.search(r"^_?SAFE_[A-Z_]*KEYS\s*=|^_?ALLOWED_[A-Z_]*KEYS\s*=", text, re.M)
+    ]
+
+
+def _shape_offenders(files: list[tuple[str, str]]) -> list[str]:
+    """E: redaction-shaped functions, by suffix."""
     offenders: list[str] = []
-    for path in _code_files():
-        rel = _rel(path)
+    for rel, text in files:
         if rel in PERMISSION_DEFINITION_SITES:
             continue
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        if path.suffix == ".py":
+        suffix = pathlib.Path(rel).suffix
+        if suffix == ".py":
             found = _python_filtering_functions(text)
-        elif path.suffix in {".ts", ".tsx", ".mjs", ".js", ".cjs"}:
+        elif suffix in {".ts", ".tsx", ".mjs", ".js", ".cjs"}:
             found = _ts_filtering_functions(text)
         else:
             found = []
         offenders.extend(f"{rel}: {name}" for name in found)
+    return offenders
+
+
+# ---------------------------------------------------------------------------
+# the repository scan
+# ---------------------------------------------------------------------------
+def _code_files() -> list[tuple[str, str]]:
+    out: list[tuple[str, str]] = []
+    for path in REPO.rglob("*"):
+        if path.suffix not in CODE_SUFFIXES or not path.is_file():
+            continue
+        rel = path.relative_to(REPO)
+        if any(part in SKIP_DIRS for part in rel.parts):
+            continue
+        out.append((rel.as_posix(), path.read_text(encoding="utf-8", errors="ignore")))
+    return out
+
+
+def test_permission_code_is_declared_in_one_place() -> None:
+    offenders = _literal_offenders(_code_files())
+    assert offenders == [], (
+        "the financial-visibility rule is spelled out somewhere other than its "
+        "single definition site; import FINANCIAL_PERMISSION from "
+        "services/financial_redaction.py (API) or canSeeFinancial / "
+        f"FINANCIAL_PERMISSION from @pharmaos/shared (client): {offenders}"
+    )
+
+
+def test_permission_code_is_not_assembled_at_runtime() -> None:
+    offenders = _assembly_offenders(_code_files())
+    assert offenders == [], f"the permission code is rebuilt at runtime: {offenders}"
+
+
+def test_no_second_redaction_shaped_function() -> None:
+    offenders = _shape_offenders(_code_files())
     assert offenders == [], (
         "a function that filters fields/params against a literal key set reappeared — "
         "that is the shape of the redaction rule, so it belongs in "
@@ -237,26 +284,12 @@ def test_no_second_redaction_shaped_function() -> None:
     )
 
 
-# --- 4. one allowlist --------------------------------------------------------
 def test_allowlist_is_defined_once() -> None:
-    allowlist_defs = [
-        _rel(p)
-        for p in _code_files()
-        if re.search(
-            r"^_?SAFE_[A-Z_]*KEYS\s*=|^_?ALLOWED_[A-Z_]*KEYS\s*=",
-            p.read_text(encoding="utf-8", errors="ignore"),
-            re.M,
-        )
-    ]
-    assert allowlist_defs == [
+    assert _allowlist_offenders(_code_files()) == [
         "apps/api/src/pharmaos_api/services/financial_redaction.py"
-    ], f"the redaction allowlist must exist in exactly one module, found: {allowlist_defs}"
-    # No name-based rule for the function itself: `_redact_line` in cli.py
-    # redacts log lines and is a different thing. The shape rule above is what
-    # catches a re-implementation, whatever it is called.
+    ], "the redaction allowlist must exist in exactly one module"
 
 
-# --- 5. the mobile channel uses the shared function --------------------------
 def test_mobile_channel_uses_the_shared_function() -> None:
     assert mobile_read.redact_params is financial_redaction.redact_params
     assert not hasattr(
@@ -264,7 +297,83 @@ def test_mobile_channel_uses_the_shared_function() -> None:
     ), "mobile_read kept a private copy of the allowlist"
 
 
-# --- behaviour of the one function -------------------------------------------
+# ---------------------------------------------------------------------------
+# probes — one per caught shape. Deleting a detector turns one of these red.
+# ---------------------------------------------------------------------------
+def test_probe_a_plain_literal_is_caught() -> None:
+    files = [
+        (
+            "apps/api/src/pharmaos_api/services/money_redaction.py",
+            'PERM = "reports.financial"\n',
+        )
+    ]
+    assert _literal_offenders(files) == ["apps/api/src/pharmaos_api/services/money_redaction.py"]
+
+
+def test_probe_b_plus_chain_is_caught() -> None:
+    files = [("apps/api/src/x.py", 'FIN = "reports." + "financial"\n')]
+    assert _assembly_offenders(files), "a + chain spelling the code must be caught"
+
+
+def test_probe_c_join_assembly_is_caught() -> None:
+    files = [("apps/api/src/y.py", '_FIN_PERM = ".".join(["reports", "financial"])\n')]
+    assert _assembly_offenders(files), "a join([...]) spelling the code must be caught"
+
+
+def test_probe_d_split_fragments_in_one_file_are_caught() -> None:
+    files = [("apps/api/src/z.py", '_FIN_PREFIX = "reports."\nFIN = _FIN_PREFIX + "financial"\n')]
+    assert _assembly_offenders(files), "a prefix/suffix pair in one file must be caught"
+
+
+def test_probe_d_split_fragments_across_files_are_caught() -> None:
+    files = [
+        ("apps/api/src/prefix.py", '_FIN_PREFIX = "reports."\n'),
+        ("apps/api/src/suffix.py", 'FIN = _FIN_PREFIX + "financial"\n'),
+    ]
+    assert _assembly_offenders(files), "a prefix/suffix pair split across files must be caught"
+
+
+def test_probe_e_python_redaction_shape_is_caught() -> None:
+    source = (
+        "from typing import Any\n"
+        "_SAFE_PARAM_KEYS = frozenset({'rule_key', 'severity', 'status'})\n"
+        "def _redact_params(params: dict[str, Any] | None, *, can_see: bool) -> dict[str, Any]:\n"
+        "    if not params or can_see:\n"
+        "        return params or {}\n"
+        "    return {k: v for k, v in params.items() if k in _SAFE_PARAM_KEYS}\n"
+    )
+    assert _python_filtering_functions(source) == ["_redact_params"]
+
+
+def test_probe_e_typescript_redaction_shape_is_caught() -> None:
+    source = (
+        "const FIN_KEYS = ['cost', 'margin', 'purchase_price'];\n"
+        "export const visible = (row: Record<string, unknown>) =>\n"
+        "  Object.fromEntries(Object.entries(row).filter(([k]) => FIN_KEYS.includes(k)));\n"
+    )
+    assert _ts_filtering_functions(source), "the TS key-filter shape must be caught"
+
+
+def test_probe_e_validation_and_write_loops_are_not_flagged() -> None:
+    validation = (
+        "_STATUSES = ('active', 'expired', 'quarantined')\n"
+        "def check(status: str) -> bool:\n"
+        "    return status in _STATUSES\n"
+    )
+    write_loop = (
+        "_EDITABLE = ('name', 'phone', 'notes')\n"
+        "def apply(model, fields):\n"
+        "    for key, value in fields.items():\n"
+        "        if key in _EDITABLE:\n"
+        "            setattr(model, key, value)\n"
+    )
+    assert _python_filtering_functions(validation) == []
+    assert _python_filtering_functions(write_loop) == []
+
+
+# ---------------------------------------------------------------------------
+# behaviour of the one function
+# ---------------------------------------------------------------------------
 @pytest.mark.parametrize(
     ("can_see", "expected"),
     [

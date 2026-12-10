@@ -1,7 +1,8 @@
 """Parked-sale endpoints (WAVE 2 / B18) — "تعليق البيع".
 
-  park / resume / cancel = sales.create (the cashier holding the counter parks
-                           and takes back their own cart)
+  park / resume / requeue / cancel = sales.create (the cashier holding the
+                           counter parks and claims their own cart; a requeue
+                           also admits a manager, enforced in the service)
   list / get             = sales.view
 
 Nothing here moves money or stock: a parked cart is a note to self, and the sale
@@ -42,6 +43,10 @@ class ResumeIn(BaseModel):
 
 
 class CancelIn(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class RequeueIn(BaseModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
@@ -109,6 +114,25 @@ async def resume_parked(
             parked_id=parked_id,
             branch_id=branch_id,
             invoice_id=body.invoice_id,
+        )
+    )
+
+
+@router.post("/{parked_id}/requeue")
+async def requeue_parked(
+    parked_id: uuid.UUID,
+    body: RequeueIn,
+    request: Request,
+    branch_id: uuid.UUID = Query(),
+    session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
+    _: None = _sell,
+) -> dict[str, object]:
+    """Release a claimed cart back to the queue (the till that took it, or a manager)."""
+    enforce_csrf(request)
+    return success_envelope(
+        await svc.requeue(
+            session, actor=actor, parked_id=parked_id, branch_id=branch_id, reason=body.reason
         )
     )
 

@@ -564,8 +564,9 @@ class Exchange(MandatoryColumnsMixin, Base):
 class ParkedSale(MandatoryColumnsMixin, Base):
     """A held cart (WAVE 2 / B18). Books nothing: no stock, no money, no invoice.
 
-    `cart` is the POS payload verbatim; the lifecycle moves parked -> resumed or
-    parked -> cancelled and every transition is audited."""
+    `cart` is the POS payload verbatim; the lifecycle moves parked -> resumed,
+    resumed -> parked (requeue, a claim nobody finished) or parked -> cancelled,
+    and every transition is audited."""
 
     __tablename__ = "parked_sales"
 
@@ -588,6 +589,11 @@ class ParkedSale(MandatoryColumnsMixin, Base):
         DateTime(timezone=True), nullable=False, server_default=text("NOW()")
     )
     resumed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Who CLAIMED the cart at resume time (20261210000500). `updated_by` cannot
+    # answer that: the completion link rewrites it.
+    resumed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     cancelled_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     resumed_invoice_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True

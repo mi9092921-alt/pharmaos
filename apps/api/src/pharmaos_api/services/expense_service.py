@@ -162,12 +162,22 @@ async def create_expense(
     # C5: a CASH expense taken from the drawer links to the actor's open session
     # (if any) so it reduces that session's expected cash. Card/bank-transfer
     # expenses never touch the drawer, so they carry no session link.
+    #
+    # Cash leaving the drawer is serialised through the same choke point as a
+    # pay-out (lock the session row, then check the live balance under it):
+    # without it a cash expense racing a refund or a movement could take the
+    # drawer below zero, and the shortage would surface as a phantom overage at
+    # close.
     cash_session_id: uuid.UUID | None = None
     if payment_method == "cash":
-        open_session = await cashier_service.get_open_session(
+        drawer = await cashier_service.lock_open_session(
             session, branch_id=branch_id, cashier_id=actor.id
         )
-        cash_session_id = open_session.id if open_session is not None else None
+        if drawer is not None:
+            await cashier_service.require_drawer_covers(
+                session, drawer=drawer, amount=amount, outflow="expense"
+            )
+            cash_session_id = drawer.id
 
     expense = Expense(
         branch_id=branch_id,

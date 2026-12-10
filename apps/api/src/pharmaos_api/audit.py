@@ -78,6 +78,7 @@ class AuditAction:
     PARKED_SALE_CREATED = "parked_sale.parked"
     PARKED_SALE_RESUMED = "parked_sale.resumed"
     PARKED_SALE_CANCELLED = "parked_sale.cancelled"
+    PARKED_SALE_REQUEUED = "parked_sale.requeued"
     # Sync
     SYNC_CONFLICT_RESOLVED = "sync.conflict_resolved"
     SYNC_FAILED = "sync.failed"
