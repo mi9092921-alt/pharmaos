@@ -25,6 +25,7 @@ class AuditAction:
     STORE_CREDIT_ISSUED = "store_credit.issued"
     STORE_CREDIT_SPENT = "store_credit.spent"
     DISCOUNT_APPROVAL_ISSUED = "discount.approval_issued"
+    CASH_MOVEMENT_RECORDED = "cash_session.movement"
     CUSTOMER_CREDIT_LIMIT_CHANGED = "customer.credit_limit_changed"
     # Inventory
     STOCK_ADJUSTED = "stock.adjusted"

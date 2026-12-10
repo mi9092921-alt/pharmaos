@@ -24,6 +24,7 @@ import {
   getZReport,
   listInventoryBranches,
   openCashSession,
+  recordCashMovement,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { formatMoney, currencySymbol } from '@/lib/format';
@@ -53,9 +54,11 @@ export default function CashierPage() {
   const qc = useQueryClient();
   const canClose = useAuth((s) => s.hasPermission('cashier.close_session'));
   const canView = useAuth((s) => s.hasPermission('cashier.view_cash'));
+  const canMove = useAuth((s) => s.hasPermission('cashier.cash_movement'));
 
   const [branchId, setBranchId] = useState('');
   const [openingFloat, setOpeningFloat] = useState('');
+  const [moveDirection, setMoveDirection] = useState<'in' | 'out' | null>(null);
   const [closeTarget, setCloseTarget] = useState<{
     session: CashSessionInfo;
     summary: CashSessionSummary;
@@ -209,6 +212,33 @@ export default function CashierPage() {
                   />
                 </div>
               )}
+              {/* WAVE 2 / B-16 — cash paid in/out of the drawer outside a sale. */}
+              {(summary.cash_in_count > 0 || summary.cash_out_count > 0) && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {summary.cash_in_count > 0 && (
+                    <Stat
+                      label={t('cashier.cash_in')}
+                      value={`${summary.cash_in_total} (${summary.cash_in_count})`}
+                    />
+                  )}
+                  {summary.cash_out_count > 0 && (
+                    <Stat
+                      label={t('cashier.cash_out')}
+                      value={`${summary.cash_out_total} (${summary.cash_out_count})`}
+                    />
+                  )}
+                </div>
+              )}
+              {canMove && (
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button variant="outline" onClick={() => setMoveDirection('in')}>
+                    {t('cashier.cash_in_action')}
+                  </Button>
+                  <Button variant="outline" onClick={() => setMoveDirection('out')}>
+                    {t('cashier.cash_out_action')}
+                  </Button>
+                </div>
+              )}
               {canClose && (
                 <div className="flex justify-end">
                   <Button variant="danger" onClick={() => setCloseTarget({ session, summary })}>
@@ -313,6 +343,12 @@ export default function CashierPage() {
                   {Number(z.total_expenses) > 0 && (
                     <Stat label={t('cashier.total_expenses')} value={z.total_expenses} />
                   )}
+                  {z.drawer_cash_in.count > 0 && (
+                    <Stat label={t('cashier.cash_in')} value={z.drawer_cash_in.total} />
+                  )}
+                  {z.drawer_cash_out.count > 0 && (
+                    <Stat label={t('cashier.cash_out')} value={z.drawer_cash_out.total} />
+                  )}
                 </div>
 
                 <h3 className="text-xs font-bold text-slate-500">{t('cashier.sessions_table')}</h3>
@@ -368,6 +404,19 @@ export default function CashierPage() {
         </Card>
       )}
 
+      {moveDirection && session && summary && (
+        <CashMovementModal
+          direction={moveDirection}
+          sessionId={session.id}
+          drawerCash={summary.expected_cash}
+          currency={currency}
+          onClose={() => setMoveDirection(null)}
+          onDone={() => {
+            setMoveDirection(null);
+            invalidate();
+          }}
+        />
+      )}
       {closeTarget && (
         <CloseModal
           target={closeTarget}
@@ -488,6 +537,119 @@ function CloseModal({
           </Button>
           <Button type="submit" variant="danger" disabled={closeMut.isPending}>
             {closeMut.isPending ? t('cashier.closing') : t('cashier.close')}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ------------------------- cash in / out modal (B-16) -------------------------
+
+const REASONS = {
+  in: ['float_topup', 'owner_deposit', 'other_in'],
+  out: ['safe_drop', 'change_purchase', 'other_out'],
+} as const;
+
+function CashMovementModal({
+  direction,
+  sessionId,
+  drawerCash,
+  currency,
+  onClose,
+  onDone,
+}: {
+  direction: 'in' | 'out';
+  sessionId: string;
+  drawerCash: string;
+  currency: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState<string>(REASONS[direction][0]);
+  const [note, setNote] = useState('');
+
+  const mut = useMutation({
+    mutationFn: () =>
+      recordCashMovement(sessionId, {
+        direction,
+        amount: String(Number(amount)),
+        reason_code: reason,
+        note: note.trim(),
+      }),
+    onSuccess: () => {
+      toast.success(t('cashier.cash_move_ok'));
+      onDone();
+    },
+    onError: onErr,
+  });
+
+  const amountNum = Number(amount);
+  const isOther = reason.startsWith('other');
+  const tooMuch = direction === 'out' && amountNum > Number(drawerCash);
+  const canSubmit =
+    amount !== '' &&
+    Number.isFinite(amountNum) &&
+    amountNum > 0 &&
+    !tooMuch &&
+    (!isOther || note.trim() !== '') &&
+    !mut.isPending;
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={direction === 'in' ? t('cashier.cash_in_action') : t('cashier.cash_out_action')}
+    >
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSubmit) mut.mutate();
+        }}
+      >
+        <p className="text-sm text-slate-600">
+          {t('cashier.expected')}: <span className="tabular-nums font-bold">{drawerCash}</span>{' '}
+          {currency}
+        </p>
+        <div className="space-y-1.5">
+          <Label>
+            {t('cashier.cash_move_amount')} ({currency})
+          </Label>
+          <Input
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            autoFocus
+            required
+            className="h-12 text-center text-lg tabular-nums"
+          />
+          {tooMuch && <p className="text-sm text-danger">{t('errors.E-CSH-003')}</p>}
+        </div>
+        <div className="space-y-1.5">
+          <Label>{t('cashier.cash_move_reason')}</Label>
+          <Select value={reason} onChange={(e) => setReason(e.target.value)}>
+            {REASONS[direction].map((r) => (
+              <option key={r} value={r}>
+                {t(`cashier.reason_${r}`)}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label>
+            {t('cashier.notes')}
+            {isOther ? ' *' : ''}
+          </Label>
+          <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+        </div>
+        <div className="flex justify-end gap-2 border-t border-border pt-4">
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t('users.cancel')}
+          </Button>
+          <Button type="submit" disabled={!canSubmit}>
+            {t('cashier.cash_move_confirm')}
           </Button>
         </div>
       </form>

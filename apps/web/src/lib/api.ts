@@ -1129,6 +1129,11 @@ export interface CashSessionSummary {
   card_collections: string;
   cash_expense_count: number;
   cash_expenses: string;
+  /** WAVE 2 / B-16: cash paid in to / out of the drawer outside a sale. */
+  cash_in_count: number;
+  cash_in_total: string;
+  cash_out_count: number;
+  cash_out_total: string;
   tendered_total: string;
   change_total: string;
   expected_cash: string;
@@ -1171,6 +1176,8 @@ export interface DayZReport {
   expenses_card: { count: number; total: string };
   expenses_bank_transfer: { count: number; total: string };
   total_expenses: string;
+  drawer_cash_in: { count: number; total: string };
+  drawer_cash_out: { count: number; total: string };
 }
 
 export function openCashSession(branchId: string, openingFloat: string) {
@@ -1191,6 +1198,26 @@ export function closeCashSession(sessionId: string, countedCash: string, notes?:
     method: 'POST',
     body: JSON.stringify({ counted_cash: countedCash, notes: notes || null }),
   });
+}
+
+export interface CashMovementInfo {
+  id: string;
+  direction: 'in' | 'out';
+  amount: string;
+  reason_code: string;
+  note: string | null;
+  created_at: string;
+}
+
+/** WAVE 2 / B-16: pay cash into / out of the open drawer (reason required). */
+export function recordCashMovement(
+  sessionId: string,
+  input: { direction: 'in' | 'out'; amount: string; reason_code: string; note?: string },
+) {
+  return apiFetch<{ movement: CashMovementInfo; summary: CashSessionSummary }>(
+    `/api/v1/cashier/sessions/${sessionId}/movements`,
+    { method: 'POST', body: JSON.stringify({ ...input, note: input.note || null }) },
+  );
 }
 
 export function getZReport(branchId: string, day?: string) {

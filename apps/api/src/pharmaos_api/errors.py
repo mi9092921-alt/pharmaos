@@ -38,6 +38,8 @@ class ErrorCode:
     PAPER_NOT_THERMAL = "E-PRN-003"
     SESSION_ALREADY_OPEN = "E-CSH-001"
     SESSION_NOT_OPEN = "E-CSH-002"
+    CASH_MOVEMENT_EXCEEDS_DRAWER = "E-CSH-003"
+    CASH_MOVEMENT_REASON_INVALID = "E-CSH-004"
     PRESCRIPTION_REQUIRED = "E-RX-001"
     PRESCRIPTION_EXCEEDED = "E-RX-002"
     PRESCRIPTION_INVALID = "E-RX-003"
@@ -115,6 +117,8 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.PAPER_NOT_THERMAL: "Branch paper size is not 80mm thermal.",
     ErrorCode.SESSION_ALREADY_OPEN: "A cash session is already open for this cashier.",
     ErrorCode.SESSION_NOT_OPEN: "The cash session is not open.",
+    ErrorCode.CASH_MOVEMENT_EXCEEDS_DRAWER: "The drawer does not hold that much cash.",
+    ErrorCode.CASH_MOVEMENT_REASON_INVALID: "The reason does not fit this cash movement.",
     ErrorCode.PRESCRIPTION_REQUIRED: "This medication requires a linked prescription.",
     ErrorCode.PRESCRIPTION_EXCEEDED: "Quantity exceeds what remains on the prescription.",
     ErrorCode.PRESCRIPTION_INVALID: "Prescription item does not match this medication.",

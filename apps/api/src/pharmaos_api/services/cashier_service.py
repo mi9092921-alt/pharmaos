@@ -19,6 +19,11 @@ Rules:
   SAME transaction; a nonzero discrepancy is additionally recorded via
   record_independent AFTER commit (audit_service: incident events persist
   regardless of the surrounding operation).
+- WAVE 2 / B-16: cash paid in/out of the drawer outside a sale lives in
+  cash_movements (signed, append-only) and enters expected_cash:
+  expected = opening_float + cash payments - cash expenses + Σ(movements).
+  Recording a movement and closing the drawer both lock the session row, so a
+  movement can never slip in between close's summary and its frozen numbers.
 - Day filtering uses the DATABASE's date cast of created_at/opened_at — the
   device runs in the pharmacy's local timezone, matching the local-day
   invoice-numbering convention (INV-YYYYMMDD-…).
@@ -34,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
-from pharmaos_api.models import Branch, CashSession, User
+from pharmaos_api.models import Branch, CashMovement, CashSession, User
 from pharmaos_api.services import audit_service
 
 _ZERO = Decimal("0.00")
@@ -145,7 +150,19 @@ async def session_summary(session: AsyncSession, cash_session: CashSession) -> d
                 """).bindparams(s=cash_session.id))).one()
     cash_expense_count = int(exp_row[0])
     cash_expenses = Decimal(exp_row[1])
-    expected = _q2(cash_session.opening_float + cash_total - cash_expenses)
+    mv_row = (await session.execute(text("""
+                SELECT COUNT(*) FILTER (WHERE amount > 0),
+                       COALESCE(SUM(amount) FILTER (WHERE amount > 0), 0),
+                       COUNT(*) FILTER (WHERE amount < 0),
+                       COALESCE(-SUM(amount) FILTER (WHERE amount < 0), 0)
+                FROM cash_movements
+                WHERE cash_session_id = :s AND NOT is_deleted
+                """).bindparams(s=cash_session.id))).one()
+    movements_in = Decimal(mv_row[1])
+    movements_out = Decimal(mv_row[3])
+    expected = _q2(
+        cash_session.opening_float + cash_total - cash_expenses + movements_in - movements_out
+    )
 
     tc_row = (await session.execute(text("""
                 SELECT COALESCE(SUM(tendered_amount), 0), COALESCE(SUM(change_amount), 0)
@@ -170,10 +187,101 @@ async def session_summary(session: AsyncSession, cash_session: CashSession) -> d
         "store_credit_refunded": str(_q2(Decimal(credit_pay[4]))) if credit_pay else str(_ZERO),
         "cash_expense_count": cash_expense_count,
         "cash_expenses": str(_q2(cash_expenses)),
+        "cash_in_count": int(mv_row[0]),
+        "cash_in_total": str(_q2(movements_in)),
+        "cash_out_count": int(mv_row[2]),
+        "cash_out_total": str(_q2(movements_out)),
         "tendered_total": str(_q2(Decimal(tc_row[0]))),
         "change_total": str(_q2(Decimal(tc_row[1]))),
         "expected_cash": str(expected),
     }
+
+
+MOVEMENT_REASONS: dict[str, tuple[str, ...]] = {
+    "in": ("float_topup", "owner_deposit", "other_in"),
+    "out": ("safe_drop", "change_purchase", "other_out"),
+}
+
+
+async def record_movement(
+    session: AsyncSession,
+    *,
+    actor: User,
+    cash_session: CashSession,
+    direction: str,
+    amount: Decimal,
+    reason_code: str,
+    note: str | None,
+) -> CashMovement:
+    """Pay cash into / out of an OPEN drawer (B-16).
+
+    A pay-out can never exceed what the drawer should hold (expected cash): the
+    count would otherwise go negative and the shortage would be hidden. Both the
+    session row lock and the in-transaction summary make that check race-free.
+    """
+    if direction not in MOVEMENT_REASONS or reason_code not in MOVEMENT_REASONS[direction]:
+        raise ApiError(ErrorCode.CASH_MOVEMENT_REASON_INVALID, 422)
+    value = _q2(amount)
+    if value <= 0:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Amount must be positive.")
+    clean_note = note.strip() if note and note.strip() else None
+    if reason_code.startswith("other") and clean_note is None:
+        raise ApiError(ErrorCode.CASH_MOVEMENT_REASON_INVALID, 422)
+
+    await session.refresh(cash_session, with_for_update=True)
+    if cash_session.status != "open":
+        raise ApiError(ErrorCode.SESSION_NOT_OPEN, 409)
+    if direction == "out":
+        summary = await session_summary(session, cash_session)
+        if value > Decimal(str(summary["expected_cash"])):
+            raise ApiError(
+                ErrorCode.CASH_MOVEMENT_EXCEEDS_DRAWER,
+                409,
+                details=[{"drawer_cash": str(summary["expected_cash"])}],
+            )
+    row = CashMovement(
+        branch_id=cash_session.branch_id,
+        cash_session_id=cash_session.id,
+        direction=direction,
+        amount=value if direction == "in" else -value,
+        reason_code=reason_code,
+        note=clean_note,
+        created_by=actor.id,
+        updated_by=actor.id,
+    )
+    session.add(row)
+    await session.flush()
+    await audit_service.record(
+        session,
+        AuditAction.CASH_MOVEMENT_RECORDED,
+        actor=actor,
+        branch_id=cash_session.branch_id,
+        entity_type="cash_session",
+        entity_id=cash_session.id,
+        metadata={
+            "movement_id": str(row.id),
+            "direction": direction,
+            "amount": str(value),
+            "reason_code": reason_code,
+            "note": clean_note,
+        },
+    )
+    await session.commit()
+    await session.refresh(row)
+    return row
+
+
+async def list_movements(session: AsyncSession, cash_session: CashSession) -> list[CashMovement]:
+    return list(
+        (
+            await session.execute(
+                select(CashMovement)
+                .where(CashMovement.cash_session_id == cash_session.id)
+                .where(CashMovement.is_deleted.is_(False))
+                .order_by(CashMovement.created_at, CashMovement.id)
+            )
+        ).scalars()
+    )
 
 
 async def close_session(
@@ -190,6 +298,9 @@ async def close_session(
     the router enforces it; the service accepts any actor so the CLI/tests can
     exercise the flow directly.
     """
+    # Serialise with record_movement: a movement committed after the summary
+    # below would otherwise be missing from the frozen expected cash.
+    await session.refresh(cash_session, with_for_update=True)
     if cash_session.status != "open":
         raise ApiError(ErrorCode.SESSION_NOT_OPEN, 409)
     if counted_cash < 0:
@@ -215,6 +326,8 @@ async def close_session(
         "discrepancy": str(discrepancy),
         "cash_total": str(summary["cash_total"]),
         "card_total": str(summary["card_total"]),
+        "cash_in_total": str(summary["cash_in_total"]),
+        "cash_out_total": str(summary["cash_out_total"]),
     }
     await audit_service.record(
         session,
@@ -416,6 +529,15 @@ async def day_report(
                 return int(r[1]), _q2(Decimal(r[2]))
         return 0, _ZERO
 
+    mv = (await session.execute(text("""
+                SELECT COUNT(*) FILTER (WHERE amount > 0),
+                       COALESCE(SUM(amount) FILTER (WHERE amount > 0), 0),
+                       COUNT(*) FILTER (WHERE amount < 0),
+                       COALESCE(-SUM(amount) FILTER (WHERE amount < 0), 0)
+                FROM cash_movements
+                WHERE branch_id = :b AND NOT is_deleted AND CAST(created_at AS date) = :d
+                """).bindparams(b=branch_id, d=day))).one()
+
     cash_exp_n, cash_exp = _expense_bucket("cash")
     card_exp_n, card_exp = _expense_bucket("card")
     bank_exp_n, bank_exp = _expense_bucket("bank_transfer")
@@ -438,6 +560,8 @@ async def day_report(
         "expenses_card": {"count": card_exp_n, "total": str(card_exp)},
         "expenses_bank_transfer": {"count": bank_exp_n, "total": str(bank_exp)},
         "total_expenses": str(total_expenses),
+        "drawer_cash_in": {"count": int(mv[0]), "total": str(_q2(Decimal(mv[1])))},
+        "drawer_cash_out": {"count": int(mv[2]), "total": str(_q2(Decimal(mv[3])))},
         "cash_in_session": {"count": cash_in_n, "total": str(cash_in)},
         "card_in_session": {"count": card_in_n, "total": str(card_in)},
         "cash_outside_sessions": {"count": cash_out_n, "total": str(cash_out)},

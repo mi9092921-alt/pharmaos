@@ -120,6 +120,8 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   'cashier.open_session': ['super_admin', 'branch_manager', 'cashier'],
   'cashier.close_session': ['super_admin', 'branch_manager'],
   'cashier.view_cash': ['super_admin', 'branch_manager'],
+  // WAVE 2 / B-16: pay cash into / out of the drawer (always audited, reason required).
+  'cashier.cash_movement': ['super_admin', 'branch_manager', 'cashier'],
 
   // =================== المشتريات ===================
   'purchases.view': ['super_admin', 'branch_manager', 'pharmacist'],

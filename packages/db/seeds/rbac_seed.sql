@@ -28,6 +28,7 @@ SELECT v.code
 FROM (VALUES
     ('alerts.manage'),
     ('alerts.view'),
+    ('cashier.cash_movement'),
     ('cashier.close_session'),
     ('cashier.open_session'),
     ('cashier.view_cash'),
@@ -90,6 +91,7 @@ CREATE TEMP TABLE _rbac_matrix (role_code TEXT NOT NULL, permission_code TEXT NO
 INSERT INTO _rbac_matrix (role_code, permission_code) VALUES
     ('branch_manager', 'alerts.manage'),
     ('branch_manager', 'alerts.view'),
+    ('branch_manager', 'cashier.cash_movement'),
     ('branch_manager', 'cashier.close_session'),
     ('branch_manager', 'cashier.open_session'),
     ('branch_manager', 'cashier.view_cash'),
@@ -133,6 +135,7 @@ INSERT INTO _rbac_matrix (role_code, permission_code) VALUES
     ('branch_manager', 'sales.return'),
     ('branch_manager', 'sales.view'),
     ('branch_manager', 'settings.view'),
+    ('cashier', 'cashier.cash_movement'),
     ('cashier', 'cashier.open_session'),
     ('cashier', 'customers.create'),
     ('cashier', 'customers.view'),
@@ -175,6 +178,7 @@ INSERT INTO _rbac_matrix (role_code, permission_code) VALUES
     ('pharmacist', 'sales.view'),
     ('super_admin', 'alerts.manage'),
     ('super_admin', 'alerts.view'),
+    ('super_admin', 'cashier.cash_movement'),
     ('super_admin', 'cashier.close_session'),
     ('super_admin', 'cashier.open_session'),
     ('super_admin', 'cashier.view_cash'),

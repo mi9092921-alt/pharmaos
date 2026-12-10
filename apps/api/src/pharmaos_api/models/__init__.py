@@ -30,6 +30,7 @@ from pharmaos_api.models.finance import Expense, ExpenseCategory
 from pharmaos_api.models.license import LicenseState
 from pharmaos_api.models.operations import (
     Alert,
+    CashMovement,
     CashSession,
     DiscountApproval,
     Invoice,
@@ -63,6 +64,7 @@ __all__ = [
     "AuditLog",
     "Base",
     "Branch",
+    "CashMovement",
     "CashSession",
     "ControlledSubstanceLog",
     "Country",

@@ -44,8 +44,8 @@ async def test_backup_roundtrip_and_restore_drill(
 
     counts = backup_service.restore_drill(backup_file, drill_database_url=drill_db_url)
     assert counts["users"] >= 1  # the seeded user made it through the drill
-    # + ddi.acknowledge, mobile.access, receivables.view|collect|set_limit
-    assert counts["permissions"] == 53
+    # + ddi.acknowledge, mobile.access, receivables.*, cashier.cash_movement
+    assert counts["permissions"] == 54
 
     # The drill is a recovery test, not only a decrypt test: every business
     # count used by the release runbook must match the source snapshot.

@@ -57,7 +57,7 @@ def sync_test_db_url() -> str:
 async def test_full_matrix_matches_code(db_session: AsyncSession, sync_test_db_url: str) -> None:
     _apply_seed(sync_test_db_url)
     expected = _expected_matrix()
-    assert len(expected) == 141  # 6 roles / 53 permissions / 141 grants
+    assert len(expected) == 144  # 6 roles / 54 permissions / 144 grants
     # (mobile.access x3 — plan Rev 5.9 §2; receivables.* x9 — WAVE 2)
     # (P3-M6 added alerts.view/manage x 3 roles; catalog.import/export x super_admin)
 
@@ -85,7 +85,7 @@ async def test_super_admin_has_every_permission(
     total = (
         await db_session.execute(text("SELECT COUNT(*) FROM permissions WHERE NOT is_deleted"))
     ).scalar_one()
-    assert count == total == 53
+    assert count == total == 54
 
 
 async def test_code_wins_over_manual_db_edit(

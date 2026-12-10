@@ -78,6 +78,24 @@ class CashSession(MandatoryColumnsMixin, Base):
     closing_notes: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+class CashMovement(MandatoryColumnsMixin, Base):
+    """Cash paid into (+) or out of (-) the drawer outside a sale (WAVE 2 / B-16).
+    Append-only (DB trigger); corrections are compensating movements."""
+
+    __tablename__ = "cash_movements"
+
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("branches.id"), nullable=False
+    )
+    cash_session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cash_sessions.id"), nullable=False
+    )
+    direction: Mapped[str] = mapped_column(String(3), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    reason_code: Mapped[str] = mapped_column(String(30), nullable=False)
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
 class Invoice(MandatoryColumnsMixin, Base):
     __tablename__ = "invoices"
 

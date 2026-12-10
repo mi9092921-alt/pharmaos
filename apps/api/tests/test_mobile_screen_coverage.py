@@ -46,7 +46,7 @@ def test_every_query_hook_is_used_by_a_screen() -> None:
 
 def test_every_screen_is_registered_in_the_stack() -> None:
     layout = LAYOUT.read_text(encoding="utf-8")
-    registered = set(re.findall(r'<Stack\.Screen name="([^"]+)"', layout))
+    registered = set(re.findall(r'<Stack\.Screen\s+name="([^"]+)"', layout))
     screens = {p.stem for p in MOBILE.glob("app/*.tsx") if not p.stem.startswith("_")}
     missing = sorted(screens - registered)
     assert missing == [], {"screens_not_in_stack": missing}
