@@ -123,6 +123,22 @@ async def _decide_everything(db_session: AsyncSession, actor: User, batch) -> No
     )
 
 
+async def _drive_to_approved(db_session: AsyncSession, actor: User, batch):  # type: ignore[no-untyped-def]
+    """Walk an already-staged batch to approved through the legal steps."""
+    for stage in (
+        pipeline.stage_normalize,
+        pipeline.stage_dedupe,
+        pipeline.stage_validate,
+    ):
+        batch = await pipeline_support.get_batch(db_session, batch.id)
+        await stage(db_session, actor=actor, batch=batch)
+    batch = await pipeline_support.get_batch(db_session, batch.id)
+    await _decide_everything(db_session, actor, batch)
+    batch = await pipeline_support.get_batch(db_session, batch.id)
+    await pipeline.stage_approve(db_session, actor=actor, batch=batch)
+    return await pipeline_support.get_batch(db_session, batch.id)
+
+
 async def _stage_all(
     db_session: AsyncSession,
     actor: User,
@@ -228,12 +244,39 @@ async def test_source_stores_rows_verbatim_with_a_checksum(
 async def test_the_same_source_twice_is_refused(
     db_session: AsyncSession, seeded_user: dict[str, str]
 ) -> None:
+    """The same bytes: staging twice is allowed until one batch releases them.
+
+    Only a RELEASED batch claims its source content, so a staged or abandoned
+    attempt stays resumable (a killed import must not lock the pharmacy out of
+    its own file). The duplicate is refused at both moments that matter: staging
+    the same content after a release, and releasing a second batch that carries
+    content another released batch already applied.
+    """
     actor = await _actor(db_session, seeded_user)
     rows = [sample_row()]
-    await pipeline.stage_source(db_session, actor=actor, source_kind="file", rows=rows)
+
+    # Two batches of the same bytes can both be staged while nothing released,
+    # and they are distinct batches, not the same row twice.
+    first = await pipeline.stage_source(db_session, actor=actor, source_kind="file", rows=rows)
+    second = await pipeline.stage_source(db_session, actor=actor, source_kind="file", rows=rows)
+    assert first.id != second.id
+    assert first.source_checksum == second.source_checksum
+
+    # Both reach approved through the legal steps; only then does one release.
+    second = await _drive_to_approved(db_session, actor, second)
+    first = await _drive_to_approved(db_session, actor, first)
+    await pipeline.stage_release(db_session, actor=actor, batch=first)
+
+    # 1) The same content staged after a release is refused outright.
     with pytest.raises(ApiError) as excinfo:
         await pipeline.stage_source(db_session, actor=actor, source_kind="file", rows=rows)
     assert excinfo.value.code == ErrorCode.CATALOG_BATCH_DUPLICATE_SOURCE
+
+    # 2) The batch that was staged before the release cannot release it again.
+    with pytest.raises(ApiError) as excinfo:
+        await pipeline.stage_release(db_session, actor=actor, batch=second)
+    assert excinfo.value.code == ErrorCode.CATALOG_BATCH_DUPLICATE_SOURCE
+    assert (await pipeline_support.get_batch(db_session, second.id)).status == "approved"
 
 
 async def test_source_rows_cannot_be_rewritten(

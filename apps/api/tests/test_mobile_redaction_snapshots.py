@@ -173,7 +173,20 @@ async def _probe(
 async def branch_id(db_session: AsyncSession) -> uuid.UUID:
     bid = (
         await db_session.execute(text("SELECT id FROM branches WHERE NOT is_deleted LIMIT 1"))
-    ).scalar_one()
+    ).scalar_one_or_none()
+    if bid is None:
+        # Seed the branch this file needs instead of reading whichever one an
+        # earlier module left behind: on a freshly migrated QA database the
+        # snapshot had nothing to probe and the file errored on a bare SELECT.
+        bid = (
+            await db_session.execute(
+                text(
+                    "INSERT INTO branches (name, country_code, currency_code) "
+                    "VALUES ('Redaction snapshot QA branch', 'EG', 'EGP') RETURNING id"
+                )
+            )
+        ).scalar_one()
+        await db_session.commit()
     # One STOCKED medication in this branch before any route is probed: the snapshot
     # pins `items[].valuation` on /mobile/inventory for the manager, and an empty
     # inventory (a freshly migrated QA database) would make that pin vacuous instead

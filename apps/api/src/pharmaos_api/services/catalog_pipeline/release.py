@@ -221,6 +221,35 @@ async def stage_release(
         text("SELECT pg_advisory_xact_lock(:key)").bindparams(key=CATALOG_NAME_LOCK_KEY)
     )
 
+    # The stage-time guard only refuses content that ALREADY released, because a
+    # staged or abandoned attempt has to stay resumable (a killed import must not
+    # lock the pharmacy out of its own file). That leaves the gap this check
+    # closes: a second batch of the same bytes can be staged while the first is
+    # still in review, and both would then apply that content twice. The moment
+    # that matters is here, and the advisory lock above serialises releases, so a
+    # concurrent release of the same content is seen rather than raced past.
+    if batch.source_checksum is not None:
+        already_released = (
+            await session.execute(
+                select(CatalogBatch.batch_code)
+                .where(
+                    CatalogBatch.source_checksum == batch.source_checksum,
+                    CatalogBatch.status == "released",
+                    CatalogBatch.is_deleted.is_(False),
+                    CatalogBatch.id != batch.id,
+                )
+                .order_by(CatalogBatch.released_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if already_released is not None:
+            raise ApiError(
+                ErrorCode.CATALOG_BATCH_DUPLICATE_SOURCE,
+                409,
+                message="This exact source content is already released as a catalog batch.",
+                details={"batch_code": already_released},
+            )
+
     created_medications = 0
     updated_medications = 0
     prices = 0

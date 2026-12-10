@@ -186,6 +186,31 @@ async def test_read_only_lets_the_web_session_work_too(
     assert out.status_code == 200, out.text
 
 
+async def _branch(db_session: AsyncSession) -> uuid.UUID:
+    """A live branch for this file, seeded here rather than borrowed.
+
+    A freshly migrated QA database has no branches: every earlier version of
+    this test read whichever branch another module happened to leave behind, so
+    it passed in the full sequence and died alone. One idempotent row is enough
+    and it changes no assertion.
+    """
+    bid = (
+        await db_session.execute(text("SELECT id FROM branches WHERE NOT is_deleted LIMIT 1"))
+    ).scalar_one_or_none()
+    if bid is not None:
+        return bid
+    bid = (
+        await db_session.execute(
+            text(
+                "INSERT INTO branches (name, country_code, currency_code) "
+                "VALUES ('Licence-mode QA branch', 'EG', 'EGP') RETURNING id"
+            )
+        )
+    ).scalar_one()
+    await db_session.commit()
+    return bid
+
+
 async def test_read_only_lets_barcode_lookup_reach_its_handler(
     client: httpx.AsyncClient,
     db_session: AsyncSession,
@@ -194,9 +219,7 @@ async def test_read_only_lets_barcode_lookup_reach_its_handler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _read_only(monkeypatch)
-    branch_id = (
-        await db_session.execute(text("SELECT id FROM branches WHERE NOT is_deleted LIMIT 1"))
-    ).scalar_one()
+    branch_id = await _branch(db_session)
     logged_in = await _login(client, device, seeded_user["username"], seeded_user["password"])
     access = logged_in.json()["data"]["access_token"]
     r = await client.post(
