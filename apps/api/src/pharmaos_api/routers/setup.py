@@ -18,7 +18,7 @@ the owner alone — the same rule the existing setup-complete endpoint uses.
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
@@ -27,6 +27,7 @@ from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.models import User
 from pharmaos_api.security import keystore
+from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import audit_service, first_run_readiness, installation_state
 
 router = APIRouter(prefix="/api/v1/setup", tags=["setup"])
@@ -43,11 +44,13 @@ async def readiness(session: AsyncSession = Depends(get_session)) -> dict[str, A
 
 @router.post("/finish")
 async def finish(
+    request: Request,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     _: None = _finish,
 ) -> dict[str, Any]:
     """Mark first-run complete — only when nothing blocking is still open."""
+    enforce_csrf(request)
     report = await first_run_readiness.build(session)
     open_keys = list(report["open_blocking"])
     if open_keys:

@@ -227,6 +227,10 @@ GLOBAL_PATH_IDS = {
     # its branch_id QUERY param, which the branch sweep below refuses for a foreign
     # branch.
     "packaging_id",
+    # A workbook import writes the GLOBAL catalog: catalog_import_jobs has no
+    # branch_id, and the rows it produces are shared master data. The route
+    # itself needs catalog.manage, which is a branch-manager/owner permission.
+    "job_id",
     "profile_id",  # country tax profile
     # A held import row belongs to a catalog batch, not to a branch: catalog_quarantine
     # has no branch_id, and the row is the source workbook's own line. The branch rule

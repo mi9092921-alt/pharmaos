@@ -605,8 +605,13 @@ async def test_the_catalog_summary_adds_up(
         assert gap["pct"] == round(100.0 * gap["products"] / summary["products"], 1)
 
     both = {str(sellable_id), str(unsellable_id)}
-    saleable_rows = await coverage.items(db_session, saleable=True, limit=500, offset=0)
-    unsellable_rows = await coverage.items(db_session, saleable=False, limit=500, offset=0)
+    # Narrow to this test's own rows: a seeded database can hold more than one page.
+    saleable_rows = await coverage.items(
+        db_session, saleable=True, search=f"SAMPLESUM{nonce}", limit=500, offset=0
+    )
+    unsellable_rows = await coverage.items(
+        db_session, saleable=False, search=f"SAMPLESUM{nonce}", limit=500, offset=0
+    )
     assert str(sellable_id) in {row["medication_id"] for row in saleable_rows["items"]}
     assert str(unsellable_id) in {row["medication_id"] for row in unsellable_rows["items"]}
     assert not (
