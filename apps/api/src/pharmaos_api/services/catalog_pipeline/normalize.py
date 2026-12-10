@@ -255,6 +255,16 @@ def _facts_for_row(
         normalized_value: str | None = None,
         extra_issues: list[Issue] | None = None,
     ) -> None:
+        # A low-confidence match is a candidate, never a value (the database enforces
+        # this too). The text is kept in normalized_value so a reviewer still sees
+        # what the file said; it just cannot become the product's data.
+        if match_level in {"low", "no_match"} and value is not None:
+            normalized_value = normalized_value or (
+                str(value) if not isinstance(value, str) else value
+            )
+            value = None
+            if value_state not in {"unverified", "placeholder"}:
+                value_state = "unverified"
         drafts.append(
             FactDraft(
                 entity_kind=entity_kind,

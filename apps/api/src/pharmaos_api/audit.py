@@ -45,6 +45,8 @@ class AuditAction:
     CATALOG_BATCH_APPROVED = "catalog.batch_approved"
     CATALOG_BATCH_RELEASED = "catalog.batch_released"
     CATALOG_BATCH_ROLLED_BACK = "catalog.batch_rolled_back"
+    CATALOG_WORKBOOK_IMPORTED = "catalog.workbook_imported"
+    CATALOG_DEMO_STOCK_PURGED = "catalog.demo_stock_purged"
     BATCH_QUARANTINED = "batch.quarantined"
     CONTROLLED_SUBSTANCE_DISPENSED = "controlled_substance.dispensed"
     # Stocktake (الجرد)

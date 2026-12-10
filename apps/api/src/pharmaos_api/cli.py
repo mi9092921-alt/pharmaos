@@ -711,6 +711,56 @@ async def _catalog_seed(file_path: str, price_source: str, update_prices: bool) 
     return 0 if not report.errors else 3
 
 
+async def _catalog_workbook(
+    file_path: str | None,
+    *,
+    dry_run: bool,
+    limit: int | None,
+    offset: int,
+    report_path: str | None,
+    purge_demo: bool,
+) -> int:
+    """WAVE 3 slice 2: import the pharmacy's workbook as catalog, or purge demo stock.
+
+    --dry-run runs every stage for real and rolls back, so the counts are the counts
+    the real import would produce.
+    """
+    import json as _json
+
+    from pharmaos_api.catalog_workbook_import import import_workbook, purge_demo_stock
+    from pharmaos_api.models import User
+
+    async with get_session_factory()() as session:
+        actor = (
+            await session.execute(
+                select(User).where(User.is_deleted.is_(False)).order_by(User.created_at).limit(1)
+            )
+        ).scalar_one_or_none()
+        if actor is None:
+            print("no user exists yet: create the first admin before importing")
+            return 5
+
+        if purge_demo:
+            removed = await purge_demo_stock(session, actor=actor)
+            print(_json.dumps({"demo_stock_removed": removed}, ensure_ascii=False))
+            return 0
+
+        if file_path is None:
+            print("--file is required unless --purge-demo is given")
+            return 2
+        counts = await import_workbook(
+            session, actor=actor, path=file_path, dry_run=dry_run, limit=limit, offset=offset
+        )
+    payload = counts.as_dict()
+    payload["dry_run"] = dry_run
+    text_out = _json.dumps(payload, ensure_ascii=False, indent=1)
+    print(text_out)
+    if report_path:
+        with open(report_path, "w", encoding="utf-8") as handle:  # noqa: ASYNC230
+            handle.write(text_out)
+    return 0
+
+
 async def _inventory_maintenance(command: str) -> int:
     """P1-M7/M11: drift check / cache rebuild / expiry sweep (periodic + at boot)."""
     import json as _json
@@ -1184,6 +1234,26 @@ def main(argv: list[str] | None = None) -> int:
     b_sale.add_argument("--print-host", help="Network ESC/POS printer IP (port 9100).")
     b_sale.add_argument("--out-file", default="receipt.escpos.bin")
 
+    c_workbook = sub.add_parser(
+        "catalog-workbook",
+        help="Import the inventory workbook as catalog (demo stock kept apart).",
+    )
+    c_workbook.add_argument("--file", default=None, help="Workbook (.xlsx) to import.")
+    c_workbook.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Run every stage and roll back: report the counts, write nothing.",
+    )
+    c_workbook.add_argument("--limit", type=int, default=None, help="Import at most N rows.")
+    c_workbook.add_argument(
+        "--offset", type=int, default=0, help="Skip the first N rows (chunked imports)."
+    )
+    c_workbook.add_argument("--report", default=None, help="Write the counts JSON to this path.")
+    c_workbook.add_argument(
+        "--purge-demo",
+        action="store_true",
+        help="Delete the demo stock rows (catalog, prices and batches untouched).",
+    )
     c_seed = sub.add_parser("catalog-seed", help="Seed/import catalog from CSV or XLSX.")
     c_seed.add_argument("--file", required=True)
     c_seed.add_argument("--source", default="seed", choices=["seed", "import"])
@@ -1385,6 +1455,17 @@ def _dispatch(args: argparse.Namespace) -> int:  # noqa: C901 (flat CLI dispatch
         return _support_bundle(Path(args.out), Path(args.logs_dir) if args.logs_dir else None)
     if args.command == "health":
         return asyncio.run(_health_report())
+    if args.command == "catalog-workbook":
+        return asyncio.run(
+            _catalog_workbook(
+                args.file,
+                dry_run=args.dry_run,
+                limit=args.limit,
+                offset=args.offset,
+                report_path=args.report,
+                purge_demo=args.purge_demo,
+            )
+        )
     if args.command == "catalog-seed":
         return asyncio.run(_catalog_seed(args.file, args.source, args.update_prices))
     if args.command == "skeleton-sale":

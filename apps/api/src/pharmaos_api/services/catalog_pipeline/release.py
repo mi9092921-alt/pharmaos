@@ -247,18 +247,33 @@ async def stage_release(
             ).scalar_one_or_none()
 
         if medication is None:
-            medication = Medication(
-                trade_name=trade_name,
-                name_key=medication_name_key(trade_name),
-                created_by=actor.id,
-                updated_by=actor.id,
-            )
-            session.add(medication)
-            await session.flush()
-            created_medications += 1
-            medication_created = True
-        else:
-            updated_medications += 1
+            # The name key is the catalog's identity: two rows that fold to the same
+            # key are one product, even when the dedupe stage could not pair them
+            # (different pack wording, a trailing connector word). Creating a second
+            # row would violate uq_medications_name_key, and should: the catalog
+            # cannot hold one product twice.
+            folded_key = medication_name_key(trade_name)
+            medication = (
+                await session.execute(
+                    select(Medication).where(
+                        Medication.name_key == folded_key,
+                        Medication.is_deleted.is_(False),
+                    )
+                )
+            ).scalar_one_or_none()
+            if medication is not None:
+                updated_medications += 1
+            else:
+                medication = Medication(
+                    trade_name=trade_name,
+                    name_key=folded_key,
+                    created_by=actor.id,
+                    updated_by=actor.id,
+                )
+                session.add(medication)
+                await session.flush()
+                created_medications += 1
+                medication_created = True
 
         identity_values: dict[str, Any] = {}
         for fact in row_facts:

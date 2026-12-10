@@ -75,7 +75,7 @@ async def stage_review(
             raise ApiError(
                 ErrorCode.NOT_FOUND, 404, message=f"Fact {decision.fact_id} is not in this batch."
             )
-        if fact.status not in {FACT_READY}:
+        if fact.status not in {FACT_READY, FACT_INVALID}:
             raise ApiError(
                 ErrorCode.CATALOG_FACT_NOT_REVIEWABLE,
                 409,
@@ -86,6 +86,19 @@ async def stage_review(
             )
         if decision.decision not in DECISIONS:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown review decision.")
+        # An invalid fact is reviewable only to reject it: it never had a value the
+        # pipeline was willing to store, so there is nothing to accept. Without this
+        # a batch that contains one invalid fact could never leave review, because
+        # approve() refuses to release undecided or invalid facts.
+        if fact.status == FACT_INVALID and decision.decision != "reject":
+            raise ApiError(
+                ErrorCode.CATALOG_FACT_NOT_REVIEWABLE,
+                409,
+                message=(
+                    f"Fact {fact.id} failed validation; it can only be rejected, " "not accepted."
+                ),
+                details={"fact_id": str(fact.id)},
+            )
         if decision.decision == "accept_verified" and not _has_source_url(fact):
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED,

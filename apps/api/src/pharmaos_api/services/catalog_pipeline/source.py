@@ -78,9 +78,17 @@ async def stage_source(
     digest = checksum(normalized_rows)
     existing = (
         await session.execute(
-            select(CatalogBatch.batch_code).where(
-                CatalogBatch.source_checksum == digest, CatalogBatch.is_deleted.is_(False)
+            select(CatalogBatch.batch_code)
+            .where(
+                CatalogBatch.source_checksum == digest,
+                CatalogBatch.is_deleted.is_(False),
+                # Only a batch that actually RELEASED this content blocks a re-import.
+                # A staged or failed attempt is resumable: refusing to retry after a
+                # crash would leave the pharmacy unable to import its own file.
+                CatalogBatch.status == "released",
             )
+            .order_by(CatalogBatch.released_at.desc())
+            .limit(1)
         )
     ).scalar_one_or_none()
     if existing is not None:
