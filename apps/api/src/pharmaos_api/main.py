@@ -34,6 +34,7 @@ from pharmaos_api.routers import (
     backup,
     cashier,
     catalog,
+    catalog_pipeline,
     compliance,
     config,
     customers,
@@ -427,6 +428,7 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     app.include_router(users.router)
     app.include_router(config.router)
     app.include_router(catalog.router)
+    app.include_router(catalog_pipeline.router)
     app.include_router(inventory.router)
     app.include_router(stocktake.router)
     app.include_router(shortages.router)

@@ -37,6 +37,14 @@ class AuditAction:
     MEDICATION_DELETED = "medication.deleted"
     CATALOG_IMPORTED = "catalog.imported"
     CATALOG_EXPORTED = "catalog.exported"
+    # WAVE 3 / slice 1 — the definition/packaging/price split and the batch pipeline
+    CATALOG_IDENTITY_UPDATED = "catalog.identity_updated"
+    CATALOG_PRICE_RECORDED = "catalog.price_recorded"
+    CATALOG_BATCH_STAGED = "catalog.batch_staged"
+    CATALOG_BATCH_REVIEWED = "catalog.batch_reviewed"
+    CATALOG_BATCH_APPROVED = "catalog.batch_approved"
+    CATALOG_BATCH_RELEASED = "catalog.batch_released"
+    CATALOG_BATCH_ROLLED_BACK = "catalog.batch_rolled_back"
     BATCH_QUARANTINED = "batch.quarantined"
     CONTROLLED_SUBSTANCE_DISPENSED = "controlled_substance.dispensed"
     # Stocktake (الجرد)

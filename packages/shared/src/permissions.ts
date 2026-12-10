@@ -72,6 +72,10 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   // admin action (writes medications + batches + stock movements in bulk).
   'catalog.import': ['super_admin'],
   'catalog.export': ['super_admin'],
+  // Approving a catalog batch releases imported facts into the live catalog.
+  // It is separate from catalog.import on purpose: staging and approving are
+  // different acts, and the batch records who did each one.
+  'catalog.approve': ['super_admin'],
 
   // =================== المبيعات ===================
   'sales.view': ALL_ROLES,

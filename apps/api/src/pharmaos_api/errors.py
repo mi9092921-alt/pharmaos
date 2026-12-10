@@ -29,6 +29,15 @@ class ErrorCode:
     USERNAME_TAKEN = "E-USR-001"
     BARCODE_TAKEN = "E-CAT-001"
     TRADE_NAME_TAKEN = "E-CAT-002"
+    # WAVE 3 / slice 1 — identity, packaging and commercial separation + pipeline
+    GTIN_INVALID = "E-CAT-003"
+    CATALOG_BATCH_STAGE = "E-CAT-004"
+    CATALOG_IDENTITY_MISMATCH = "E-CAT-005"
+    CATALOG_PRICE_MANAGED = "E-CAT-006"
+    CATALOG_BATCH_TRANSITION = "E-CAT-007"
+    CATALOG_BATCH_DUPLICATE_SOURCE = "E-CAT-008"
+    CATALOG_FACT_NOT_REVIEWABLE = "E-CAT-009"
+    CATALOG_BATCH_ROLLBACK_CONFLICT = "E-CAT-010"
     DISCOUNT_LIMIT_EXCEEDED = "E-POS-001"
     ERECEIPT_REJECTED = "E-ETA-001"
     TT_REPORT_FAILED = "E-TT-001"
@@ -119,6 +128,22 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.RATE_LIMITED: "Too many requests. Try again later.",
     ErrorCode.USERNAME_TAKEN: "Username is already taken.",
     ErrorCode.BARCODE_TAKEN: "Barcode is already registered.",
+    ErrorCode.GTIN_INVALID: "The GTIN fails its GS1 check digit.",
+    ErrorCode.CATALOG_BATCH_STAGE: "The catalog batch is not in the stage this action needs.",
+    ErrorCode.CATALOG_IDENTITY_MISMATCH: (
+        "This product has an identity record; change the definition there."
+    ),
+    ErrorCode.CATALOG_PRICE_MANAGED: (
+        "This pack's price is managed by price versions; record a new version."
+    ),
+    ErrorCode.CATALOG_BATCH_TRANSITION: "That catalog batch stage change is not allowed.",
+    ErrorCode.CATALOG_BATCH_DUPLICATE_SOURCE: (
+        "A catalog batch with this exact source content already exists."
+    ),
+    ErrorCode.CATALOG_FACT_NOT_REVIEWABLE: "This fact cannot be reviewed in its current state.",
+    ErrorCode.CATALOG_BATCH_ROLLBACK_CONFLICT: (
+        "A newer released batch changed the same records; roll that one back first."
+    ),
     ErrorCode.ERECEIPT_REJECTED: "E-receipt was rejected.",
     ErrorCode.TT_REPORT_FAILED: "Track & trace report failed.",
     ErrorCode.PACK_SERIAL_DUPLICATE: "Duplicate pack serial (GTIN + serial).",

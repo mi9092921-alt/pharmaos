@@ -9,6 +9,22 @@ from pharmaos_api.models.catalog import (
     MedicationPackaging,
     MedicationPriceHistory,
 )
+from pharmaos_api.models.catalog_identity import (
+    CatalogActiveIngredient,
+    CatalogExternalCode,
+    CatalogFieldProvenance,
+    CatalogPackIdentity,
+    CatalogPriceVersion,
+    CatalogProductIdentity,
+    CatalogUnitCode,
+    CatalogUnitSynonym,
+)
+from pharmaos_api.models.catalog_pipeline import (
+    CatalogBatch,
+    CatalogBatchEvent,
+    CatalogBatchFact,
+    CatalogBatchRow,
+)
 from pharmaos_api.models.compliance import EReceiptQueue, TtEvent
 from pharmaos_api.models.customer import (
     Customer,
@@ -67,6 +83,18 @@ __all__ = [
     "Base",
     "Branch",
     "CashMovement",
+    "CatalogActiveIngredient",
+    "CatalogBatch",
+    "CatalogBatchEvent",
+    "CatalogBatchFact",
+    "CatalogBatchRow",
+    "CatalogExternalCode",
+    "CatalogFieldProvenance",
+    "CatalogPackIdentity",
+    "CatalogPriceVersion",
+    "CatalogProductIdentity",
+    "CatalogUnitCode",
+    "CatalogUnitSynonym",
     "CashSession",
     "ControlledSubstanceLog",
     "Country",
