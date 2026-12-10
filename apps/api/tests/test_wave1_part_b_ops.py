@@ -14,6 +14,7 @@ import shutil
 import uuid
 from collections import namedtuple
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
 import httpx
@@ -39,12 +40,31 @@ async def branch(db_session: AsyncSession) -> Branch:
 # ------------------------------ R-05 runner hook ------------------------------
 
 
+def _dsn_with_database(url: str, database: str) -> str:
+    """Swap ONLY the database name, keeping credentials, host, port and query
+    string — a socket path can live in `?host=/tmp`, and that is not a name."""
+    parts = urlsplit(url)
+    return urlunsplit(parts._replace(path=f"/{database}"))
+
+
 @pytest.fixture
 async def scratch_dsn() -> object:
     base = os.environ["DATABASE_URL"]
-    admin_dsn = base.rsplit("/", 1)[0] + "/postgres"
+    admin_dsn = _dsn_with_database(base, "postgres")
     dbname = f"pharmaos_w1b_{uuid.uuid4().hex[:8]}"
-    dsn = base.rsplit("/", 1)[0] + f"/{dbname}"
+    dsn = _dsn_with_database(base, dbname)
+    # The scratch DSN must really name its own database. Splitting the URL on
+    # "/" (what this fixture used to do) turned a `?host=/tmp` query string into
+    # the database name, so every "scratch" DSN silently pointed at the shared
+    # QA database and a destructive test would have run there. Refuse instead.
+    scratch_name = urlsplit(dsn).path.lstrip("/")
+    if scratch_name != dbname or "pharmaos_w1b_" not in scratch_name:
+        raise RuntimeError(
+            f"scratch DSN does not name its own database (got {scratch_name!r}, "
+            f"expected {dbname!r}); check DATABASE_URL for a query string"
+        )
+    if urlsplit(admin_dsn).path.lstrip("/") != "postgres":
+        raise RuntimeError(f"admin DSN does not point at postgres: {admin_dsn!r}")
     conn = await asyncpg.connect(admin_dsn)
     await conn.execute(f'CREATE DATABASE "{dbname}"')
     await conn.close()
@@ -52,6 +72,16 @@ async def scratch_dsn() -> object:
     conn = await asyncpg.connect(admin_dsn)
     await conn.execute(f'DROP DATABASE "{dbname}" WITH (FORCE)')
     await conn.close()
+
+
+def test_scratch_dsn_keeps_a_query_string_out_of_the_database_name() -> None:
+    """The bug this helper replaces: rsplit("/") put `?host=/tmp` into the
+    database name, so a "scratch" DSN pointed at the shared QA database."""
+    base = "postgresql://postgres@localhost:55444/pharmaos_qa_trust?host=/tmp"
+    scratch = urlsplit(_dsn_with_database(base, "pharmaos_w1b_abc12345"))
+    assert scratch.path == "/pharmaos_w1b_abc12345"
+    assert scratch.query == "host=/tmp"
+    assert urlsplit(_dsn_with_database(base, "postgres")).path == "/postgres"
 
 
 def _migs(root: Path) -> Path:
@@ -467,3 +497,146 @@ async def test_boot_migrations_are_gated_by_the_backup(
     await main_module._run_boot_migrations()
     assert await _table_exists(dsn, "beta")
     assert [p for p, _ in seen] == [["20260101000200_beta"], ["20260101000200_beta"]]
+
+
+async def test_boot_migrations_surface_a_programming_error(
+    client: httpx.AsyncClient,
+    scratch_dsn: object,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A defect in this build must not be swallowed as "non-fatal".
+
+    The launch-audit defect: the boot path read a settings field that did not
+    exist, the AttributeError vanished into the old catch-all, migrations never
+    ran and the API booted on a stale schema with one log line. Now the device
+    is reported not ready, naming the error, instead of serving quietly.
+    """
+    from pharmaos_api import main as main_module
+    from pharmaos_api import migrations_runner
+    from pharmaos_api.services import readiness, upgrade_gate
+
+    dsn = str(scratch_dsn)
+    _write(tmp_path, "20260101000100_alpha.sql", "CREATE TABLE alpha (id int);")
+    await asyncio.to_thread(
+        run_migrations, dsn, migrations_dir=_migs(tmp_path), seeds_dir=_seeds(tmp_path)
+    )
+    _write(tmp_path, "20260101000200_beta.sql", "CREATE TABLE beta (id int);")
+
+    settings = config_module.Settings(pharmaos_env="development", database_url=dsn)
+    monkeypatch.setattr(config_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(migrations_runner, "default_migrations_dir", lambda: _migs(tmp_path))
+    monkeypatch.setattr(migrations_runner, "default_seeds_dir", lambda: _seeds(tmp_path))
+    # The defect itself: the boot path reads a settings field that does not exist.
+    del settings.__dict__["disk_free_min_bytes"]
+
+    upgrade_gate.clear_block()
+    try:
+        await main_module._run_boot_migrations()  # must not raise: the process stays up
+        assert not await _table_exists(dsn, "beta")  # nothing was half-applied
+
+        # Flagged, not silent: readiness names the defect.
+        report = await readiness.check_readiness()
+        assert report["status"] == "unavailable"
+        assert report["reason"] == upgrade_gate.BOOT_MIGRATION_ERROR
+        assert "AttributeError" in str(report["detail"])
+        assert "disk_free_min_bytes" in str(report["detail"])
+
+        # The endpoint the launcher reads is the 503 that stops boot, so the
+        # pharmacy sees the reason instead of a window onto a stale schema.
+        monkeypatch.undo()
+        response = await client.get("/api/v1/health/ready")
+        assert response.status_code == 503
+        assert response.json()["data"]["reason"] == upgrade_gate.BOOT_MIGRATION_ERROR
+    finally:
+        upgrade_gate.clear_block()
+
+
+async def test_failed_backup_still_boots_on_the_old_schema(
+    scratch_dsn: object, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The deliberate fail-open, kept: no backup means no migration and a
+    serving API on the old schema — an old schema that still sells beats a
+    half-upgraded pharmacy. Readiness names the backup as the reason, and never
+    as a defect in this build."""
+    from pharmaos_api import main as main_module
+    from pharmaos_api import migrations_runner
+    from pharmaos_api.services import readiness, upgrade_gate
+
+    dsn = str(scratch_dsn)
+    _write(tmp_path, "20260101000100_alpha.sql", "CREATE TABLE alpha (id int);")
+    await asyncio.to_thread(
+        run_migrations, dsn, migrations_dir=_migs(tmp_path), seeds_dir=_seeds(tmp_path)
+    )
+    _write(tmp_path, "20260101000200_beta.sql", "CREATE TABLE beta (id int);")
+
+    settings = config_module.Settings(
+        pharmaos_env="development", database_url=dsn, disk_free_min_bytes=1
+    )
+    monkeypatch.setattr(config_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(migrations_runner, "default_migrations_dir", lambda: _migs(tmp_path))
+    monkeypatch.setattr(migrations_runner, "default_seeds_dir", lambda: _seeds(tmp_path))
+
+    def failing_backup(*_args: object, **_kwargs: object) -> object:
+        raise backup_service.BackupError("no space left on device")
+
+    # The real hook the runner calls, with only the dump itself failing: it
+    # refuses to migrate instead of upgrading without a safety backup.
+    monkeypatch.setattr(backup_service, "create_backup_job", failing_backup)
+
+    upgrade_gate.clear_block()
+    try:
+        await main_module._run_boot_migrations()  # must not raise: the API keeps serving
+        assert not await _table_exists(dsn, "beta")  # the pending migration did not run
+
+        conn = await asyncpg.connect(dsn)
+        try:
+            versions = {
+                row["version"]
+                for row in await conn.fetch("SELECT version FROM _pharmaos_migrations")
+            }
+        finally:
+            await conn.close()
+        assert versions == {"20260101000100_alpha"}  # still exactly the schema it was on
+
+        # The reason is the backup: not a bare schema mismatch (the installer
+        # would have no idea why the upgrade never ran) and not a build defect.
+        block = upgrade_gate.last_block()
+        assert block is not None
+        assert block["reason"] == upgrade_gate.BACKUP_FAILED
+        assert "no space left on device" in str(block["detail"])
+
+        report = await readiness.check_readiness()
+        assert report["status"] == "unavailable"
+        assert report["reason"] == "upgrade_backup_failed"
+        assert "no space left on device" in str(report["detail"])
+    finally:
+        upgrade_gate.clear_block()
+
+
+async def test_unreachable_database_is_not_a_build_defect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A database that is down is an environment failure, not a programming
+    error: boot survives, nothing is flagged as a defect in this build, and
+    readiness keeps reporting db_unreachable for it."""
+    from pharmaos_api import main as main_module
+    from pharmaos_api import migrations_runner
+    from pharmaos_api.services import upgrade_gate
+
+    settings = config_module.Settings(
+        pharmaos_env="development",
+        # Nothing listens on port 1: the connect is refused, not slow.
+        database_url="postgresql://postgres@127.0.0.1:1/pharmaos_qa_down",
+        disk_free_min_bytes=1,
+    )
+    monkeypatch.setattr(config_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(migrations_runner, "default_migrations_dir", lambda: _migs(tmp_path))
+    monkeypatch.setattr(migrations_runner, "default_seeds_dir", lambda: _seeds(tmp_path))
+
+    upgrade_gate.clear_block()
+    try:
+        await main_module._run_boot_migrations()  # must not raise
+        assert upgrade_gate.last_block() is None  # not reported as a build defect
+    finally:
+        upgrade_gate.clear_block()

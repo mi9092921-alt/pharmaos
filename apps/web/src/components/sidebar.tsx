@@ -18,6 +18,13 @@ const GROUPS: Array<{
   title: string;
   items: Array<{ href: string; icon: IconName }>;
 }> = [
+  // Home stands alone above the sections: a cashier opens the app on the
+  // dashboard/sale screen, not at the bottom of the admin list. An empty title
+  // renders the item without a section header.
+  {
+    title: '',
+    items: [{ href: '/', icon: 'dashboard' }],
+  },
   {
     title: 'nav.group.operations',
     items: [
@@ -54,14 +61,13 @@ const GROUPS: Array<{
   {
     title: 'nav.group.admin',
     items: [
-      { href: '/', icon: 'dashboard' },
       { href: '/alerts', icon: 'alerts' },
       { href: '/notifications', icon: 'notifications' },
       { href: '/reports', icon: 'reports' },
       { href: '/system-health', icon: 'health' },
       { href: '/users', icon: 'users' },
       { href: '/settings', icon: 'settings' },
-      { href: '/system-health', icon: 'alerts' },
+      { href: '/devices', icon: 'devices' },
       { href: '/about', icon: 'about' },
     ],
   },
@@ -107,9 +113,11 @@ export function Sidebar() {
           if (items.length === 0) return null;
           return (
             <div key={title}>
-              <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                {t(title)}
-              </p>
+              {title && (
+                <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                  {t(title)}
+                </p>
+              )}
               <div className="space-y-1">
                 {items.map((item) => {
                   const active = pathname === item.href;

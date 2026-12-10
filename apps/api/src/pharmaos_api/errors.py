@@ -108,6 +108,13 @@ class ErrorCode:
     DISCOUNT_APPROVAL_INVALID = "E-DSC-002"
     DISCOUNT_APPROVER_NOT_AUTHORIZED = "E-DSC-003"
 
+    # First-run onboarding (installer): the catalog import job + the finish gate.
+    CATALOG_IMPORT_BUSY = "E-CAT-015"
+    CATALOG_IMPORT_RETRY_NOT_ALLOWED = "E-CAT-016"
+    CATALOG_IMPORT_INTERRUPTED = "E-CAT-017"
+    CATALOG_IMPORT_FAILED = "E-CAT-018"
+    SETUP_NOT_READY = "E-SET-002"
+
     # Mobile (R1) — plan Rev 5.9 §5.6. Append-only: nothing above is redefined.
     MOB_TOKEN_EXPIRED = "E-MOB-001"  # noqa: S105 - error code, not a secret
     MOB_PROOF_REJECTED = "E-MOB-002"
@@ -207,6 +214,11 @@ _FALLBACK_MESSAGES: dict[str, str] = {
         "The discount approval is invalid, expired or already used."
     ),
     ErrorCode.DISCOUNT_APPROVER_NOT_AUTHORIZED: "The approver cannot approve discounts.",
+    ErrorCode.CATALOG_IMPORT_BUSY: "Another catalog import is already running on this device.",
+    ErrorCode.CATALOG_IMPORT_RETRY_NOT_ALLOWED: "This import cannot be retried.",
+    ErrorCode.CATALOG_IMPORT_INTERRUPTED: "The import stopped before it finished.",
+    ErrorCode.CATALOG_IMPORT_FAILED: "The catalog import failed.",
+    ErrorCode.SETUP_NOT_READY: "The install is not ready yet; finish the open steps first.",
     ErrorCode.UNEXPECTED: "Unexpected error.",
     ErrorCode.LICENSE_REQUIRED: "License activation required.",
     ErrorCode.LICENSE_READ_ONLY: "License expired — the system is in read-only mode.",

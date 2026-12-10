@@ -33,6 +33,7 @@ from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import (
     Branch,
+    Medication,
     MedicationPackaging,
     PurchaseItem,
     PurchaseOrder,
@@ -89,7 +90,14 @@ def _po_dict(po: PurchaseOrder) -> dict[str, object]:
     }
 
 
-def _item_dict(item: PurchaseItem, pkg: MedicationPackaging | None = None) -> dict[str, object]:
+def _item_dict(
+    item: PurchaseItem,
+    pkg: MedicationPackaging | None = None,
+    med: Medication | None = None,
+) -> dict[str, object]:
+    """One order line. `medication_name_ar` / `medication_name` are carried on
+    the line so a receiving screen can name the product without a follow-up
+    request per product (UI slice, Dec 2026)."""
     d: dict[str, object] = {
         "id": str(item.id),
         "medication_id": str(item.medication_id),
@@ -100,10 +108,15 @@ def _item_dict(item: PurchaseItem, pkg: MedicationPackaging | None = None) -> di
         "line_total": str(item.line_total),
         "packaging_name_ar": None,
         "packaging_level": None,
+        "medication_name_ar": None,
+        "medication_name": None,
     }
     if pkg is not None:
         d["packaging_name_ar"] = pkg.name_ar
         d["packaging_level"] = pkg.level
+    if med is not None:
+        d["medication_name_ar"] = med.trade_name_ar
+        d["medication_name"] = med.trade_name
     return d
 
 
@@ -112,6 +125,7 @@ async def to_dict(
 ) -> dict[str, object]:
     body = _po_dict(po)
     packaging: dict[uuid.UUID, MedicationPackaging] = {}
+    medications: dict[uuid.UUID, Medication] = {}
     if items:
         rows = await session.execute(
             select(MedicationPackaging).where(
@@ -119,7 +133,14 @@ async def to_dict(
             )
         )
         packaging = {p.id: p for p in rows.scalars().all()}
-    body["items"] = [_item_dict(i, packaging.get(i.packaging_id)) for i in items]
+        med_rows = await session.execute(
+            select(Medication).where(Medication.id.in_({i.medication_id for i in items}))
+        )
+        medications = {m.id: m for m in med_rows.scalars().all()}
+    body["items"] = [
+        _item_dict(i, packaging.get(i.packaging_id), medications.get(i.medication_id))
+        for i in items
+    ]
     return body
 
 

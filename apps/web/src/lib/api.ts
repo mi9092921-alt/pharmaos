@@ -1337,6 +1337,9 @@ export interface PurchaseItem {
   id: string;
   medication_id: string;
   packaging_id: string;
+  /** Product name carried on the line by the order-detail response. */
+  medication_name_ar: string | null;
+  medication_name: string | null;
   packaging_name_ar: string | null;
   packaging_level: number | null;
   qty_ordered: string;
@@ -3290,4 +3293,207 @@ export interface ComplianceServiceState {
 
 export function getComplianceServices() {
   return apiFetch<ComplianceServiceState>('/api/v1/compliance/services');
+}
+
+// ---- First-run setup: the counter, its printer, the catalog, the verdict ----
+//
+// One screen for a pharmacy owner with no developer: activate, name the
+// counter, prove Arabic prints, import the catalog, and read a verdict that is
+// green only when the device verified it. Every type here mirrors a field the
+// API actually returns — no optimistic defaults, so the screen cannot show a
+// state the device has not confirmed.
+
+export type ReadinessStatus = 'verified' | 'pending' | 'failed' | 'warning';
+
+export interface ReadinessCheck {
+  key: string;
+  status: ReadinessStatus;
+  blocking: boolean;
+  /** The one action that fixes this check, or null when nothing is left to do. */
+  action: string | null;
+  facts: Record<string, unknown>;
+}
+
+export interface SetupReadiness {
+  overall: 'ready' | 'ready_with_warnings' | 'not_ready';
+  ready: boolean;
+  setup_complete: boolean;
+  schema_version: string;
+  checks: ReadinessCheck[];
+  open_blocking: string[];
+  warnings: string[];
+  next_action: string | null;
+}
+
+export function getSetupReadiness() {
+  return apiFetch<SetupReadiness>('/api/v1/setup/readiness');
+}
+
+export function finishSetup() {
+  return apiFetch<{ status: string; already_complete?: boolean }>('/api/v1/setup/finish', {
+    method: 'POST',
+  });
+}
+
+export interface Till {
+  id: string;
+  branch_id: string;
+  code: string;
+  label: string;
+  client_address: string;
+  is_active: boolean;
+  created_at: string | null;
+}
+
+export function listTills() {
+  return apiFetch<{ client_address: string | null; items: Till[] }>('/api/v1/tills');
+}
+
+export function getCurrentTill() {
+  return apiFetch<{ till: Till | null; client_address: string | null }>('/api/v1/tills/current');
+}
+
+export function createTill(input: { label?: string; branch_id?: string }) {
+  return apiFetch<Till & { created: boolean }>('/api/v1/tills', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface PrinterTarget {
+  configured: boolean;
+  host: string | null;
+  port: number;
+  source: 'this_till' | 'device_default' | null;
+  client_address: string | null;
+}
+
+export interface PrinterTestState {
+  verified: boolean;
+  verdict: 'verified' | 'unverified';
+  reason: 'never_tested' | 'not_confirmed' | 'owner_said_no' | 'send_failed' | null;
+  sent_at: string | null;
+  target: string | null;
+  bytes: number;
+  arabic_mode: string | null;
+  unsupported_chars: number;
+  confirmed: boolean | null;
+  confirmed_at: string | null;
+  last_error: string | null;
+}
+
+export interface PrinterState {
+  target: PrinterTarget;
+  test: PrinterTestState;
+}
+
+export function getPrinterState() {
+  return apiFetch<PrinterState>('/api/v1/printer');
+}
+
+export interface DiscoveredPrinter {
+  host: string;
+  name: string | null;
+  ports: number[];
+  raw_port: number | null;
+  /** ready = this app can print to it; needs_driver = found, but not printable here */
+  state: 'ready' | 'needs_driver';
+  is_configured: boolean;
+}
+
+export interface PrinterDiscovery {
+  printers: DiscoveredPrinter[];
+  subnets: string[];
+  scanned: number;
+  duration_ms: number;
+  truncated: boolean;
+  /** no_local_network = this till has no LAN address to look on */
+  reason: string | null;
+  notes: string[];
+}
+
+/**
+ * Ask the till to look for printers on its own network.
+ *
+ * Takes a few seconds: it opens a connection to every address on the machine's
+ * own network, on the three ports a receipt printer answers on, then reads the
+ * printer's own page for a name. It writes nothing to any printer and changes
+ * nothing, so it is safe to run again from the screen.
+ */
+export function discoverPrinters() {
+  return apiFetch<PrinterDiscovery>('/api/v1/printer/discover');
+}
+
+export function configurePrinter(input: { printer_host: string; printer_port?: number }) {
+  return apiFetch<{ printer_host: string; printer_port: number; label: string | null }>(
+    '/api/v1/printer/configure',
+    { method: 'POST', body: JSON.stringify(input) },
+  );
+}
+
+export function testPrinter() {
+  return apiFetch<{
+    sent: boolean;
+    bytes: number;
+    arabic_mode: string;
+    unsupported_chars: number;
+    test: PrinterTestState;
+  }>('/api/v1/printer/test', { method: 'POST' });
+}
+
+export function confirmPrinterTest(printedOk: boolean) {
+  return apiFetch<{ test: PrinterTestState }>('/api/v1/printer/test/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ printed_ok: printedOk }),
+  });
+}
+
+export interface WorkbookImportCounts {
+  rows_read?: number;
+  accepted?: number;
+  quarantined?: number;
+  deduped?: number;
+  gtin_nulled?: number;
+  demo_stock_rows?: number;
+  rows_duplicate?: number;
+  facts_conflicting?: number;
+  facts_ready?: number;
+  quarantine_by_reason?: Record<string, number>;
+  already_imported?: boolean;
+  batches?: string[];
+}
+
+export interface WorkbookImportJob {
+  id: string;
+  file_name: string;
+  status: 'queued' | 'running' | 'succeeded' | 'already_imported' | 'failed';
+  stage: string | null;
+  counts: WorkbookImportCounts;
+  batch_code: string | null;
+  error_code: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
+  retryable: boolean;
+  started?: boolean;
+}
+
+/** Upload the pharmacy's workbook. The import runs on the device, so the screen polls. */
+export function startWorkbookImport(file: File) {
+  const form = new FormData();
+  form.set('file', file);
+  return apiFetch<WorkbookImportJob>('/api/v1/catalog/workbook-imports', {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export function getWorkbookImport(jobId: string) {
+  return apiFetch<WorkbookImportJob>(`/api/v1/catalog/workbook-imports/${jobId}`);
+}
+
+export function retryWorkbookImport(jobId: string) {
+  return apiFetch<WorkbookImportJob>(`/api/v1/catalog/workbook-imports/${jobId}/retry`, {
+    method: 'POST',
+  });
 }

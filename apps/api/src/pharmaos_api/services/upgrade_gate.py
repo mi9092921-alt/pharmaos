@@ -40,6 +40,15 @@ logger = logging.getLogger(__name__)
 
 UPGRADE_STATE_FILENAME = "upgrade_state.json"
 
+#: Readiness reason for an unexpected failure in the boot migration path. It
+#: means "this build is wrong" (a settings field that does not exist, a bad
+#: import, an inconsistent config), not "this device is short of space".
+BOOT_MIGRATION_ERROR = "boot_migration_error"
+
+#: Readiness reason for a pre-upgrade backup that could not be taken: the
+#: upgrade refused to start and the device keeps serving the old schema.
+BACKUP_FAILED = "upgrade_backup_failed"
+
 
 class UpgradeBlockedError(RuntimeError):
     """The upgrade refused to start (backup failed, disk too low, DB missing)."""
@@ -66,6 +75,28 @@ def _set_block(reason: str, detail: str) -> None:
         "detail": detail[:500],
         "at": dt.datetime.now(dt.UTC).isoformat(),
     }
+
+
+def record_backup_failure(detail: str) -> None:
+    """Flag readiness for a pre-upgrade backup that could not be taken.
+
+    Called by the backup hook itself, so the BOOT path reports the real reason:
+    it deliberately keeps serving the old schema when the backup fails, and
+    without this readiness would only say `schema_mismatch` and leave the
+    installer guessing why the upgrade never ran.
+    """
+    _set_block(BACKUP_FAILED, detail)
+
+
+def record_boot_error(exc: BaseException) -> None:
+    """Flag readiness for an unexpected boot-migration failure.
+
+    The API keeps running on the schema it is already on (the runner commits one
+    transaction per migration, so nothing is half-applied), but the device is
+    not reported ready: the launcher stops boot with this reason instead of
+    opening a window onto a database this build does not understand.
+    """
+    _set_block(BOOT_MIGRATION_ERROR, f"{type(exc).__name__}: {exc}")
 
 
 async def _applied_versions(dsn: str) -> tuple[set[str], bool]:
@@ -193,10 +224,10 @@ def ensure_pre_migration_backup(
             with maintenance_lock():
                 result = backup_service.create_backup_job(backup_dir, cloud=cloud)
     except MaintenanceBusyError as exc:
-        _set_block("upgrade_backup_failed", f"maintenance lock busy: {exc}")
+        _set_block(BACKUP_FAILED, f"maintenance lock busy: {exc}")
         raise UpgradeBlockedError(f"another maintenance operation is running: {exc}") from exc
     except Exception as exc:  # noqa: BLE001 - any failure blocks the upgrade
-        _set_block("upgrade_backup_failed", str(exc))
+        _set_block(BACKUP_FAILED, str(exc))
         raise UpgradeBlockedError(f"pre-upgrade backup failed: {exc}") from exc
 
     state = {

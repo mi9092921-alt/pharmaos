@@ -70,6 +70,7 @@ class AuditAction:
     USER_CREATED = "user.created"
     USER_ROLE_CHANGED = "user.role_changed"
     USER_DEACTIVATED = "user.deactivated"
+    BRANCH_CREATED = "branch.created"
     USER_BRANCHES_CHANGED = "user.branches_changed"
     USER_PASSWORD_RESET = "user.password_reset"  # noqa: S105  audit action name, not a secret
     USER_PROFILE_CHANGED = "user.profile_changed"
@@ -93,6 +94,13 @@ class AuditAction:
     PARKED_SALE_RESUMED = "parked_sale.resumed"
     PARKED_SALE_CANCELLED = "parked_sale.cancelled"
     PARKED_SALE_REQUEUED = "parked_sale.requeued"
+    # First-run setup (installer onboarding: the counter, its printer, the catalog)
+    TILL_CREATED = "till.created"
+    TILL_UPDATED = "till.updated"
+    PRINTER_TEST_PRINTED = "printer.test_printed"
+    PRINTER_TEST_CONFIRMED = "printer.test_confirmed"
+    CATALOG_IMPORT_JOB_STARTED = "catalog.import_job_started"
+    SETUP_COMPLETED = "setup.completed"
     # Sync
     SYNC_CONFLICT_RESOLVED = "sync.conflict_resolved"
     SYNC_FAILED = "sync.failed"

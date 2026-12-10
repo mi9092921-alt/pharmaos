@@ -60,7 +60,7 @@ STATUS_FILENAME = "backup_status.json"
 BACKUP_FORMAT = "pharmaos.backup.v1"
 # Newest schema this runtime understands (keep in lockstep with migrations —
 # a backup from a NEWER device must be rejected, not half-restored).
-SUPPORTED_SCHEMA_VERSION = "20261210001400"
+SUPPORTED_SCHEMA_VERSION = "20261210001700"
 # PG 17 per docs/versions.md — pg_restore/dump are major-locked.
 EXPECTED_PG_MAJOR = 17
 LIVE_PORT = 5433
@@ -360,13 +360,22 @@ def pre_migration_backup_hook(
             return
         logger.info("taking pre-migration backup before applying %d migration(s)", len(pending))
         backup_dir = default_backup_dir()
-        if hold_maintenance_lock:
-            from pharmaos_api.maintenance import maintenance_lock
+        from pharmaos_api.services import upgrade_gate
 
-            with maintenance_lock():
+        try:
+            if hold_maintenance_lock:
+                from pharmaos_api.maintenance import maintenance_lock
+
+                with maintenance_lock():
+                    result = create_backup_job(backup_dir, cloud=False)
+            else:
                 result = create_backup_job(backup_dir, cloud=False)
-        else:
-            result = create_backup_job(backup_dir, cloud=False)
+        except Exception as exc:
+            # Record it for readiness before the runner wraps it in MigrationError
+            # and the boot path deliberately carries on with the old schema: this
+            # is the only place the reason survives for the installer to read.
+            upgrade_gate.record_backup_failure(str(exc))
+            raise
         logger.info("pre-migration backup ready: %s", result["file_name"])
 
     async def _hook(pending: list[str]) -> None:

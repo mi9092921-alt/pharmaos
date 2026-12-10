@@ -712,3 +712,56 @@ async def test_the_po_lifecycle_leaves_audit_rows(admin, branch, db_session):  #
     assert "purchase_order.created" in actions
     assert "purchase_order.approved" in actions
     assert "purchase_order.received" in actions
+
+
+async def test_order_detail_carries_product_name_per_line(admin, branch, db_session: AsyncSession):  # type: ignore[no-untyped-def]
+    """Every order line names its product in the order-detail response.
+
+    The receiving screen must not fan out one medication request per line, so
+    the name travels with the line. Repeated products must each be named.
+    """
+    client, csrf = admin
+    supplier_id = await _make_supplier(client, csrf)
+    unit_id = await _unit_id(db_session)
+
+    async def _med(name_ar: str, name_en: str) -> tuple[str, str]:
+        med = Medication(trade_name=name_en, trade_name_ar=name_ar)
+        db_session.add(med)
+        await db_session.flush()
+        pkg = MedicationPackaging(
+            medication_id=med.id,
+            level=1,
+            unit_id=unit_id,
+            name_ar="علبة",
+            selling_price=Decimal("10.00"),
+            is_default_sale=True,
+        )
+        db_session.add(pkg)
+        await db_session.commit()
+        return str(med.id), str(pkg.id)
+
+    suffix = uuid.uuid4().hex[:6]
+    amox_name_ar, amox_name = f"ديموأموكسيسيلين {suffix}", f"DEMO-Amox-{suffix}"
+    para_name_ar, para_name = f"ديموباراسيتامول {suffix}", f"DEMO-Para-{suffix}"
+    amox = await _med(amox_name_ar, amox_name)
+    para = await _med(para_name_ar, para_name)
+    lines = [
+        {"medication_id": amox[0], "packaging_id": amox[1], "qty_ordered": "2", "unit_cost": "10.0000"},
+        {"medication_id": para[0], "packaging_id": para[1], "qty_ordered": "3", "unit_cost": "12.5000"},
+        {"medication_id": amox[0], "packaging_id": amox[1], "qty_ordered": "1", "unit_cost": "10.0000"},
+    ]
+    created = await _create_po(
+        client, csrf, branch_id=str(branch.id), supplier_id=supplier_id, lines=lines
+    )
+    assert created.status_code == 200, created.text
+    po_id = created.json()["data"]["id"]
+
+    detail = await client.get(f"/api/v1/purchases/orders/{po_id}")
+    assert detail.status_code == 200, detail.text
+    items = detail.json()["data"]["items"]
+    assert len(items) == 3
+    expected_ar = {amox[0]: amox_name_ar, para[0]: para_name_ar}
+    expected_en = {amox[0]: amox_name, para[0]: para_name}
+    for item in items:
+        assert item["medication_name_ar"] == expected_ar[item["medication_id"]]
+        assert item["medication_name"] == expected_en[item["medication_id"]]

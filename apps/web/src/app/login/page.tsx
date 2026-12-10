@@ -10,7 +10,6 @@ import { z } from 'zod';
 
 import { Button, Card, CardContent, CardHeader, Icon, Input, Label, Spinner } from '@pharmaos/ui';
 
-import { LocaleToggle } from '@/components/locale-toggle';
 import { ApiRequestError, getLicenseStatus, login } from '@/lib/api';
 import { LicenseUploadButton, licenseStatusLabel } from '@/components/license-upload';
 import { useAuth } from '@/lib/auth-store';
@@ -70,7 +69,6 @@ export default function LoginPage() {
       <Card className="relative w-full max-w-sm">
         {/* Language toggle parked in the card corner — the header stays one
             centered brand block and the form reads top-to-bottom. */}
-        <LocaleToggle className="absolute end-3 top-3" />
         <CardHeader className="items-center text-center">
           <Image
             src="/brand/pharmaos-lockup.svg"

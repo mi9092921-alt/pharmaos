@@ -90,3 +90,4 @@ apps/api/.pharmaos-maintenance.lock
 backup_status.json
 upgrade_state.json
 apps/api/backups/
+apps/api/imports/

@@ -78,4 +78,8 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
     expr: 'lvlErr',
     namespace: 'catalog.err_',
   },
+  // The first-run wizard turns an API error code into the sentence the
+  // pharmacist reads, exactly like formatApiErrorMessage does, so the code
+  // arrives as a variable and the namespace is the whole error registry.
+  { file: 'app/(app)/setup/page.tsx', expr: 'key', namespace: 'errors.' },
 ];

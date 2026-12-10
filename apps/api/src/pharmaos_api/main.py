@@ -35,6 +35,7 @@ from pharmaos_api.routers import (
     backup,
     cashier,
     catalog,
+    catalog_import,
     catalog_pipeline,
     catalog_trust,
     compliance,
@@ -51,14 +52,17 @@ from pharmaos_api.routers import (
     parked,
     pos,
     prescriptions,
+    printer_setup,
     purchases,
     receivables,
     reports,
     returns,
+    setup,
     shortages,
     stocktake,
     system_health,
     till_printers,
+    tills,
     users,
 )
 from pharmaos_api.routers import (
@@ -156,8 +160,19 @@ async def _run_boot_migrations() -> None:
     if that backup fails, migrations do NOT run and readiness reports
     `upgrade_backup_failed` — a half-upgraded pharmacy is worse than an old
     schema that still sells. A fresh device has nothing to lose and skips it.
+
+    Fail-open is for the environment, not for bugs: a backup that cannot be
+    taken, a migration that rolled back, or a database that is down leave the
+    API serving the schema it is on. An unexpected error (a settings field that
+    does not exist, a bad import, a config error) is a defect in THIS build and
+    is never swallowed — it flags readiness, so the device is reported not
+    ready instead of booting quietly on a stale schema.
     """
+    import asyncpg
+
     from pharmaos_api.config import get_settings
+    from pharmaos_api.migrations_runner import MigrationError
+    from pharmaos_api.services import upgrade_gate
 
     if get_settings().pharmaos_env == "test":
         return
@@ -169,7 +184,7 @@ async def _run_boot_migrations() -> None:
             default_seeds_dir,
             run_migrations_async,
         )
-        from pharmaos_api.services import backup_service, upgrade_gate
+        from pharmaos_api.services import backup_service
 
         s = get_settings()
         migrations = _load_migrations(default_migrations_dir())
@@ -205,8 +220,31 @@ async def _run_boot_migrations() -> None:
         applied = report.get("applied")
         if applied:
             logger.info("boot migrations applied: %s", applied)
-    except Exception:
-        logger.exception("boot migrations failed or were skipped (non-fatal)")
+    except upgrade_gate.UpgradeBlockedError as exc:
+        # Deliberate fail-open: the gate refused to start the upgrade, so nothing
+        # was migrated. Readiness already reports upgrade_backup_failed and the
+        # pharmacy keeps selling on the schema it is on.
+        logger.warning("boot migrations refused by the upgrade gate (non-fatal): %s", exc)
+    except MigrationError as exc:
+        # A migration (or the safeguard the runner wraps in one) failed and was
+        # rolled back. The database is still consistent at the last version that
+        # committed; readiness reports the gate block or schema_mismatch.
+        logger.error("boot migrations did not complete (non-fatal): %s", exc)
+    except (ConnectionError, OSError, asyncpg.PostgresError) as exc:
+        # The database is down or refused the connection: an environment
+        # condition, not a defect in this build. Readiness reports db_unreachable.
+        logger.warning("boot migrations skipped, database unavailable (non-fatal): %s", exc)
+    except Exception as exc:
+        # Anything left is a defect in THIS build: a settings field that does not
+        # exist, a bad import, an inconsistent config. Swallowing it as
+        # "non-fatal" booted the API on a stale schema with nothing but a log
+        # line nobody on the till reads, so it is flagged for readiness and
+        # logged as critical instead.
+        upgrade_gate.record_boot_error(exc)
+        logger.critical(
+            "boot migrations aborted by an unexpected error - readiness will refuse",
+            exc_info=exc,
+        )
 
 
 async def _boot_ddi_sync() -> None:
@@ -369,10 +407,31 @@ async def _apply_pending_restore_review() -> None:
         await apply_pending_restore_review(session, pgdata_dir)
 
 
+async def _close_interrupted_imports() -> None:
+    """Fail catalog imports a stopped API left mid-flight.
+
+    A 'running' job whose process is gone is not running. Left alone it shows a
+    spinner forever AND blocks every later import (one at a time), so the boot
+    path closes it with a reason the screen can act on. Boot must not die here:
+    an import bookkeeping problem is not a reason to refuse to serve.
+    """
+    from pharmaos_api.db import get_session_factory
+    from pharmaos_api.services import catalog_import_jobs
+
+    try:
+        async with get_session_factory()() as session:
+            closed = await catalog_import_jobs.mark_interrupted(session)
+        if closed:
+            logger.warning("closed %d interrupted catalog import(s) at boot", closed)
+    except Exception:  # noqa: BLE001 - never block boot on bookkeeping
+        logger.exception("could not close interrupted catalog imports at boot")
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     await _run_boot_migrations()
     await _apply_pending_restore_review()
+    await _close_interrupted_imports()
 
     # P4-M2: evaluate license at boot (fail-closed)
     await _boot_license_evaluation()
@@ -436,6 +495,10 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     app.include_router(users.router)
     app.include_router(config.router)
     app.include_router(till_printers.router)
+    app.include_router(tills.router)
+    app.include_router(printer_setup.router)
+    app.include_router(catalog_import.router)
+    app.include_router(setup.router)
     app.include_router(catalog.router)
     app.include_router(catalog_pipeline.router)
     app.include_router(catalog_trust.router)

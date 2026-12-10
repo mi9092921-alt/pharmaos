@@ -19,6 +19,7 @@ from pharmaos_api.models.catalog_identity import (
     CatalogUnitCode,
     CatalogUnitSynonym,
 )
+from pharmaos_api.models.catalog_import_job import CatalogImportJob
 from pharmaos_api.models.catalog_pipeline import (
     CatalogBatch,
     CatalogBatchEvent,
@@ -75,6 +76,7 @@ from pharmaos_api.models.purchasing import (
 from pharmaos_api.models.rbac import Permission, Role, RolePermission
 from pharmaos_api.models.reference import Country, Currency, TaxProfile
 from pharmaos_api.models.settings import Settings
+from pharmaos_api.models.till import Till
 from pharmaos_api.models.till_printer import TillPrinter
 from pharmaos_api.models.user import User, UserBranch
 
@@ -149,6 +151,8 @@ __all__ = [
     "Supplier",
     "TaxProfile",
     "TillPrinter",
+    "Till",
+    "CatalogImportJob",
     "TtEvent",
     "User",
     "UserBranch",

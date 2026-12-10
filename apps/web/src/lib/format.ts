@@ -77,7 +77,14 @@ function dateTimeFmt(): { date: Intl.DateTimeFormat; time: Intl.DateTimeFormat }
   let fmt = dateTimeFormatters.get(locale);
   if (!fmt) {
     fmt = {
-      date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }),
+      // Explicit long month, not dateStyle 'medium': ICU renders medium for
+      // Arabic as "09‏/12‏/2026", which a clerk reads as either 9 December or
+      // 12 September. "9 ديسمبر 2026" cannot be misread.
+      date: new Intl.DateTimeFormat(locale, {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
       time: new Intl.DateTimeFormat(locale, { timeStyle: 'short' }),
     };
     dateTimeFormatters.set(locale, fmt);
@@ -108,6 +115,17 @@ export function formatDateTime(value: string | Date): string {
   if (localDayKey(d) === localDayKey(yesterday)) return `${t('date.yesterday')} ${time.format(d)}`;
   const sep = getLocale() === 'ar' ? '،' : ',';
   return `${date.format(d)}${sep} ${time.format(d)}`;
+}
+
+/**
+ * A date with NO time part (an API DATE column such as expense_date) in the
+ * same long-month style as formatDateTime: "9 ديسمبر 2026". Accepts
+ * "YYYY-MM-DD" or a Date; an unparseable value renders as-is.
+ */
+export function formatDate(value: string | Date): string {
+  const d = value instanceof Date ? value : new Date(`${value}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return dateTimeFmt().date.format(d);
 }
 
 /**

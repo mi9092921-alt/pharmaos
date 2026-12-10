@@ -45,9 +45,10 @@ export const NAV_ITEMS: readonly NavItem[] = [
     ready: true,
   },
   { href: '/finance', labelKey: 'nav.finance', permission: 'finance.expenses', ready: true },
-  // Mobile devices (plan §5.2): pairing and revocation live beside settings,
-  // because approving a phone is a settings-level act, not a daily task.
-  { href: '/devices', labelKey: 'nav.devices', permission: 'settings.edit', ready: true },
+  // First-run setup: the one screen a pharmacy owner needs before the first
+  // sale (licence, counter, printer test, catalog, verdict). Owner-level
+  // because it creates the counter and finishes the install.
+  { href: '/setup', labelKey: 'nav.setup', permission: 'settings.edit', ready: true },
   {
     href: '/compliance',
     labelKey: 'nav.compliance',
@@ -73,11 +74,8 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   { href: '/users', labelKey: 'nav.users', permission: 'settings.users', ready: true },
   { href: '/settings', labelKey: 'nav.settings', permission: 'settings.view', ready: true },
-  {
-    href: '/system-health',
-    labelKey: 'nav.system_health',
-    permission: 'settings.view',
-    ready: true,
-  },
+  // Mobile devices (plan §5.2): pairing and revocation live beside settings,
+  // because approving a phone is a settings-level act, not a daily task.
+  { href: '/devices', labelKey: 'nav.devices', permission: 'settings.edit', ready: true },
   { href: '/about', labelKey: 'nav.about', permission: 'sales.view', ready: true },
 ];

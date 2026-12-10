@@ -207,7 +207,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'inventory.expiry_tab': 'قرب انتهاء الصلاحية',
     'shortages.customer_name': 'اسم العميل',
     'shortages.customer_phone': 'تليفون العميل (اختياري)',
-    'errors.E-SYS-001': 'خطأ غير متوقع — حاول مجدداً',
+    'errors.E-SYS-001':
+      'تعذر إتمام العملية. تأكد أن برنامج الصيدلية يعمل على هذا الجهاز، ثم أعد المحاولة',
     'errors.E-BKP-001': 'فشلت عملية النسخ الاحتياطي — حاول مرة أخرى',
     'errors.E-BKP-002': 'هناك عملية صيانة أخرى قيد التنفيذ — حاول بعد انتهائها',
     'errors.E-BKP-003': 'ملف النسخة غير صالح أو غير متوافق مع هذا الإصدار',
@@ -226,6 +227,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
       'مفتاح الترخيص مفقود من هذا الجهاز — استعده من النسخة الاحتياطية أو تواصل مع الدعم',
     'errors.E-LIC-009':
       'مفاتيح أمان الجهاز غير متاحة — استعد مفاتيح الجهاز أولاً قبل تفعيل الترخيص',
+    'errors.E-LIC-010':
+      'تم إلغاء ترخيص هذا الجهاز — البرنامج في وضع القراءة فقط. تواصل مع المطوّر لاستلام ملف ترخيص جديد ثم ارفعه من شاشة الترخيص',
     'errors.E-DDI-001': 'مطلوب إقرار التداخلات الدوائية قبل إتمام البيع',
     'errors.E-DDI-002': 'تغيّرت السلة بعد الإقرار — أعد فحص التداخلات',
     'errors.E-DDI-003': 'لا تملك صلاحية إقرار التداخلات الدوائية',
@@ -1730,6 +1733,194 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'errors.E-EXC-003': 'فرق الاستبدال يجب تسويته بالكامل',
     'errors.E-PRK-001': 'البيع المعلّق لم يعد مفتوحاً',
     'errors.E-PRK-002': 'التعليق يحتاج سطراً واحداً على الأقل',
+    'nav.setup': 'تجهيز الصندوق',
+    'setup.title': 'تجهيز الصندوق',
+    'setup.intro': 'خمس خطوات حتى تصبح جاهزاً للبيع. كل خطوة زر واحد.',
+    'setup.step_of': 'الخطوة {n} من {total}',
+    'setup.loading': 'جارٍ فحص الجهاز…',
+    'setup.step.license': 'ترخيص النسخة',
+    'setup.step.till': 'اسم الكاشير',
+    'setup.step.printer': 'طابعة الإيصالات',
+    'setup.step.catalog': 'ملف الأصناف',
+    'setup.step.ready': 'الفحص الأخير',
+    'setup.license.body': 'ارفع ملف الترخيص الذي وصلك مع الشراء. لا تحتاج إنترنت.',
+    'setup.till.body': 'اكتب الاسم الذي تنادي به الكاشير. يظهر في التقارير فقط.',
+    'setup.till.label': 'اسم الكاشير',
+    'setup.till.placeholder': 'كاشير 1',
+    'setup.till.save': 'حفظ الاسم',
+    'setup.till.saved': 'تم حفظ اسم الكاشير',
+    'setup.till.exists': 'هذا الكاشير مسجّل باسم «{label}»',
+    'setup.printer.body': 'اطبع ورقة تجربة وتأكد بعينك أن العربية ظهرت سليمة.',
+    'setup.printer.find_body':
+      'بندوّر على الطابعة على شبكة الصيدلية. خليها شغالة ومتصلة بنفس الشبكة.',
+    'setup.printer.searching': 'بندوّر على الطابعات…',
+    'setup.printer.none_title': 'مش لاقيين طابعة على الشبكة',
+    'setup.printer.none_help':
+      'اتأكد إن الطابعة شغالة، وإن سلك الشبكة موصول فيها، وإنها على نفس شبكة الكاشير، وبعدين اضغط «دوّر تاني». لو لسه مش ظاهرة، اضغط «مش لاقي الطابعة» واكتب عنوانها من الملصق.',
+    'setup.printer.no_network':
+      'الجهاز مش متصل بأي شبكة، فمش قادرين ندور على الطابعة. وصّل كابل الشبكة أو الواي فاي، وبعدين اضغط «دوّر تاني».',
+    'setup.printer.unnamed': 'طابعة على {host}',
+    'setup.printer.state_ready': 'جاهزة للطباعة',
+    'setup.printer.state_needs_driver':
+      'ظاهرة على الشبكة، لكن التطبيق مش قادر يطبع عليها. اختار طابعة تانية أو اسأل اللي باعك الطابعة.',
+    'setup.printer.current': 'دي طابعة الكاشير ده',
+    'setup.printer.choose': 'استخدم دي',
+    'setup.printer.chosen': 'مختارة',
+    'setup.printer.rescan': 'دوّر تاني',
+    'setup.printer.not_found': 'مش لاقي الطابعة',
+    'setup.printer.manual_help': 'اكتب عنوان الطابعة زي ما هو مطبوع على ملصقها.',
+    'setup.printer.host': 'عنوان الطابعة',
+    'setup.printer.host_hint': 'مثال: 192.168.1.50 — موجود على ملصق أسفل الطابعة',
+    'setup.printer.port': 'المنفذ',
+    'setup.printer.save': 'حفظ الطابعة',
+    'setup.printer.saved': 'تم حفظ الطابعة',
+    'setup.printer.test': 'اطبع ورقة تجربة',
+    'setup.printer.testing': 'جارٍ الطباعة…',
+    'setup.printer.sent': 'أُرسلت الورقة إلى الطابعة. خذها بيدك واقرأها.',
+    'setup.printer.ask': 'هل ظهرت الورقة بعربية واضحة؟',
+    'setup.printer.yes': 'نعم، العربية واضحة',
+    'setup.printer.no': 'لا، الورقة غير سليمة',
+    'setup.printer.verified': 'تم التأكد من طباعة العربية',
+    'setup.printer.not_verified': 'لم نتأكد بعد من ورقة العربية',
+    'setup.printer.why.never_tested': 'لم نطبع ورقة تجربة على هذه الطابعة بعد.',
+    'setup.printer.why.not_confirmed': 'أُرسلت الورقة، لكن لم يؤكد أحد أنها ظهرت سليمة.',
+    'setup.printer.why.owner_said_no': 'الورقة لم تظهر سليمة — راجع الطابعة ثم أعد التجربة.',
+    'setup.printer.why.send_failed':
+      'الطابعة لم تستجب. تأكد أنها تعمل وأن كابل الشبكة موصول، ثم أعد المحاولة.',
+    'setup.printer.mode.raster': 'العربية مرسومة كصورة — تعمل على أي طابعة',
+    'setup.printer.mode.codepage_1256': 'العربية من ذاكرة الطابعة',
+    'setup.printer.mode.native_utf8': 'العربية من ذاكرة الطابعة',
+    'setup.catalog.body': 'اختر ملف الأصناف (Excel). يبقى على هذا الجهاز، ويُستورد مرة واحدة فقط.',
+    'setup.catalog.choose': 'اختر ملف الأصناف',
+    'setup.catalog.running': 'جارٍ استيراد الأصناف… لا تغلق النافذة.',
+    'setup.catalog.done': 'تم استيراد {accepted} صنفاً',
+    'setup.catalog.already': 'هذا الملف مستورد بالفعل — لم يتغير شيء',
+    'setup.catalog.quarantined': '{count} صنفاً حُفظ جانباً للمراجعة (بلا شركة مُصنّعة معروفة)',
+    'setup.catalog.deduped': '{count} صنفاً مكرراً لم يُضف',
+    'setup.catalog.failed': 'لم يكتمل الاستيراد. أعد المحاولة، أو اختر الملف مرة أخرى.',
+    'setup.catalog.retry': 'أعد المحاولة',
+    'setup.catalog.conflicts': '{count} حقلاً متعارضاً لم يُحسم — يظهر في مراجعة الكتالوج',
+    'setup.ready.title': 'الفحص الأخير',
+    'setup.ready.all_good': 'الجهاز جاهز للبيع',
+    'setup.ready.with_warnings': 'الجهاز جاهز، مع تنبيهات',
+    'setup.ready.not_ready': 'لم يكتمل التجهيز بعد',
+    'setup.ready.finish': 'أنهيت التجهيز',
+    'setup.ready.not_yet': 'لسه التجهيز مش كامل. الناقص: {items}. كمّل اللي فوق وبعدين اضغط تاني.',
+    'setup.ready.finishing': 'جارٍ الحفظ…',
+    'setup.ready.finished': 'تم تجهيز الصندوق — يمكنك البيع الآن',
+    'setup.ready.blocked': 'أكمل الخطوات المفتوحة أولاً',
+    'setup.ready.next': 'الخطوة التالية',
+    'setup.check.license': 'ترخيص النسخة',
+    'setup.check.database': 'قاعدة البيانات',
+    'setup.check.owner_account': 'حساب المالك',
+    'setup.check.branch': 'الفرع',
+    'setup.check.till': 'الكاشير',
+    'setup.check.printer': 'الطابعة',
+    'setup.check.printer_test': 'طباعة العربية',
+    'setup.check.catalog': 'الأصناف',
+    'setup.check.backup_key': 'مفتاح الاستعادة',
+    'setup.check.tax_credentials': 'ربط الفاتورة الضريبية',
+    'setup.status.verified': 'تم',
+    'setup.status.pending': 'لم يكتمل',
+    'setup.status.failed': 'فشل',
+    'setup.status.warning': 'تنبيه',
+    'setup.warn.tax':
+      'الإيصال الضريبي سيُحفظ على الجهاز حتى تُركّب بيانات الهيئة. اطلبها من المورّد.',
+    'setup.warn.license_expiring': 'الترخيص ينتهي قريباً — ارفع ملف التجديد.',
+    'setup.action.activate_license': 'ارفع ملف الترخيص',
+    'setup.action.create_till': 'اسم الكاشير',
+    'setup.action.set_printer': 'اضبط الطابعة',
+    'setup.action.test_print': 'اطبع ورقة تجربة',
+    'setup.action.import_catalog': 'استورد الأصناف',
+    'setup.action.export_backup_key': 'احفظ مفتاح الاستعادة',
+    'setup.action.contact_supplier': 'اطلب بيانات الهيئة من المورّد',
+    'setup.backup_key.hint':
+      'مفتاح الاستعادة يُحفظ مرة واحدة عند التجهيز الأول. إن لم تحفظه، افتح الإعدادات ← النسخ الاحتياطي.',
+    'setup.backup_key.open': 'افتح إعدادات النسخ الاحتياطي',
+    'setup.errors.generic': 'لم يكتمل شيء. حاول مرة أخرى، وإن تكرر الخطأ اطلب المساعدة.',
+    'errors.E-CAT-015': 'هناك استيراد أصناف آخر قيد التشغيل — انتظره حتى ينتهي',
+    'errors.E-CAT-016': 'لا يمكن إعادة هذه المحاولة — اختر الملف من جديد',
+    'errors.E-CAT-017': 'توقف الاستيراد قبل أن يكتمل — أعد المحاولة',
+    'errors.E-CAT-018': 'لم يكتمل استيراد الأصناف — تأكد أن الملف ملف Excel سليم',
+    'errors.E-SET-002': 'لم يكتمل التجهيز بعد — أكمل الخطوات المفتوحة أولاً',
+    // ==================== UI slice: Arabic errors + app shell (2026-12-10) =============    // Every code apps/api/src/pharmaos_api/errors.py can return now has a sentence
+    // a pharmacy employee can act on. Pinned by src/lib/api-errors.test.ts.
+    'errors.E-USR-001': 'اسم المستخدم مستخدم بالفعل. اختر اسمًا آخر',
+    'errors.E-CAT-002': 'هذا الاسم التجاري مسجَّل لصنف آخر. ميّز الاسم أو استخدم الصنف الموجود',
+    'errors.E-CAT-003':
+      'الباركود العالمي (GTIN) غير صحيح. راجع الرقم المطبوع على العلبة وأعد إدخاله',
+    'errors.E-CAT-004':
+      'هذه العملية تحتاج دفعة الكاتالوج في مرحلة أخرى. افتح الدفعة من شاشة الكاتالوج وتحقق من مرحلتها',
+    'errors.E-CAT-005': 'هذا الصنف له بطاقة تعريف. عدّل بياناته من بطاقة الصنف لا من هنا',
+    'errors.E-CAT-006':
+      'سعر هذه العبوة محكوم بإصدارات السعر. سجّل إصدار سعر جديد بدل تعديله مباشرة',
+    'errors.E-CAT-007':
+      'لا يمكن نقل الدفعة إلى هذه المرحلة من مرحلتها الحالية. راجع مرحلة الدفعة ثم أعد المحاولة',
+    'errors.E-CAT-008':
+      'هذه الدفعة مستوردة بالفعل من نفس الملف. افتح الدفعة السابقة بدل استيرادها مرة أخرى',
+    'errors.E-CAT-009':
+      'لا يمكن مراجعة هذه المعلومة في حالتها الحالية. حدّث الدفعة أولًا ثم راجعها',
+    'errors.E-CAT-010': 'دفعة أحدث عدّلت نفس الأصناف. ارجع تلك الدفعة أولًا ثم أعد المحاولة',
+    'errors.E-POS-001': 'الخصم يتجاوز الحد المسموح لك. اطلب اعتماد مدير للخصم',
+    'errors.E-ETA-001':
+      'رفضت مصلحة الضرائب الإيصال الإلكتروني. أعد إرساله، وإن تكرر الرفض راجع بيانات الفرع والاعتمادات',
+    'errors.E-TT-001': 'تعذر إرسال تقرير التتبع. أعد الإرسال، وإن تكرر تحقق من الاتصال',
+    'errors.E-TT-003':
+      'التسلسل الممسوح ليس من دفعة مصروفة في هذه الفاتورة. امسح عبوة من نفس الدفعة',
+    'errors.E-SRT-001':
+      'هذا الصنف مسجَّل بالفعل في النواقص لنفس النوع. افتح السطر الموجود بدل إضافته مرة أخرى',
+    'errors.E-SRT-002': 'حالة هذا السطر لا تسمح بالعملية. حدّث القائمة ثم أعد المحاولة',
+    'errors.E-STK-003': 'جلسة الجرد في حالة لا تسمح بهذه العملية. افتح الجلسة وتحقق من حالتها',
+    'errors.E-STK-004': 'تغيّرت الجلسة أثناء الاعتماد. أعد فتح الجلسة واعتمدها من جديد',
+    'errors.E-SYS-002':
+      'قاعدة بيانات الصيدلية لا تستجيب الآن، ولم تُسجَّل العملية. أعد المحاولة بعد لحظات',
+    'errors.E-MOB-001': 'انتهت جلسة الهاتف. سجّل الدخول من التطبيق مرة أخرى',
+    'errors.E-MOB-002': 'رفض الجهاز إثبات الهاتف. أعد المحاولة من التطبيق، وإن تكرر أعد ربط الهاتف',
+    'errors.E-MOB-003': 'الهاتف في انتظار الموافقة. افتح شاشة الأجهزة واعتمد الهاتف',
+    'errors.E-MOB-004': 'تم إلغاء هذا الهاتف. اربطه من جديد من شاشة الأجهزة',
+    'errors.E-MOB-005':
+      'هذا الحساب غير مسموح له باستخدام تطبيق الهاتف. استخدم حسابًا آخر أو عدّل صلاحياته',
+    'errors.E-MOB-006': 'اختر الفرع أولًا من التطبيق',
+    'errors.E-MOB-007': 'إصدار التطبيق قديم. حدّث التطبيق من المتجر ثم أعد المحاولة',
+    'errors.E-MOB-008': 'رمز الربط غير صحيح أو انتهت صلاحيته. اطلب رمزًا جديدًا من شاشة الأجهزة',
+    'errors.E-MOB-009': 'تمت استعادة نسخة احتياطية، فيجب اعتماد الهاتف من جديد من شاشة الأجهزة',
+    'errors.E-MOB-010': 'رمز إعادة الاعتماد غير صحيح أو انتهت صلاحيته. اطلب رمزًا جديدًا',
+    // ── Purchases, suppliers & expenses slice (Dec 10, 2026) ──
+    'purch.generic_error':
+      'تعذّر إتمام العملية — تحقق من الاتصال ثم حاول مرة أخرى، وإذا تكرر الخطأ أخبر المدير.',
+    'po.empty_hint_new': 'اضغط «أمر شراء جديد» لتسجيل أول طلب من مورّد.',
+    'po.empty_hint_view': 'اطلب من المدير صلاحية إنشاء أوامر الشراء لتسجيل طلب جديد.',
+    'po.need_supplier': 'اختر المورّد أولاً.',
+    'po.need_lines': 'أضف صنفاً واحداً على الأقل من خانة البحث.',
+    'po.need_line_values': 'اكتب الكمية والتكلفة لكل صنف في الجدول.',
+    'po.ready_to_create': 'البيانات مكتملة — اضغط «إنشاء الأمر».',
+    'po.est_total': 'الإجمالي التقديري: {total}',
+    'po.search_hint': 'اكتب حرفين على الأقل من اسم الصنف ليظهر لك.',
+    'po.qty_placeholder': 'الكمية',
+    'po.cost_placeholder': 'التكلفة',
+    'po.item': 'الصنف',
+    'po.remaining': 'المتبقي',
+    'po.item_loading': 'جارٍ تحميل اسم الصنف…',
+    'po.batch_placeholder': 'رقم الدفعة',
+    'po.receive_hint':
+      'لكل صنف تستلمه: اكتب رقم الدفعة وتاريخ الانتهاء والكمية المستلمة، ثم اضغط «تأكيد الاستلام».',
+    'po.receive_all': 'املأ الكميات المتبقية',
+    'po.receive_need_rows': 'اكتب رقم الدفعة وتاريخ الانتهاء والكمية لصنف واحد على الأقل.',
+    'po.receive_ready': 'جاهز للاستلام — اضغط «تأكيد الاستلام».',
+    'po.receive_no_permission': 'استلام البضاعة يحتاج صلاحية استلام — اطلبها من المدير.',
+    'suppliers.need_name': 'اكتب اسم المورّد لتفعيل الحفظ.',
+    'suppliers.empty_hint': 'اضغط «إضافة مورّد» لتسجيل أول مورّد تتعامل معه.',
+    'suppliers.empty_hint_view': 'اطلب من المدير صلاحية إدارة الموردين لتسجيل مورّد جديد.',
+    'finance.generic_error':
+      'تعذّر إتمام العملية — تحقق من الاتصال ثم حاول مرة أخرى، وإذا تكرر الخطأ أخبر المدير.',
+    'finance.expenses_empty_action':
+      'لا مصروفات في هذه الفترة. اضغط «إضافة مصروف» لتسجيل أول مصروف.',
+    'finance.categories_empty_hint':
+      'اضغط «إضافة تصنيف» لإنشاء أول تصنيف، مثل: إيجار أو كهرباء أو رواتب.',
+    'finance.categories_empty_view': 'اطلب من المدير إضافة تصنيفات المصروفات أولاً.',
+    'finance.amount_placeholder': 'مثال: 250.00',
+    'finance.expense_need_amount': 'اكتب مبلغاً أكبر من صفر لتفعيل الحفظ.',
+    'finance.category_need_name': 'اكتب اسم التصنيف بالعربية لتفعيل الحفظ.',
   },
   en: {
     'app.name': 'PharmaOS',
@@ -1907,7 +2098,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'inventory.expiry_tab': 'Near expiry',
     'shortages.customer_name': 'Customer name',
     'shortages.customer_phone': 'Customer phone (optional)',
-    'errors.E-SYS-001': 'Unexpected error — please retry',
+    'errors.E-SYS-001':
+      'The operation could not be completed. Check that PharmaOS is running on this device, then try again',
     'errors.E-SET-001': 'Export and store the offline backup key before finishing setup',
     'errors.E-LIC-001': 'Software license activation required',
     'errors.E-LIC-002':
@@ -1921,6 +2113,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
       'License key is missing from this device — restore it from backup or contact support',
     'errors.E-LIC-009':
       'Device security keys are unavailable — restore the device keys before activating',
+    'errors.E-LIC-010':
+      'This device licence was revoked — the system is in read-only mode. Contact the developer for a new licence file and upload it from the licence screen',
     'errors.E-DDI-001': 'Drug interaction acknowledgment is required before completing the sale',
     'errors.E-DDI-002': 'Basket changed after acknowledgment — re-check drug interactions',
     'errors.E-DDI-003': 'You do not have permission to acknowledge drug interactions',
@@ -3454,6 +3648,213 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'errors.E-EXC-003': 'The exchange difference has to be settled in full',
     'errors.E-PRK-001': 'This parked sale is no longer open',
     'errors.E-PRK-002': 'A parked sale needs at least one cart line',
+    'nav.setup': 'Counter setup',
+    'setup.title': 'Counter setup',
+    'setup.intro': 'Five steps to a counter you can sell on. One button per step.',
+    'setup.step_of': 'Step {n} of {total}',
+    'setup.loading': 'Checking this device…',
+    'setup.step.license': 'Licence',
+    'setup.step.till': 'Counter name',
+    'setup.step.printer': 'Receipt printer',
+    'setup.step.catalog': 'Item file',
+    'setup.step.ready': 'Final check',
+    'setup.license.body':
+      'Upload the licence file that came with the purchase. No internet needed.',
+    'setup.till.body': 'Type the name you call this counter. It only shows on reports.',
+    'setup.till.label': 'Counter name',
+    'setup.till.placeholder': 'Counter 1',
+    'setup.till.save': 'Save the name',
+    'setup.till.saved': 'Counter name saved',
+    'setup.till.exists': 'This counter is registered as "{label}"',
+    'setup.printer.body':
+      'Print a test sheet and check with your own eyes that the Arabic came out right.',
+    'setup.printer.find_body':
+      'We are looking for the printer on the pharmacy network. Leave it on and connected to the same network.',
+    'setup.printer.searching': 'Looking for printers…',
+    'setup.printer.none_title': 'No printer found on this network',
+    'setup.printer.none_help':
+      'Check that the printer is on, its network cable is plugged in, and it is on the same network as this till, then press "Look again". If it still does not appear, press "I cannot find the printer" and type its address from the label.',
+    'setup.printer.no_network':
+      'This computer is not connected to a network, so there is nothing to look on. Connect the network cable or the Wi-Fi, then press "Look again".',
+    'setup.printer.unnamed': 'Printer at {host}',
+    'setup.printer.state_ready': 'Ready to print',
+    'setup.printer.state_needs_driver':
+      'Seen on the network, but this app cannot print to it. Choose another printer or ask the shop that sold it to you.',
+    'setup.printer.current': "this counter's printer",
+    'setup.printer.choose': 'Use this one',
+    'setup.printer.chosen': 'Chosen',
+    'setup.printer.rescan': 'Look again',
+    'setup.printer.not_found': 'I cannot find the printer',
+    'setup.printer.manual_help': 'Type the printer address exactly as printed on its label.',
+    'setup.printer.host': 'Printer address',
+    'setup.printer.host_hint': 'e.g. 192.168.1.50 — printed on the label under the printer',
+    'setup.printer.port': 'Port',
+    'setup.printer.save': 'Save the printer',
+    'setup.printer.saved': 'Printer saved',
+    'setup.printer.test': 'Print a test sheet',
+    'setup.printer.testing': 'Printing…',
+    'setup.printer.sent': 'The sheet was sent. Take it and read it.',
+    'setup.printer.ask': 'Did the sheet come out with clear Arabic?',
+    'setup.printer.yes': 'Yes, the Arabic is clear',
+    'setup.printer.no': 'No, the sheet is not right',
+    'setup.printer.verified': 'Arabic printing confirmed',
+    'setup.printer.not_verified': 'Arabic printing is not confirmed yet',
+    'setup.printer.why.never_tested': 'No test sheet has been printed on this printer yet.',
+    'setup.printer.why.not_confirmed':
+      'The sheet was sent, but nobody has confirmed it came out right.',
+    'setup.printer.why.owner_said_no':
+      'The sheet was not right — check the printer and test again.',
+    'setup.printer.why.send_failed':
+      'The printer did not answer. Check it is on and the network cable is in, then try again.',
+    'setup.printer.mode.raster': 'Arabic drawn as an image — works on any printer',
+    'setup.printer.mode.codepage_1256': 'Arabic from the printer firmware',
+    'setup.printer.mode.native_utf8': 'Arabic from the printer firmware',
+    'setup.catalog.body':
+      'Choose the item file (Excel). It stays on this device and is imported once.',
+    'setup.catalog.choose': 'Choose the item file',
+    'setup.catalog.running': 'Importing items… do not close this window.',
+    'setup.catalog.done': '{accepted} items imported',
+    'setup.catalog.already': 'This file is already imported — nothing changed',
+    'setup.catalog.quarantined': '{count} items held aside for review (no known manufacturer)',
+    'setup.catalog.deduped': '{count} duplicate items were not added',
+    'setup.catalog.failed': 'The import did not finish. Retry, or choose the file again.',
+    'setup.catalog.retry': 'Retry',
+    'setup.catalog.conflicts':
+      '{count} conflicting fields were left undecided — see catalog review',
+    'setup.ready.title': 'Final check',
+    'setup.ready.all_good': 'This device is ready to sell',
+    'setup.ready.with_warnings': 'Ready, with warnings',
+    'setup.ready.not_ready': 'Setup is not finished yet',
+    'setup.ready.finish': 'Finish setup',
+    'setup.ready.not_yet':
+      'Setup is not finished yet. Still missing: {items}. Finish those above, then press again.',
+    'setup.ready.finishing': 'Saving…',
+    'setup.ready.finished': 'The counter is set up — you can sell now',
+    'setup.ready.blocked': 'Finish the open steps first',
+    'setup.ready.next': 'Next step',
+    'setup.check.license': 'Licence',
+    'setup.check.database': 'Database',
+    'setup.check.owner_account': 'Owner account',
+    'setup.check.branch': 'Branch',
+    'setup.check.till': 'Counter',
+    'setup.check.printer': 'Printer',
+    'setup.check.printer_test': 'Arabic printing',
+    'setup.check.catalog': 'Items',
+    'setup.check.backup_key': 'Recovery key',
+    'setup.check.tax_credentials': 'Tax e-receipt link',
+    'setup.status.verified': 'Done',
+    'setup.status.pending': 'Not done',
+    'setup.status.failed': 'Failed',
+    'setup.status.warning': 'Warning',
+    'setup.warn.tax':
+      'Tax e-receipts wait on this device until the authority credentials are installed. Ask your supplier.',
+    'setup.warn.license_expiring': 'The licence expires soon — upload the renewal file.',
+    'setup.action.activate_license': 'Upload the licence',
+    'setup.action.create_till': 'Name the counter',
+    'setup.action.set_printer': 'Set the printer',
+    'setup.action.test_print': 'Print a test sheet',
+    'setup.action.import_catalog': 'Import the items',
+    'setup.action.export_backup_key': 'Save the recovery key',
+    'setup.action.contact_supplier': 'Ask your supplier for the credentials',
+    'setup.backup_key.hint':
+      'The recovery key is shown once during the first setup. If you did not keep it, open Settings → Backup.',
+    'setup.backup_key.open': 'Open backup settings',
+    'setup.errors.generic':
+      'That did not complete. Try again, and ask for help if it keeps failing.',
+    'errors.E-CAT-015': 'Another item import is running — wait for it to finish',
+    'errors.E-CAT-016': 'This attempt cannot be retried — choose the file again',
+    'errors.E-CAT-017': 'The import stopped before it finished — retry',
+    'errors.E-CAT-018': 'The item import did not finish — check the file is a valid Excel workbook',
+    'errors.E-SET-002': 'Setup is not finished yet — complete the open steps first',
+    // ==================== UI slice: Arabic errors + app shell (2026-12-10) =============    // Same 29 codes as the ar block above; the i18n gate keeps the two in step.
+    'errors.E-USR-001': 'That username is already taken. Choose another one',
+    'errors.E-CAT-002':
+      'That trade name is already used by another product. Make the name distinct or use the existing product',
+    'errors.E-CAT-003':
+      'The GTIN is not valid. Check the number printed on the pack and enter it again',
+    'errors.E-CAT-004':
+      'This action needs the catalog batch at a different stage. Open the batch on the catalog screen and check its stage',
+    'errors.E-CAT-005':
+      'This product already has an identity record. Change its details from the product card, not here',
+    'errors.E-CAT-006':
+      "This pack's price is controlled by price versions. Record a new price version instead of editing it directly",
+    'errors.E-CAT-007':
+      'The batch cannot move to that stage from its current one. Check the batch stage and try again',
+    'errors.E-CAT-008':
+      'This batch was already imported from the same file. Open the earlier batch instead of importing it again',
+    'errors.E-CAT-009':
+      'This fact cannot be reviewed in its current state. Refresh the batch first, then review it',
+    'errors.E-CAT-010':
+      'A newer batch changed the same products. Roll that batch back first, then try again',
+    'errors.E-POS-001': 'The discount is over your limit. Ask a manager to approve it',
+    'errors.E-ETA-001':
+      'The Tax Authority rejected the e-receipt. Send it again; if it keeps failing, check the branch details and credentials',
+    'errors.E-TT-001':
+      'The track & trace report could not be sent. Send it again; if it repeats, check the connection',
+    'errors.E-TT-003':
+      'The scanned serial is not from a batch dispensed on this invoice. Scan a pack from the same batch',
+    'errors.E-SRT-001':
+      'This product is already on the shortages list for the same type. Open that line instead of adding it again',
+    'errors.E-SRT-002':
+      "This line's status does not allow the action. Refresh the list and try again",
+    'errors.E-STK-003':
+      'The stocktake session is in a state that does not allow this action. Open the session and check its status',
+    'errors.E-STK-004':
+      'The session changed while it was being approved. Reopen it and approve again',
+    'errors.E-SYS-002':
+      'The pharmacy database is not responding and the operation was not saved. Try again in a moment',
+    'errors.E-MOB-001': 'The phone session expired. Sign in again in the app',
+    'errors.E-MOB-002':
+      "The device rejected the phone's proof. Try again from the app; if it repeats, pair the phone again",
+    'errors.E-MOB-003': 'The phone is waiting for approval. Open the devices screen and approve it',
+    'errors.E-MOB-004': 'This phone was revoked. Pair it again from the devices screen',
+    'errors.E-MOB-005':
+      'This account is not allowed to use the phone app. Use another account or change its permissions',
+    'errors.E-MOB-006': 'Choose a branch in the app first',
+    'errors.E-MOB-007':
+      'This app version is out of date. Update the app from the store, then try again',
+    'errors.E-MOB-008':
+      'The pairing code is wrong or expired. Get a new code from the devices screen',
+    'errors.E-MOB-009':
+      'A backup was restored, so the phone has to be approved again from the devices screen',
+    'errors.E-MOB-010': 'The re-approval code is wrong or expired. Get a new code',
+    // ── Purchases, suppliers & expenses slice (Dec 10, 2026) ──
+    'purch.generic_error':
+      'The action could not be completed — check the connection and try again. If it keeps failing, tell the manager.',
+    'po.empty_hint_new': 'Press "New purchase order" to record the first order from a supplier.',
+    'po.empty_hint_view': 'Ask the manager for permission to create purchase orders.',
+    'po.need_supplier': 'Choose the supplier first.',
+    'po.need_lines': 'Add at least one product from the search box.',
+    'po.need_line_values': 'Enter the quantity and the cost for every product in the table.',
+    'po.ready_to_create': 'Everything is filled in — press "Create order".',
+    'po.est_total': 'Estimated total: {total}',
+    'po.search_hint': 'Type at least two letters of the product name.',
+    'po.qty_placeholder': 'Qty',
+    'po.cost_placeholder': 'Cost',
+    'po.item': 'Product',
+    'po.remaining': 'Remaining',
+    'po.item_loading': 'Loading product name…',
+    'po.batch_placeholder': 'Batch no.',
+    'po.receive_hint':
+      'For each product you receive: enter the batch number, the expiry date and the quantity, then press "Confirm receipt".',
+    'po.receive_all': 'Fill remaining quantities',
+    'po.receive_need_rows':
+      'Enter a batch number, an expiry date and a quantity for at least one product.',
+    'po.receive_ready': 'Ready to receive — press "Confirm receipt".',
+    'po.receive_no_permission': 'Receiving goods needs the receiving permission — ask the manager.',
+    'suppliers.need_name': 'Enter the supplier name to enable saving.',
+    'suppliers.empty_hint': 'Press "Add supplier" to record the first supplier you buy from.',
+    'suppliers.empty_hint_view': 'Ask the manager for supplier management permission.',
+    'finance.generic_error':
+      'The action could not be completed — check the connection and try again. If it keeps failing, tell the manager.',
+    'finance.expenses_empty_action':
+      'No expenses in this period. Press "Add expense" to record the first one.',
+    'finance.categories_empty_hint':
+      'Press "Add category" to create the first one, for example: rent, electricity or salaries.',
+    'finance.categories_empty_view': 'Ask the manager to add expense categories first.',
+    'finance.amount_placeholder': 'e.g. 250.00',
+    'finance.expense_need_amount': 'Enter an amount above zero to enable saving.',
+    'finance.category_need_name': 'Enter the category name in Arabic to enable saving.',
   },
 };
 
@@ -3466,17 +3867,41 @@ export function t(
   return params ? interpolate(template, params) : template;
 }
 
+/**
+ * The dictionary text for an API error code, or null when the dictionary has
+ * none. Accepts the code with or without the `errors.` namespace. This is the
+ * only place a code is turned into text, so no caller can render a literal key.
+ */
+export function errorTextForCode(code: string): string | null {
+  const normalized = code.startsWith('errors.') ? code.slice('errors.'.length) : code;
+  const key = `errors.${normalized}`;
+  const text = dictionaries[getLocale()][key] ?? dictionaries[i18nConfig.defaultLocale][key];
+  return text === undefined ? null : text;
+}
+
+/**
+ * API error -> the sentence a pharmacy employee reads.
+ *
+ * The stable code wins: its dictionary text is returned BEFORE the server's
+ * `message`, which is English whatever the screen language (the API sends the
+ * request-language fallback, but an Arabic screen must never show "Insufficient
+ * stock."). The server text is used only when the dictionary has nothing for
+ * the code AND the UI is English. Every other path returns the general
+ * fallback sentence, which says what to do next. A raw code or a literal
+ * `errors.*` key is never returned.
+ */
 export function formatApiErrorMessage(e: unknown, fallbackKey = 'errors.E-SYS-001'): string {
-  if (typeof e === 'object' && e !== null) {
-    const err = e as { code?: string; message?: string };
-    if (err.message && err.message.trim() && err.message !== 'Validation error') {
-      return err.message;
-    }
-    if (err.code) {
-      const localized = t(`errors.${err.code}`);
-      if (localized && localized !== `errors.${err.code}`) return localized;
-    }
+  const err = (typeof e === 'object' && e !== null ? e : {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
+  const code = typeof err.code === 'string' ? err.code.trim() : '';
+  if (code) {
+    const localized = errorTextForCode(code);
+    if (localized !== null) return localized;
   }
+  const serverText = typeof err.message === 'string' ? err.message.trim() : '';
+  if (getLocale() === 'en' && serverText && serverText !== 'Validation error') return serverText;
   return t(fallbackKey);
 }
 
@@ -3487,8 +3912,5 @@ export function formatApiErrorMessage(e: unknown, fallbackKey = 'errors.E-SYS-00
  * safe fallback when the dictionary cannot resolve the code.
  */
 export function localizedErrorMessage(code: string, fallback: string): string {
-  const normalized = code.startsWith('errors.') ? code.slice('errors.'.length) : code;
-  const key = `errors.${normalized}`;
-  const localized = t(key);
-  return localized === key ? fallback : localized;
+  return errorTextForCode(code) ?? fallback;
 }
