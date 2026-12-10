@@ -170,7 +170,10 @@ async def list_rows(
     ).all()
     total = (
         await session.execute(
-            text(f"SELECT count(*) FROM catalog_quarantine_review WHERE {clause}").bindparams(
+            text(
+                "SELECT count(*) FROM catalog_quarantine_review"  # noqa: S608 - literal clause
+                f" WHERE {clause}"
+            ).bindparams(
                 **{key: value for key, value in params.items() if key not in {"limit", "offset"}}
             )
         )
@@ -188,9 +191,7 @@ async def counts(session: AsyncSession) -> dict[str, Any]:
         str(status): int(total)
         for status, total in (
             await session.execute(
-                text(
-                    "SELECT status, count(*) FROM catalog_quarantine_review GROUP BY status"
-                )
+                text("SELECT status, count(*) FROM catalog_quarantine_review GROUP BY status")
             )
         ).all()
     }
@@ -584,9 +585,7 @@ async def decide(
             decision=stored_decision,
             actor=actor.id,
             note=(note or None),
-            corrected=(
-                json.dumps(payload, ensure_ascii=False, default=str) if cleaned else None
-            ),
+            corrected=(json.dumps(payload, ensure_ascii=False, default=str) if cleaned else None),
             medication=medication_id,
             # An accepted row created a product, so there is no product it duplicated.
             duplicate=None,

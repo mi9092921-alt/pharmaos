@@ -746,9 +746,24 @@ async def test_order_detail_carries_product_name_per_line(admin, branch, db_sess
     amox = await _med(amox_name_ar, amox_name)
     para = await _med(para_name_ar, para_name)
     lines = [
-        {"medication_id": amox[0], "packaging_id": amox[1], "qty_ordered": "2", "unit_cost": "10.0000"},
-        {"medication_id": para[0], "packaging_id": para[1], "qty_ordered": "3", "unit_cost": "12.5000"},
-        {"medication_id": amox[0], "packaging_id": amox[1], "qty_ordered": "1", "unit_cost": "10.0000"},
+        {
+            "medication_id": amox[0],
+            "packaging_id": amox[1],
+            "qty_ordered": "2",
+            "unit_cost": "10.0000",
+        },
+        {
+            "medication_id": para[0],
+            "packaging_id": para[1],
+            "qty_ordered": "3",
+            "unit_cost": "12.5000",
+        },
+        {
+            "medication_id": amox[0],
+            "packaging_id": amox[1],
+            "qty_ordered": "1",
+            "unit_cost": "10.0000",
+        },
     ]
     created = await _create_po(
         client, csrf, branch_id=str(branch.id), supplier_id=supplier_id, lines=lines

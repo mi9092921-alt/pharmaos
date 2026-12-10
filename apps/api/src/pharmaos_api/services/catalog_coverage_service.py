@@ -189,7 +189,10 @@ async def items(
     ).all()
     total = (
         await session.execute(
-            text(f"SELECT count(*) FROM catalog_item_coverage WHERE {clause}").bindparams(
+            text(
+                "SELECT count(*) FROM catalog_item_coverage"  # noqa: S608 - literal clause
+                f" WHERE {clause}"
+            ).bindparams(
                 **{key: value for key, value in params.items() if key not in {"limit", "offset"}}
             )
         )

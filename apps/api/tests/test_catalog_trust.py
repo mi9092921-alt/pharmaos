@@ -157,7 +157,8 @@ async def _hold_rows(
                     text(
                         "INSERT INTO catalog_quarantine"
                         " (batch_id, source_row, internal_code, trade_name_en, trade_name_ar,"
-                        "  manufacturer, reason_code, reason_detail, payload, created_by, updated_by)"
+                        "  manufacturer, reason_code, reason_detail, payload,"
+                        " created_by, updated_by)"
                         " VALUES (:batch, :row, :code, :en, :ar, :manufacturer, :reason, :detail,"
                         "         cast(:payload AS jsonb), :actor, :actor) RETURNING id"
                     ).bindparams(
@@ -205,7 +206,9 @@ async def test_a_held_row_says_why_and_what_it_would_collide_with(
     held = sample_row(nonce, manufacturer=None, trade_name_en=f"SAMPLEHELD{nonce} 500 MG 20 TAB")
     _, (held_id,) = await _hold_rows(db_session, actor, [held])
 
-    listing = await quarantine.list_rows(db_session, status="quarantined", search=f"SAMPLEHELD{nonce}")
+    listing = await quarantine.list_rows(
+        db_session, status="quarantined", search=f"SAMPLEHELD{nonce}"
+    )
     assert listing["total"] == 1
     item = listing["items"][0]
     assert item["id"] == str(held_id)
@@ -253,9 +256,7 @@ async def test_accepting_a_row_whose_reason_still_holds_is_refused(
     )
 
     with pytest.raises(ApiError) as refused:
-        await quarantine.decide(
-            db_session, actor=actor, quarantine_id=held_id, decision="accept"
-        )
+        await quarantine.decide(db_session, actor=actor, quarantine_id=held_id, decision="accept")
     assert refused.value.code == ErrorCode.CATALOG_QUARANTINE_STILL_HELD
     assert refused.value.details["missing_field"] == "manufacturer"
 
@@ -446,9 +447,7 @@ async def test_recognizing_a_row_as_an_unknown_product_is_refused(
 ) -> None:
     actor = await _actor(db_session, seeded_user)
     nonce = uuid.uuid4().hex[:6].upper()
-    _, (held_id,) = await _hold_rows(
-        db_session, actor, [sample_row(nonce, manufacturer=None)]
-    )
+    _, (held_id,) = await _hold_rows(db_session, actor, [sample_row(nonce, manufacturer=None)])
     with pytest.raises(ApiError) as refused:
         await quarantine.decide(
             db_session, actor=actor, quarantine_id=held_id, decision="same_product"
@@ -461,16 +460,12 @@ async def test_a_decided_row_cannot_be_decided_again(
 ) -> None:
     actor = await _actor(db_session, seeded_user)
     nonce = uuid.uuid4().hex[:6].upper()
-    _, (held_id,) = await _hold_rows(
-        db_session, actor, [sample_row(nonce, manufacturer=None)]
-    )
+    _, (held_id,) = await _hold_rows(db_session, actor, [sample_row(nonce, manufacturer=None)])
     await quarantine.decide(
         db_session, actor=actor, quarantine_id=held_id, decision="reject", note="not ours"
     )
     with pytest.raises(ApiError) as refused:
-        await quarantine.decide(
-            db_session, actor=actor, quarantine_id=held_id, decision="accept"
-        )
+        await quarantine.decide(db_session, actor=actor, quarantine_id=held_id, decision="accept")
     assert refused.value.code == ErrorCode.CATALOG_QUARANTINE_DECIDED
 
 
@@ -485,9 +480,7 @@ async def test_rejecting_needs_a_reason_and_keeps_the_row(
     )
 
     with pytest.raises(ApiError) as refused:
-        await quarantine.decide(
-            db_session, actor=actor, quarantine_id=held_id, decision="reject"
-        )
+        await quarantine.decide(db_session, actor=actor, quarantine_id=held_id, decision="reject")
     assert refused.value.code == ErrorCode.VALIDATION_FAILED
 
     result = await quarantine.decide(
