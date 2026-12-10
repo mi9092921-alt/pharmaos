@@ -76,13 +76,23 @@ async def compliance_services(
 async def list_ereceipts(
     branch_id: uuid.UUID = Query(),
     status: str | None = Query(default=None, max_length=20),
+    document_type: str | None = Query(
+        default=None,
+        pattern="^(receipt|credit_note)$",
+        description="receipt = a sale, credit_note = a return (slice A).",
+    ),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=ereceipt_service.MAX_PAGE_SIZE),
     session: AsyncSession = Depends(get_session),
     _: None = _ereceipt,
 ) -> dict[str, object]:
     rows, total = await ereceipt_service.list_queue(
-        session, branch_id=branch_id, status=status, skip=skip, limit=limit
+        session,
+        branch_id=branch_id,
+        status=status,
+        document_type=document_type,
+        skip=skip,
+        limit=limit,
     )
     return success_envelope(
         rows, meta={"page": skip // limit + 1, "total": total, "per_page": limit}

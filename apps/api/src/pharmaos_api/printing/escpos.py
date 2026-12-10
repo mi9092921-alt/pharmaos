@@ -166,6 +166,10 @@ class ReceiptData:
     tendered: Decimal | None = None  # cash received from the customer (M10/M11)
     change_due: Decimal | None = None
     qr_content: str | None = None
+    # Slice A: the ETA receipt's UUID once the authority accepted the document,
+    # and a plain line when it has not been sent yet (never a fake QR).
+    eta_uuid: str | None = None
+    ereceipt_note: str | None = None
     show_signature: bool = False
     extra_lines: list[str] = field(default_factory=list)
 
@@ -237,6 +241,15 @@ def build_receipt(receipt: ReceiptData, *, open_drawer: bool = True) -> bytes:
         out += ALIGN_CENTER + FEED
         out += qr_code(receipt.qr_content)
         out += FEED
+
+    if receipt.eta_uuid:
+        out += ALIGN_CENTER
+        out += _text("الرقم الضريبي للإيصال (ETA)") + FEED
+        out += _text(receipt.eta_uuid) + FEED
+
+    if receipt.ereceipt_note:
+        out += ALIGN_CENTER
+        out += _text(receipt.ereceipt_note) + FEED
 
     if receipt.show_signature:
         out += ALIGN_CENTER + FEED * 2

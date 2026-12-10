@@ -41,6 +41,7 @@ from pharmaos_api.services import (
     store_credit_service,
     tax_service,
 )
+from pharmaos_api.services.compliance import ereceipt_service
 from pharmaos_api.timeutil import pharmacy_today
 
 _CENTS = Decimal("0.01")
@@ -583,6 +584,22 @@ async def create_return(
             refund_method=refund_method,
             relief=relief,
         )
+
+    # Slice A of the legal-receipt wave: a return is its own ETA document (a
+    # credit note against the original receipt). Same rule as the sale: a local
+    # insert inside this transaction, never a network call, so a counter with no
+    # internet still takes goods back. The original receipt's ETA UUID is copied
+    # when it has one; when it has not been accepted yet the credit note carries
+    # no reference and its payload says so instead of inventing one.
+    tax_profile = await tax_service.resolve_for_branch(session, invoice.branch_id)
+    original_receipt = await ereceipt_service.get_for_invoice(session, invoice.id)
+    original_eta_uuid = original_receipt.get("eta_uuid") if original_receipt else None
+    await ereceipt_service.enqueue_for_return(
+        session,
+        credit_note=credit_note,
+        einvoice_system=tax_profile.einvoice_system if tax_profile else None,
+        original_eta_uuid=str(original_eta_uuid) if original_eta_uuid else None,
+    )
 
     await audit_service.record(
         session,

@@ -579,6 +579,8 @@ def _receipt_json(r: receipt_service.InvoiceReceipt, *, thermal_ready: bool) -> 
         "show_qr_code": r.show_qr_code,
         "show_pharmacist_signature": r.show_pharmacist_signature,
         "qr_content": r.qr_content,
+        "eta_uuid": r.eta_uuid,
+        "ereceipt_state": r.ereceipt_state,
         "thermal_ready": thermal_ready,
         "lines": [
             {
