@@ -26,14 +26,26 @@ requeue that releases a claim nobody finished.
 import datetime as dt
 import uuid
 from decimal import Decimal, InvalidOperation
+from typing import Any
+from typing import cast as t_cast
 
-from sqlalchemy import select, update
+from sqlalchemy import CursorResult, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Invoice, ParkedSale, Role, User
 from pharmaos_api.services import audit_service, cashier_service
+
+
+def _affected(result: Any) -> int:
+    """Rows the UPDATE touched.
+
+    session.execute() is typed as Result[Any], but a DML statement always
+    returns a CursorResult — that is where rowcount lives. Same idiom as
+    shortage_service, kept local so the four claim paths read plainly."""
+    return int(t_cast(CursorResult[Any], result).rowcount or 0)
+
 
 MAX_LINES = 200
 MAX_LABEL = 120
@@ -240,7 +252,7 @@ async def _link_invoice(
         .values(resumed_invoice_id=invoice_id, updated_by=actor.id)
         .execution_options(synchronize_session=False)
     )
-    if linked.rowcount != 1:
+    if _affected(linked) != 1:
         return False
     await audit_service.record(
         session,
@@ -297,7 +309,7 @@ async def resume(
         )
         .execution_options(synchronize_session=False)
     )
-    if claimed.rowcount == 1:
+    if _affected(claimed) == 1:
         if invoice_id is not None:
             # Validate before the link: an unknown or unfinished invoice rolls the
             # whole claim back (the cart stays parked, nothing is half-linked).
@@ -381,7 +393,7 @@ async def requeue(
         )
         .execution_options(synchronize_session=False)
     )
-    if released.rowcount == 0:
+    if _affected(released) == 0:
         raise ApiError(ErrorCode.PARKED_SALE_NOT_OPEN, 409)
     await audit_service.record(
         session,
@@ -424,7 +436,7 @@ async def cancel(
         )
         .execution_options(synchronize_session=False)
     )
-    if cancelled.rowcount == 0:
+    if _affected(cancelled) == 0:
         raise ApiError(ErrorCode.PARKED_SALE_NOT_OPEN, 409)
     await audit_service.record(
         session,

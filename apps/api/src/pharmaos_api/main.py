@@ -177,7 +177,8 @@ async def _run_boot_migrations() -> None:
             backup_dir=backup_dir,
             min_free_bytes=int(s.disk_free_min_bytes),
         )
-        blockers = preflight.get("blockers") or []
+        raw_blockers = preflight.get("blockers")
+        blockers = raw_blockers if isinstance(raw_blockers, list) else []
         if blockers:
             logger.warning("upgrade preflight: %s", "; ".join(str(b) for b in blockers))
         if preflight.get("backup_required"):
