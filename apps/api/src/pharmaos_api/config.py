@@ -155,10 +155,20 @@ class Settings(BaseSettings):
     till_gateway_listen: str = ":9443"
     #: The local web server (Next.js standalone) the gateway proxies to.
     till_web_upstream: str = "127.0.0.1:3000"
-    #: Comma-separated CIDRs/IPs allowed to reach the counter surface. Empty
-    #: means nobody (fail-closed): an enabled gateway with no allowlist must
-    #: serve no till rather than every device on the pharmacy Wi-Fi.
-    till_allowed_cidrs: str = ""
+    #: Where the generated till Caddyfile is written (0600). Default:
+    #: <data dir>/caddy/Caddyfile.tills, next to Caddy's own config. The
+    #: allowlist is deliberately NOT a setting: it is the set of active tills
+    #: (services/till_gateway_service.py), so a device cannot be admitted by an
+    #: environment variable that the till registry does not know about.
+    till_caddyfile_path: Path | None = None
+    #: The installer's reload helper: one fixed executable that restarts the
+    #: Caddy service and exits 0 only once the gateway is serving again. The API
+    #: runs `<helper> reload <caddyfile>` with no shell and a timeout, so nothing
+    #: here is a command line an operator composes. No helper installed means a
+    #: change that moves the allowlist is refused
+    #: (installer/till-gateway/Install-TillGatewayHelper.ps1 puts it in <data>/till-gateway).
+    till_caddy_helper: Path | None = None
+    till_caddy_reload_timeout_seconds: float = 30.0
 
     # JWT (CLAUDE.md mandatory settings)
     jwt_algorithm: str = "RS256"

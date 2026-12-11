@@ -115,6 +115,9 @@ export const ERROR_CODES = {
   MOB_PAIRING_INVALID: 'E-MOB-008', // رمز الربط غير صحيح أو منتهٍ
   MOB_REAPPROVAL_REQUIRED: 'E-MOB-009', // استُعيدت نسخة احتياطية — أعد اعتماد الهاتف
   MOB_REAPPROVAL_CODE_INVALID: 'E-MOB-010', // رمز إعادة الاعتماد غير صالح
+  // multi-till: the edge could not be made to match the registry, so nothing
+  // was saved (the 409 on the last active till carries this code too)
+  TILL_GATEWAY_FAILED: 'E-TIL-001',
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

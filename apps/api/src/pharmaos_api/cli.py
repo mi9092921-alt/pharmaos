@@ -1102,23 +1102,11 @@ def _device_health() -> int:
     return 0
 
 
-def _default_pki_dir() -> pathlib.Path:
-    """Where the pharmacy's keys live: ProgramData on Windows, /var/lib elsewhere."""
-    override = os.environ.get("PHARMAOS_PKI_DIR")
-    if override:
-        return pathlib.Path(override)
-    # Windows spells it `ProgramData`; the lookup is case-insensitive there.
-    program_data = os.environ.get("ProgramData")  # noqa: SIM112
-    if os.name == "nt" and program_data:
-        return pathlib.Path(program_data) / "PharmaOS" / "pki"
-    return pathlib.Path("/var/lib/pharmaos/pki")
-
-
 def _pki(args: argparse.Namespace) -> int:
     """Root CA and gateway certificate operations (plan §4.5, D18-B)."""
     from pharmaos_api.services import pki_service
 
-    base = pathlib.Path(args.dir) if getattr(args, "dir", None) else _default_pki_dir()
+    base = pathlib.Path(args.dir) if getattr(args, "dir", None) else pki_service.default_dir()
     try:
         if args.pki_command == "init":
             print(pki_service.dumps(pki_service.init_root(base, force=args.force)))
@@ -1136,6 +1124,35 @@ def _pki(args: argparse.Namespace) -> int:
     except pki_service.PkiError as exc:
         print(f"pki: {exc}", file=sys.stderr)
         return 1
+    return 0
+
+
+async def _till_caddyfile(args: argparse.Namespace) -> int:
+    """Write the till gateway Caddyfile from the till registry, then reload the gateway.
+
+    The allowlist is the active tills, never a typed list, so the file cannot
+    drift from the registry. Refuses (exit 1, reason on stderr) when the gateway
+    is off, when the gateway secret is missing, when no till is active, when a
+    till address cannot be matched, or when no reload command is configured — in
+    every one of those cases nothing is written.
+    """
+    from pharmaos_api.db import get_session_factory
+    from pharmaos_api.security import keystore
+    from pharmaos_api.services import pki_service, till_gateway_service
+
+    if args.create_token:
+        keystore.ensure_till_gateway_token()
+    pki_dir = pathlib.Path(args.dir) if args.dir else pki_service.default_dir()
+    async with get_session_factory()() as session:
+        try:
+            result = await till_gateway_service.apply(
+                session, pki_dir=pki_dir, path=args.out, skip_reload=args.no_reload
+            )
+        except till_gateway_service.TillGatewayError as exc:
+            print(f"pki: {exc}", file=sys.stderr)
+            return 1
+        await session.commit()
+    print(pki_service.dumps(result.as_dict()))
     return 0
 
 
@@ -1210,6 +1227,26 @@ def main(argv: list[str] | None = None) -> int:
     p_caddy.add_argument("--dir", default=None)
     p_caddy.add_argument("--listen", default=":8443")
     p_caddy.add_argument("--upstream", default="127.0.0.1:8000")
+    p_till_caddy = pki_sub.add_parser(
+        "till-caddyfile",
+        help="Write the till gateway Caddyfile from the till registry and reload Caddy.",
+    )
+    p_till_caddy.add_argument(
+        "--dir", default=None, help="PKI directory (default: system data dir)."
+    )
+    p_till_caddy.add_argument(
+        "--out", default=None, help="Caddyfile path (default: <data dir>/caddy/Caddyfile.tills)."
+    )
+    p_till_caddy.add_argument(
+        "--create-token",
+        action="store_true",
+        help="Create the gateway secret in the keystore first if it does not exist yet.",
+    )
+    p_till_caddy.add_argument(
+        "--no-reload",
+        action="store_true",
+        help="Write the file only (first install, before Caddy is running).",
+    )
 
     b_branch = sub.add_parser("bootstrap-branch", help="Create the first branch.")
     b_branch.add_argument("--name", required=True)
@@ -1414,6 +1451,8 @@ def _dispatch(args: argparse.Namespace) -> int:  # noqa: C901 (flat CLI dispatch
     if args.command == "device-init":
         return _device_init(args.pgdata)
     if args.command == "pki":
+        if args.pki_command == "till-caddyfile":
+            return asyncio.run(_till_caddyfile(args))
         return _pki(args)
     if args.command == "bootstrap-branch":
         return asyncio.run(_bootstrap_branch(args.name))

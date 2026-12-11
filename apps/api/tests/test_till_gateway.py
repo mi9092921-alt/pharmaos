@@ -42,7 +42,6 @@ def test_till_gateway_proxies_the_web_app_only_for_allowed_tills(tmp_path) -> No
     conf = pki_service.till_caddyfile(
         _leaf(tmp_path),
         allowed_cidrs=["192.168.1.0/24", " 192.168.1.44 "],
-        gateway_token="gw-token-for-tests",
     )
     # the allowlist is the access model, trimmed and in order
     assert "@tills remote_ip 192.168.1.0/24 192.168.1.44" in conf
@@ -50,8 +49,10 @@ def test_till_gateway_proxies_the_web_app_only_for_allowed_tills(tmp_path) -> No
     assert "reverse_proxy 127.0.0.1:3000" in conf
     assert conf.count("reverse_proxy 127.0.0.1:8000") == 2  # health + health/ready
     assert "header_up X-PharmaOS-Till-Client {http.request.remote.host}" in conf
-    # the proof that the address came through this gateway, not a client header
-    assert "header_up X-PharmaOS-Gateway-Token gw-token-for-tests" in conf
+    # the proof that the address came through this gateway, not a client header.
+    # The value is a variable name, never the secret: the helper hands Caddy the
+    # secret in its environment, so nothing that can read this file can read it.
+    assert "header_up X-PharmaOS-Gateway-Token {env.PHARMAOS_GATEWAY_TOKEN}" in conf
     assert "header_up X-Forwarded-Proto https" in conf
     # anything off the allowlist falls through to the same 404 the mobile edge uses
     assert 'respond "Not found" 404' in conf
@@ -78,22 +79,38 @@ def test_till_gateway_is_off_by_default() -> None:
         database_url="postgresql://u:p@127.0.0.1:5432/db",
     )
     assert settings.till_gateway_enabled is False
-    assert settings.till_allowed_cidrs == ""
+    assert settings.till_caddyfile_path is None
+    assert settings.till_caddy_helper is None  # the installer has to put one there
 
 
-def test_till_gateway_refuses_to_be_written_without_the_gateway_secret(tmp_path) -> None:
-    """Without the secret the API would ignore every client address the
-    gateway sends, so the file is refused rather than written useless."""
-    with pytest.raises(pki_service.PkiError, match="gateway secret"):
-        pki_service.till_caddyfile(_leaf(tmp_path), allowed_cidrs=["192.168.1.0/24"])
+def test_the_generated_config_never_carries_the_secret_itself(tmp_path) -> None:
+    """The file names the variable; the value lives in the helper's environment.
+
+    This is the whole reason the secret is not an ACL problem: an installer that
+    wrote the literal back into the file would leave it readable by every account
+    on the box, and the API's secret check (services/till_gateway_service.py
+    secret_posture) is what catches that.
+    """
+    conf = pki_service.till_caddyfile(_leaf(tmp_path), allowed_cidrs=["192.168.1.0/24"])
+    header_lines = [line for line in conf.splitlines() if "X-PharmaOS-Gateway-Token" in line]
+    assert header_lines == ["\t\t\theader_up X-PharmaOS-Gateway-Token {env.PHARMAOS_GATEWAY_TOKEN}"]
+    # nothing else in the file looks like a value that could be the secret
+    assert "{env." in conf
+    assert "admin off" in conf
+
+
+def test_till_gateway_refuses_a_secret_variable_that_is_not_a_plain_name(tmp_path) -> None:
+    """The variable name is interpolated into the Caddyfile, so it is validated."""
+    with pytest.raises(pki_service.PkiError, match="environment name"):
+        pki_service.till_caddyfile(
+            _leaf(tmp_path), allowed_cidrs=["192.168.1.0/24"], gateway_token_env="{env.X} TOKEN"
+        )
 
 
 def test_the_two_gateways_default_to_different_ports(tmp_path) -> None:
     base = _leaf(tmp_path)
     mobile = pki_service.caddyfile(base)
-    till = pki_service.till_caddyfile(
-        base, allowed_cidrs=["192.168.1.0/24"], gateway_token="gw-token-for-tests"
-    )
+    till = pki_service.till_caddyfile(base, allowed_cidrs=["192.168.1.0/24"])
     assert ":8443 {" in mobile
     assert ":9443 {" in till
 

@@ -97,6 +97,12 @@ class AuditAction:
     # First-run setup (installer onboarding: the counter, its printer, the catalog)
     TILL_CREATED = "till.created"
     TILL_UPDATED = "till.updated"
+    # The gateway's allowlist was rewritten from the registry and reloaded: who
+    # was admitted at that moment, and whether the edge took it.
+    TILL_GATEWAY_APPLIED = "till.gateway_applied"
+    # LAN access for the whole device was turned on or off (the only supported
+    # way to serve nobody: every till address stops being admitted at the edge).
+    TILL_LAN_ACCESS_CHANGED = "till.lan_access_changed"
     PRINTER_TEST_PRINTED = "printer.test_printed"
     PRINTER_TEST_CONFIRMED = "printer.test_confirmed"
     CATALOG_IMPORT_JOB_STARTED = "catalog.import_job_started"

@@ -407,6 +407,22 @@ async def _apply_pending_restore_review() -> None:
         await apply_pending_restore_review(session, pgdata_dir)
 
 
+async def _reconcile_till_gateway() -> None:
+    """Regenerate the till gateway config from the registry at start-up.
+
+    Covers the crash window where the config was written and the gateway
+    reloaded, then the process died before the registry commit: the file is one
+    step ahead of the database, and the next start puts it back. Never fatal: a
+    device that cannot reach its gateway still has to boot.
+    """
+    from pharmaos_api.services import till_gateway_service
+
+    try:
+        await till_gateway_service.reconcile()
+    except Exception:  # noqa: BLE001 - never block boot on the gateway
+        logger.exception("could not reconcile the till gateway at boot")
+
+
 async def _close_interrupted_imports() -> None:
     """Fail catalog imports a stopped API left mid-flight.
 
@@ -432,6 +448,7 @@ async def _lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     await _run_boot_migrations()
     await _apply_pending_restore_review()
     await _close_interrupted_imports()
+    await _reconcile_till_gateway()
 
     # P4-M2: evaluate license at boot (fail-closed)
     await _boot_license_evaluation()

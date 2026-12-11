@@ -14,6 +14,7 @@ root key is only read by `issue-leaf`; the leaf key is only read by the gateway.
 import datetime as dt
 import json
 import os
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +24,13 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+#: The header the gateway stamps and the environment variable that carries its value.
+#: Defined once here so the config, the helper and the API cannot drift apart.
+GATEWAY_TOKEN_HEADER = "X-PharmaOS-Gateway-Token"  # noqa: S105 - a header name, not a secret
+GATEWAY_TOKEN_ENV = "PHARMAOS_GATEWAY_TOKEN"  # noqa: S105 - a variable name, not a secret
+
+_ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 ROOT_CN = "PharmaOS Root CA"
 ROOT_DAYS = 3650  # the anchor the phones pin: long-lived, offline, under SYSTEM
@@ -60,6 +68,23 @@ class PkiPaths:
 
 def paths(base: Path | str) -> PkiPaths:
     return PkiPaths(Path(base))
+
+
+def default_dir() -> Path:
+    """Where the pharmacy's keys live: ProgramData on Windows, /var/lib elsewhere.
+
+    Here rather than in the CLI because the till gateway generator needs the same
+    answer as the operator's commands: it reads the gateway leaf from this
+    directory, so both must resolve it the same way.
+    """
+    override = os.environ.get("PHARMAOS_PKI_DIR")
+    if override:
+        return Path(override)
+    # Windows spells it `ProgramData`; the lookup is case-insensitive there.
+    program_data = os.environ.get("ProgramData")  # noqa: SIM112
+    if os.name == "nt" and program_data:
+        return Path(program_data) / "PharmaOS" / "pki"
+    return Path("/var/lib/pharmaos/pki")
 
 
 def _write_private(path: Path, data: bytes) -> None:
@@ -296,7 +321,8 @@ def till_caddyfile(
     web_upstream: str = "127.0.0.1:3000",
     api_upstream: str = "127.0.0.1:8000",
     allowed_cidrs: Sequence[str] = (),
-    gateway_token: str = "",
+    gateway_token_env: str = GATEWAY_TOKEN_ENV,
+    serve_nobody: bool = False,
 ) -> str:
     """The multi-till gateway: same TLS terminator, a wider surface.
 
@@ -307,9 +333,13 @@ def till_caddyfile(
 
     ``allowed_cidrs`` is the whole access model of this phase: an address that
     is not on it falls through to the same 404 the mobile gateway gives the
-    admin surface. Revoking a till means removing its address and reloading
-    Caddy. An empty allowlist is refused rather than written, because a
+    admin surface. An empty allowlist is refused rather than written, because a
     gateway that lets everyone in is exactly what must not ship by accident.
+
+    ``serve_nobody`` is the one deliberate exception: an administrator turned LAN
+    access off for the device, so the edge admits no till at all while the local
+    device keeps working on loopback. It is a decision with its own audit row
+    (services/till_gateway_service.py), never the result of an empty registry.
 
     Every proxied request carries the client address Caddy saw and the gateway
     secret. That is what lets the API tell one till from another, since they all
@@ -319,69 +349,89 @@ def till_caddyfile(
     `header_up` replaces any value the client sent, so a forged token cannot
     ride along next to ours.
 
-    The token ends up in the generated file, so keep that file readable only by
-    the service account (0600). Rotating it means re-running this command with
-    the new secret and reloading Caddy.
+    The token itself never enters this file. The generated config names the
+    environment variable (``{env.PHARMAOS_GATEWAY_TOKEN}``) and the helper hands
+    Caddy the value in its environment, so no account that can read the config can
+    read the secret. Rotating it means re-running this command with the new secret
+    and reloading Caddy.
     """
     p = paths(base)
     if not p.leaf_chain.is_file():
         raise PkiError(f"no leaf in {p.base}: run `pki issue-leaf` first")
-    allow = [c.strip() for c in allowed_cidrs if c.strip()]
-    if not allow:
+    allow = [] if serve_nobody else [c.strip() for c in allowed_cidrs if c.strip()]
+    if not allow and not serve_nobody:
         raise PkiError(
             "refusing to write a till gateway with no allowed addresses: pass at "
             "least one --allow CIDR/IP (an empty allowlist would expose the counter "
-            "surface to every device on the LAN)"
+            "surface to every device on the LAN). Serving nobody is an explicit "
+            "administrator decision, not an empty list."
         )
-    token = gateway_token.strip()
-    if not token:
+    env_name = gateway_token_env.strip()
+    if not _ENV_NAME.match(env_name):
         raise PkiError(
-            "refusing to write a till gateway without the gateway secret: the API "
-            "would ignore every client address it sends (see "
-            "security/client_identity.py). Pass the value from the keystore "
-            "(TILL_GATEWAY_TOKEN)."
+            "refusing to write a till gateway whose secret variable is not a plain "
+            f"environment name: {gateway_token_env!r}"
         )
-    matcher = " ".join(allow)
-    return f"""# Generated by `pharmaos-api pki till-caddyfile` — PharmaOS multi-till gateway.
-# Opt-in: docs/multi-till-lan-design-ar.md. TLS is our own leaf; the API stays
-# on loopback and is only reached through the local web server.
-{{
-\tauto_https off
-\tadmin off
-}}
 
-{listen} {{
-\ttls {p.leaf_chain} {p.leaf_key}
-
-\t# Only registered tills get past the edge. Anything else is a 404.
-\t@tills remote_ip {matcher}
-
-\t# Health stays open for the installer's gate check (status only).
-\thandle /api/v1/health {{
-\t\treverse_proxy {api_upstream}
-\t}}
-\thandle /api/v1/health/ready {{
-\t\treverse_proxy {api_upstream}
-\t}}
-
-\thandle @tills {{
-\t\treverse_proxy {web_upstream} {{
-\t\t\t# The web server forwards /api/v1 to the loopback API itself, so this
-\t\t\t# header is the only record of which till a request came from.
-\t\t\theader_up X-PharmaOS-Till-Client {{http.request.remote.host}}
-\t\t\t# The proof that the address above came from this gateway. header_up
-\t\t\t# replaces whatever the client sent, so a forged token cannot ride
-\t\t\t# along next to ours.
-\t\t\theader_up X-PharmaOS-Gateway-Token {token}
-\t\t\theader_up X-Forwarded-Proto https
-\t\t}}
-\t}}
-
-\thandle {{
-\t\trespond "Not found" 404
-\t}}
-}}
-"""
+    lines = [
+        "# Generated by `pharmaos-api pki till-caddyfile` — PharmaOS multi-till gateway.",
+        "# Opt-in: docs/multi-till-lan-design-ar.md. TLS is our own leaf; the API stays",
+        "# on loopback and is only reached through the local web server.",
+        "{",
+        "\tauto_https off",
+        "\tadmin off",
+        "}",
+        "",
+        f"{listen} {{",
+        f"\ttls {p.leaf_chain} {p.leaf_key}",
+        "",
+    ]
+    if serve_nobody:
+        lines += [
+            "\t# LAN access is OFF by administrator decision: no till address is",
+            "\t# admitted, so every counter request is a 404. The local device keeps",
+            "\t# working on loopback, which never comes through here.",
+        ]
+    else:
+        lines += [
+            "\t# Only registered tills get past the edge. Anything else is a 404.",
+            f"\t@tills remote_ip {' '.join(allow)}",
+        ]
+    lines += [
+        "",
+        "\t# Health stays open for the installer's gate check (status only).",
+        "\thandle /api/v1/health {",
+        f"\t\treverse_proxy {api_upstream}",
+        "\t}",
+        "\thandle /api/v1/health/ready {",
+        f"\t\treverse_proxy {api_upstream}",
+        "\t}",
+    ]
+    if not serve_nobody:
+        lines += [
+            "",
+            "\thandle @tills {",
+            f"\t\treverse_proxy {web_upstream} {{",
+            "\t\t\t# The web server forwards /api/v1 to the loopback API itself, so this",
+            "\t\t\t# header is the only record of which till a request came from.",
+            "\t\t\theader_up X-PharmaOS-Till-Client {http.request.remote.host}",
+            "\t\t\t# The proof that the address above came from this gateway. header_up",
+            "\t\t\t# replaces whatever the client sent, so a forged token cannot ride",
+            "\t\t\t# along next to ours.",
+            f"\t\t\theader_up {GATEWAY_TOKEN_HEADER} {{env.{env_name}}}",
+            "\t\t\theader_up X-Forwarded-Proto https",
+            "\t\t}",
+            "\t}",
+        ]
+    lines += [
+        "",
+        "\thandle {",
+        '\t\trespond "Not found" 404',
+        "\t}",
+        "}",
+        "",
+    ]
+    return "\n".join(lines)
 
 
 def dumps(data: Any) -> str:

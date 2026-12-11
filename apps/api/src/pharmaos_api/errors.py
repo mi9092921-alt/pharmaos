@@ -118,6 +118,10 @@ class ErrorCode:
     # Mobile (R1) — plan Rev 5.9 §5.6. Append-only: nothing above is redefined.
     MOB_TOKEN_EXPIRED = "E-MOB-001"  # noqa: S105 - error code, not a secret
     MOB_PROOF_REJECTED = "E-MOB-002"
+
+    # Multi-till gateway: the registry change could not be made true at the edge
+    # (gateway off, no secret, no active till, or the gateway did not reload).
+    TILL_GATEWAY_FAILED = "E-TIL-001"
     MOB_DEVICE_NOT_APPROVED = "E-MOB-003"
     MOB_DEVICE_REVOKED = "E-MOB-004"
     MOB_NO_ACCESS = "E-MOB-005"

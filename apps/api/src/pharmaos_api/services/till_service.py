@@ -21,13 +21,15 @@ from __future__ import annotations
 
 import re
 import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
-from pharmaos_api.models import Branch, Till, TillPrinter, User
+from pharmaos_api.models import AuditLog, Branch, Till, TillPrinter, User
 from pharmaos_api.services import audit_service, till_printer_service
 
 #: The first till a fresh install creates. "كاشير 1" is what a one-counter
@@ -218,6 +220,7 @@ async def update(
     till_id: uuid.UUID,
     label: str | None = None,
     is_active: bool | None = None,
+    commit: bool = True,
 ) -> Till:
     till = await get(session, till_id)
     if till is None:
@@ -242,8 +245,12 @@ async def update(
         entity_id=till.id,
         metadata={"changes": changes},
     )
-    await session.commit()
-    await session.refresh(till)
+    # The router commits: a change that moves the gateway allowlist has to reach
+    # the edge first (services/till_gateway_service.py), and both land together.
+    await session.flush()
+    if commit:
+        await session.commit()
+        await session.refresh(till)
     return till
 
 
@@ -260,6 +267,33 @@ async def link_printer(session: AsyncSession, till: Till) -> None:
     if row is not None and row.till_id != till.id:
         row.till_id = till.id
         await session.flush()
+
+
+async def last_activity(
+    session: AsyncSession, addresses: Sequence[str], *, days: int = 30
+) -> dict[str, dict[str, str]]:
+    """When something was last audited from each till address, and what it was.
+
+    A till has no heartbeat, so this is the honest "last seen" the device has: the
+    newest audit row whose client address is the till's. Past the window it says
+    nothing, and the screen shows unknown rather than a stale guess.
+    """
+    wanted = [a for a in addresses if a]
+    if not wanted:
+        return {}
+    since = datetime.now(UTC) - timedelta(days=days)
+    host = func.host(AuditLog.ip_address)
+    rows = (
+        await session.execute(
+            select(host.label("address"), AuditLog.action, AuditLog.created_at)
+            .where(AuditLog.created_at >= since, host.in_(wanted))
+            .distinct(host)
+            .order_by(host, AuditLog.created_at.desc())
+        )
+    ).all()
+    return {
+        str(row.address): {"at": row.created_at.isoformat(), "action": row.action} for row in rows
+    }
 
 
 async def count(session: AsyncSession, *, branch_id: uuid.UUID | None = None) -> int:

@@ -3360,6 +3360,99 @@ export function createTill(input: { label?: string; branch_id?: string }) {
   });
 }
 
+/** The gateway state the till screen shows — computed by the API per request. */
+export interface TillGatewayStatus {
+  gateway: {
+    enabled: boolean;
+    listen: string | null;
+    web_upstream: string | null;
+    lan_access: 'on' | 'off';
+    lan_access_updated_at: string | null;
+  };
+  helper: {
+    path: string;
+    installed: boolean;
+    executable: boolean;
+    timeout_seconds: number;
+  };
+  config: {
+    path: string;
+    exists: boolean;
+    written_at: string | null;
+    /** allowlist = admits some, serve_nobody = no matcher at all, missing = never
+     * written, unreadable = there but we cannot read it (unknown, not healthy). */
+    mode: 'allowlist' | 'serve_nobody' | 'missing' | 'unreadable';
+    admits: string[] | null;
+  };
+  registry: {
+    admits: string[];
+    invalid: { code: string; address: string }[];
+  };
+  /** Where the gateway secret lives: ok = not on disk, too_open = a literal in a
+   * file other accounts can read, unknown = this device cannot tell (not a pass). */
+  secret: {
+    state: 'ok' | 'too_open' | 'unknown';
+    detail: string;
+    path: string | null;
+  };
+  divergence: {
+    state: 'in_sync' | 'diverged' | 'unknown' | 'gateway_off' | 'lan_access_off';
+    reason?: string;
+    admitted_not_in_registry: string[];
+    in_registry_not_admitted: string[];
+  };
+  last_apply: {
+    action: string;
+    at: string;
+    actor: string | null;
+    addresses: string[];
+    reloaded: boolean | null;
+    lan_access: boolean | null;
+  } | null;
+  /** What the helper last observed about the process it owns (facts, no judgment). */
+  process: {
+    known: boolean;
+    problem: string | null;
+    phase: 'running' | 'stopped' | 'failed' | null;
+    pid: number | null;
+    started_at: string | null;
+    config_sha256: string | null;
+    observed_at: string | null;
+    last_validation: { at: string; ok: boolean; detail: string | null } | null;
+    last_apply: { at: string; outcome: string; detail: string | null } | null;
+  };
+  /** The one word the screen leads with, derived by the API on this request. */
+  state: { name: 'RUNNING' | 'DEGRADED' | 'STOPPED' | 'UNKNOWN'; reason: string | null };
+  /** Why a change that moves the allowlist would be refused right now. */
+  change_blocked: string | null;
+  tills: TillStatusRow[];
+  counts: { total: number; active: number };
+}
+
+export interface TillStatusRow extends Till {
+  printer: { label: string | null; host: string; port: number } | null;
+  /** The newest audited activity from this address inside the window, or null. */
+  last_activity: { at: string; action: string } | null;
+}
+
+export function getTillStatus() {
+  return apiFetch<TillGatewayStatus>('/api/v1/tills/status');
+}
+
+export function updateTill(id: string, input: { label?: string; is_active?: boolean }) {
+  return apiFetch<Till>(`/api/v1/tills/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+export function setLanAccess(enabled: boolean) {
+  return apiFetch<{ enabled: boolean; addresses: string[]; reloaded: boolean }>(
+    '/api/v1/tills/lan-access',
+    { method: 'POST', body: JSON.stringify({ enabled }) },
+  );
+}
+
 export interface PrinterTarget {
   configured: boolean;
   host: string | null;

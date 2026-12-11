@@ -74,6 +74,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   },
   { href: '/users', labelKey: 'nav.users', permission: 'settings.users', ready: true },
   { href: '/settings', labelKey: 'nav.settings', permission: 'settings.view', ready: true },
+  // Multi-till (design §6-§7): the counters this device serves, and the
+  // gateway state computed for the request — never a stored badge.
+  { href: '/tills', labelKey: 'nav.tills', permission: 'settings.view', ready: true },
   // Mobile devices (plan §5.2): pairing and revocation live beside settings,
   // because approving a phone is a settings-level act, not a daily task.
   { href: '/devices', labelKey: 'nav.devices', permission: 'settings.edit', ready: true },

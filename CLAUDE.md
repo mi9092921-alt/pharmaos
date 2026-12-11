@@ -796,7 +796,8 @@ AUDITED_OPERATIONS = [
     # المزامنة
     'sync.conflict_resolved', 'sync.failed',
     # التِلات (بوابة الشبكة المحلية)
-    'till.registered', 'till.approved', 'till.revoked',
+    'till.created', 'till.updated', 'till.gateway_applied',
+    'till.lan_access_changed',  # إيقاف/تشغيل الوصول للتِلات على الشبكة
 ]
 ```
 

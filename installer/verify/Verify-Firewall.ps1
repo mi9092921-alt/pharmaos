@@ -9,7 +9,9 @@
 
 param(
     [string]$Root,
-    [string[]]$GatewayPorts = @('443', '8443'),
+    # 9443 is the till gateway (multi-till design §6): it only exists once the gateway
+    # is turned on, so it is a port to check, not a permanent open port.
+    [string[]]$GatewayPorts = @('443', '8443', '9443'),
     [string]$DatabasePort = '5432'
 )
 
