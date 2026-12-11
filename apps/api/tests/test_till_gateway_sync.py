@@ -97,12 +97,10 @@ def _install_helper(settings: Settings, *, exit_code: int = 0) -> Path:
     token_log = Path(str(log) + ".token")
     _write(
         helper,
-        "#!/bin/sh\n"
-        f'printf "%s\\n" "$*" >> "{log}"\n'
+        "#!/bin/sh\n" f'printf "%s\\n" "$*" >> "{log}"\n'
         # what the API handed the helper in its environment, so a test can prove
         # the secret travels there and not through the config file
-        f'printf "%s" "$PHARMAOS_GATEWAY_TOKEN" > "{token_log}"\n'
-        f"exit {exit_code}\n",
+        f'printf "%s" "$PHARMAOS_GATEWAY_TOKEN" > "{token_log}"\n' f"exit {exit_code}\n",
     )
     helper.chmod(0o755)
     return helper
@@ -831,5 +829,5 @@ async def test_the_helper_is_given_the_secret_in_its_environment(
     assert token not in _read(config)
     assert _mode(config) == 0o600
 
-    handed_over = Path(str(_reload_log(gateway)) + ".token").read_text(encoding="utf-8")
+    handed_over = _read(Path(str(_reload_log(gateway)) + ".token"))
     assert handed_over == token
