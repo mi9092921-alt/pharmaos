@@ -123,6 +123,39 @@ def arabic_mode(rendered: RenderedReceipt) -> str:
     return str(TextMode.PLAIN)
 
 
+#: EGP is the only currency a first install trades in today; the symbol is what
+#: the receipt prints next to an amount.
+_CURRENCY_SYMBOLS = {"EGP": "ج.م"}
+
+
+async def branch_template(session: Any) -> tuple[str | None, str | None, str]:
+    """The pharmacy name, branch name and currency symbol a receipt shows.
+
+    Shared by this device's own test print and by an admin testing another
+    counter's printer: both must render what a real sale renders, or the test
+    proves the wrong thing.
+    """
+    from sqlalchemy import select
+
+    from pharmaos_api.models import Branch, Settings
+
+    branch = (
+        await session.execute(
+            select(Branch).where(Branch.is_deleted.is_(False)).order_by(Branch.created_at).limit(1)
+        )
+    ).scalar_one_or_none()
+    if branch is None:
+        return None, None, "ج.م"
+    template = (
+        await session.execute(
+            select(Settings).where(Settings.branch_id == branch.id, Settings.is_deleted.is_(False))
+        )
+    ).scalar_one_or_none()
+    pharmacy_name = template.pharmacy_name if template is not None else None
+    symbol = _CURRENCY_SYMBOLS.get(branch.currency_code, branch.currency_code)
+    return pharmacy_name, branch.name, symbol
+
+
 async def send(
     rendered: RenderedReceipt, *, host: str, port: int, seconds: float
 ) -> dict[str, Any]:

@@ -384,7 +384,14 @@ async def test_a_healthy_device_reports_both_allowlists_and_the_last_apply(
 
     rows = {row["client_address"]: row for row in data["tills"]}
     assert set(rows) == {TILL_ONE, TILL_TWO}
-    assert rows[TILL_ONE]["printer"] == {"label": "كاشير 1", "host": "127.0.0.1", "port": 9100}
+    assert rows[TILL_ONE]["printer"] == {
+        "label": "كاشير 1",
+        "host": "127.0.0.1",
+        "port": 9100,
+        # The address the row itself carries, so the screen can say when a
+        # setting followed the counter through a renumbering.
+        "client_address": TILL_ONE,
+    }
     assert rows[TILL_TWO]["printer"] is None
     assert rows[TILL_ONE]["is_active"] is True
     assert rows[TILL_ONE]["code"] and rows[TILL_ONE]["label"]

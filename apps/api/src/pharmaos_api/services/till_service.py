@@ -220,6 +220,7 @@ async def update(
     till_id: uuid.UUID,
     label: str | None = None,
     is_active: bool | None = None,
+    address: str | None = None,
     commit: bool = True,
 ) -> Till:
     till = await get(session, till_id)
@@ -234,6 +235,36 @@ async def update(
     if is_active is not None and is_active != till.is_active:
         till.is_active = is_active
         changes["is_active"] = is_active
+    if address is not None:
+        key = till_printer_service.normalise_address(address)
+        if till_printer_service.reserved_address(key):
+            raise ApiError(
+                ErrorCode.VALIDATION_FAILED,
+                422,
+                message="That address is not a till: the app could not tell which counter it is.",
+            )
+        if key != till.client_address:
+            taken = await get_by_address(session, key)
+            if taken is not None and taken.id != till.id:
+                raise ApiError(
+                    ErrorCode.VALIDATION_FAILED,
+                    409,
+                    message="Another counter already has that address.",
+                )
+            # The printer belongs to the counter, not to the address: move it in
+            # the same transaction, or the counter loses its setting and the old
+            # address keeps pointing at a printer nobody is standing at.
+            row = await till_printer_service.get_by_till(session, till.id)
+            if row is not None:
+                stale = await till_printer_service.get(session, key)
+                if stale is not None and stale.id != row.id:
+                    stale.is_deleted = True
+                    stale.updated_by = actor.id
+                    await session.flush()
+                row.client_address = key
+                row.updated_by = actor.id
+            till.client_address = key
+            changes["client_address"] = key
     if not changes:
         return till
     till.updated_by = actor.id

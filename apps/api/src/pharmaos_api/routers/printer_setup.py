@@ -19,7 +19,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
@@ -27,7 +26,7 @@ from pharmaos_api.config import get_settings
 from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
-from pharmaos_api.models import Branch, Settings, User
+from pharmaos_api.models import User
 from pharmaos_api.security import client_identity
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import (
@@ -41,10 +40,6 @@ router = APIRouter(prefix="/api/v1/printer", tags=["printer-setup"])
 
 _view = Depends(require_permission("settings.view"))
 _edit = Depends(require_permission("settings.edit"))
-
-#: EGP is the only currency a first install trades in today; the symbol is what
-#: the receipt prints next to an amount.
-_CURRENCY_SYMBOLS = {"EGP": "ج.م"}
 
 
 class PrinterIn(BaseModel):
@@ -74,7 +69,7 @@ async def _target(session: AsyncSession) -> dict[str, Any]:
     cfg = get_settings()
     address = client_identity.effective_address()
     if address and not till_printer_service.reserved_address(address):
-        row = await till_printer_service.get(session, address)
+        row = await till_printer_service.for_address(session, address)
         if row is not None:
             return {
                 "configured": True,
@@ -93,22 +88,12 @@ async def _target(session: AsyncSession) -> dict[str, Any]:
 
 
 async def _branch_template(session: AsyncSession) -> tuple[str | None, str | None, str]:
-    """The pharmacy name, branch name and currency symbol the receipt shows."""
-    branch = (
-        await session.execute(
-            select(Branch).where(Branch.is_deleted.is_(False)).order_by(Branch.created_at).limit(1)
-        )
-    ).scalar_one_or_none()
-    if branch is None:
-        return None, None, "ج.م"
-    template = (
-        await session.execute(
-            select(Settings).where(Settings.branch_id == branch.id, Settings.is_deleted.is_(False))
-        )
-    ).scalar_one_or_none()
-    pharmacy_name = template.pharmacy_name if template is not None else None
-    symbol = _CURRENCY_SYMBOLS.get(branch.currency_code, branch.currency_code)
-    return pharmacy_name, branch.name, symbol
+    """The pharmacy name, branch name and currency symbol the receipt shows.
+
+    Shared with the admin's test of another counter's printer, so both render the
+    same receipt a sale renders.
+    """
+    return await printer_test_service.branch_template(session)
 
 
 @router.get("", dependencies=[_view])

@@ -26,7 +26,7 @@ from pharmaos_api.main import create_app
 from pharmaos_api.models import Branch, Invoice, User
 from pharmaos_api.printing.escpos import INIT
 from pharmaos_api.security import client_identity, keystore
-from pharmaos_api.services import till_printer_service
+from pharmaos_api.services import till_printer_service, till_service
 from tests.test_printing_m9 import (  # noqa: F401  (fixtures used by name)
     _full_settings,
     _login,
@@ -395,3 +395,155 @@ async def test_no_till_context_means_the_device_default() -> None:
     """The seam is per request: no context ⇒ the plain .env settings."""
     assert till_printer_service.target(None) is None
     assert get_settings().printer_host is None
+
+
+# ---------------------------------------------------------------------------
+# the setting follows the counter, not the address
+# ---------------------------------------------------------------------------
+
+
+async def test_a_repointed_till_keeps_its_printer_and_the_old_address_lets_go(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    branch: Branch,
+    cashier: User,
+    seeded_user: dict[str, str],
+    two_printers: tuple[FakePrinter, FakePrinter],
+) -> None:
+    """The router renumbers the second counter; nothing has to be retyped.
+
+    Before this the counter lost its printer and the address it left behind kept
+    a row pointing at a printer nobody was standing at, so the next till given
+    that address printed on the wrong paper.
+    """
+    first, second = two_printers
+    invoice = await _ready_invoice(db_session, branch, cashier)
+    csrf = await _admin_login(client, seeded_user)
+    till, _created = await till_service.create(
+        session=db_session, actor=cashier, branch_id=branch.id, address=TILL_TWO, label="كاشير 2"
+    )
+    saved = await client.put(
+        f"/api/v1/till-printers/{TILL_TWO}",
+        headers={"X-CSRF-Token": csrf},
+        json={"printer_host": "127.0.0.1", "printer_port": second.port},
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["data"]["till_id"] == str(till.id)
+
+    moved = "192.168.1.77"
+    repointed = await client.patch(
+        f"/api/v1/tills/{till.id}",
+        headers={"X-CSRF-Token": csrf},
+        json={"client_address": moved},
+    )
+    assert repointed.status_code == 200, repointed.text
+    assert repointed.json()["data"]["client_address"] == moved
+    # The row moved with the counter, and the address it left behind resolves to
+    # nothing at all.
+    row = await till_printer_service.for_address(db_session, moved)
+    assert row is not None and row.printer_port == second.port
+    assert row.client_address == moved
+    assert await till_printer_service.for_address(db_session, TILL_TWO) is None
+
+    # And a sale from the counter's new address prints on its own printer.
+    sale_csrf = await _login(client, await _seed_role_user(db_session, "cashier"))
+    token = keystore.ensure_till_gateway_token()
+    r = await client.post(
+        f"/api/v1/pos/invoices/{invoice.id}/print",
+        headers={
+            "X-CSRF-Token": sale_csrf,
+            client_identity.GATEWAY_TOKEN_HEADER: token,
+            client_identity.TILL_CLIENT_HEADER: moved,
+        },
+        json={},
+    )
+    assert r.status_code == 200, r.text
+    await asyncio.wait_for(second.got_payload.wait(), timeout=5)
+    assert invoice.invoice_number.encode() in second.received
+    assert first.received == b""
+
+
+async def test_repointing_a_till_onto_a_taken_address_is_refused(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    branch: Branch,
+    cashier: User,
+    seeded_user: dict[str, str],
+) -> None:
+    csrf = await _admin_login(client, seeded_user)
+    first, _ = await till_service.create(
+        session=db_session, actor=cashier, branch_id=branch.id, address="192.168.1.50"
+    )
+    await till_service.create(
+        session=db_session, actor=cashier, branch_id=branch.id, address="192.168.1.51"
+    )
+    refused = await client.patch(
+        f"/api/v1/tills/{first.id}",
+        headers={"X-CSRF-Token": csrf},
+        json={"client_address": "192.168.1.51"},
+    )
+    assert refused.status_code == 409, refused.text
+
+
+# ---------------------------------------------------------------------------
+# proving a printer an admin is not standing next to
+# ---------------------------------------------------------------------------
+
+
+async def test_an_admin_can_print_a_test_on_a_chosen_tills_printer(
+    client: httpx.AsyncClient,
+    seeded_user: dict[str, str],
+    two_printers: tuple[FakePrinter, FakePrinter],
+) -> None:
+    first, second = two_printers
+    csrf = await _admin_login(client, seeded_user)
+    await client.put(
+        f"/api/v1/till-printers/{TILL_TWO}",
+        headers={"X-CSRF-Token": csrf},
+        json={"printer_host": "127.0.0.1", "printer_port": second.port},
+    )
+    r = await client.post(f"/api/v1/till-printers/{TILL_TWO}/test", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    assert data["sent"] is True and data["bytes"] > 0
+    # A real receipt: no character may have been dropped for want of a glyph.
+    assert data["unsupported_chars"] == 0
+    assert data["arabic_mode"] in {"raster", "codepage_1256", "native_utf8", "plain"}
+    await asyncio.wait_for(second.got_payload.wait(), timeout=5)
+    assert bytes(second.received).startswith(INIT)
+    assert first.received == b""
+
+
+async def test_a_printer_that_does_not_answer_is_not_green(
+    client: httpx.AsyncClient, seeded_user: dict[str, str]
+) -> None:
+    csrf = await _admin_login(client, seeded_user)
+    await client.put(
+        f"/api/v1/till-printers/{TILL_TWO}",
+        headers={"X-CSRF-Token": csrf},
+        json={"printer_host": "127.0.0.1", "printer_port": 1},
+    )
+    r = await client.post(f"/api/v1/till-printers/{TILL_TWO}/test", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 503, r.text
+
+
+async def test_testing_a_till_with_no_printer_says_so(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    csrf = await _login(client, await _seed_role_user(db_session, "super_admin"))
+    r = await client.post(f"/api/v1/till-printers/{TILL_TWO}/test", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 422, r.text
+
+
+async def test_testing_a_till_printer_needs_settings_edit_and_csrf(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    cashier_csrf = await _login(client, await _seed_role_user(db_session, "cashier"))
+    refused = await client.post(
+        f"/api/v1/till-printers/{TILL_TWO}/test", headers={"X-CSRF-Token": cashier_csrf}
+    )
+    assert refused.status_code == 403
+
+    await _login(client, await _seed_role_user(db_session, "super_admin"))
+    no_csrf = await client.post(f"/api/v1/till-printers/{TILL_TWO}/test")
+    assert no_csrf.status_code == 403

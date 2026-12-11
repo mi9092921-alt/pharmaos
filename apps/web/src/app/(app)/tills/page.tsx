@@ -35,17 +35,22 @@ import { useState } from 'react';
 
 import { RequirePermission } from '@/components/require-permission';
 import {
+  clearTillPrinter,
   createTill,
   getTillStatus,
   listBranches,
   setLanAccess,
+  setTillPrinter,
+  testTillPrinter,
   updateTill,
   type TillGatewayStatus,
+  type TillPrinterTestResult,
   type TillStatusRow,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { formatDateTime } from '@/lib/format';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
+import { canTestPrinter, printerMovedFrom, testVerdict } from '@/lib/till-printer';
 import { toast } from '@/lib/toast-store';
 import {
   admittedCount,
@@ -264,6 +269,14 @@ function TillsScreen() {
   const [editLabel, setEditLabel] = useState('');
   const [deactivateTarget, setDeactivateTarget] = useState<TillStatusRow | null>(null);
   const [lanConfirm, setLanConfirm] = useState(false);
+  // The printer editor. One till at a time, opened from that till's row.
+  const [printerTarget, setPrinterTarget] = useState<TillStatusRow | null>(null);
+  const [printerHost, setPrinterHost] = useState('');
+  const [printerPort, setPrinterPort] = useState('9100');
+  const [printerLabel, setPrinterLabel] = useState('');
+  const [printerClearConfirm, setPrinterClearConfirm] = useState(false);
+  const [printerTest, setPrinterTest] = useState<TillPrinterTestResult | null>(null);
+  const [editAddress, setEditAddress] = useState('');
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['tills', 'status'] });
 
@@ -284,13 +297,71 @@ function TillsScreen() {
   });
 
   const editMut = useMutation({
-    mutationFn: () => updateTill(editTarget!.id, { label: editLabel.trim() }),
-    onSuccess: () => {
+    mutationFn: () =>
+      updateTill(editTarget!.id, {
+        label: editLabel.trim(),
+        // Only sent when it changed: re-pointing a counter re-syncs the gateway
+        // allowlist, and there is no reason to touch the edge for a rename.
+        ...(editAddress.trim() && editAddress.trim() !== editTarget!.client_address
+          ? { client_address: editAddress.trim() }
+          : {}),
+      }),
+    onSuccess: (_data, _vars) => {
+      const moved = editAddress.trim() && editAddress.trim() !== editTarget?.client_address;
       setEditTarget(null);
-      toast.success(t('tills.saved_ok'));
+      toast.success(t(moved ? 'tills.address_updated' : 'tills.saved_ok'));
       void refresh();
     },
     onError: (e) => toast.error(formatApiErrorMessage(e)),
+  });
+
+  const openPrinter = (till: TillStatusRow) => {
+    setPrinterTarget(till);
+    setPrinterHost(till.printer?.host ?? '');
+    setPrinterPort(String(till.printer?.port ?? 9100));
+    setPrinterLabel(till.printer?.label ?? '');
+    setPrinterTest(null);
+  };
+
+  const printerMut = useMutation({
+    mutationFn: () =>
+      setTillPrinter(printerTarget!.client_address, {
+        printer_host: printerHost.trim(),
+        printer_port: Number(printerPort) || 9100,
+        label: printerLabel.trim() || null,
+      }),
+    onSuccess: () => {
+      setPrinterTarget(null);
+      toast.success(t('tills.printer_saved'));
+      void refresh();
+    },
+    onError: (e) => toast.error(formatApiErrorMessage(e)),
+  });
+
+  const printerClearMut = useMutation({
+    mutationFn: () => clearTillPrinter(printerTarget!.client_address),
+    onSuccess: () => {
+      setPrinterClearConfirm(false);
+      setPrinterTarget(null);
+      toast.success(t('tills.printer_cleared'));
+      void refresh();
+    },
+    onError: (e) => {
+      setPrinterClearConfirm(false);
+      toast.error(formatApiErrorMessage(e));
+    },
+  });
+
+  const printerTestMut = useMutation({
+    mutationFn: () => testTillPrinter(printerTarget!.client_address),
+    onSuccess: (result) => {
+      setPrinterTest(result);
+      toast.success(t('tills.printer_test_ok', { bytes: String(result.bytes) }));
+    },
+    onError: (e) => {
+      setPrinterTest(null);
+      toast.error(formatApiErrorMessage(e));
+    },
   });
 
   const activeMut = useMutation({
@@ -557,12 +628,28 @@ function TillsScreen() {
                         <EdgeBadge state={edgeStateOf(status, till)} />
                       </td>
                       <td className="p-2 text-xs">
-                        {till.printer
-                          ? t('tills.printer_value', {
-                              host: till.printer.host,
-                              port: till.printer.port,
-                            })
-                          : t('tills.printer_unset')}
+                        <div className="flex flex-col gap-1">
+                          <span dir="ltr">
+                            {till.printer
+                              ? t('tills.printer_value', {
+                                  host: till.printer.host,
+                                  port: till.printer.port,
+                                })
+                              : t('tills.printer_unset')}
+                          </span>
+                          {printerMovedFrom(till.printer, till.client_address) ? (
+                            <span className="text-[11px] text-slate-500">
+                              {t('tills.printer_moved', {
+                                address: printerMovedFrom(till.printer, till.client_address) ?? '',
+                              })}
+                            </span>
+                          ) : null}
+                          {canEdit ? (
+                            <Button size="sm" variant="outline" onClick={() => openPrinter(till)}>
+                              {t('tills.printer_action')}
+                            </Button>
+                          ) : null}
+                        </div>
                       </td>
                       <td className="p-2 text-xs">
                         {till.last_activity
@@ -580,6 +667,7 @@ function TillsScreen() {
                               onClick={() => {
                                 setEditTarget(till);
                                 setEditLabel(till.label);
+                                setEditAddress(till.client_address);
                               }}
                             >
                               {t('tills.edit')}
@@ -665,6 +753,17 @@ function TillsScreen() {
               maxLength={60}
             />
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="till-edit-address">{t('tills.edit_address')}</Label>
+            <Input
+              id="till-edit-address"
+              value={editAddress}
+              onChange={(e) => setEditAddress(e.target.value)}
+              dir="ltr"
+              maxLength={64}
+            />
+            <p className="text-xs text-slate-500">{t('tills.edit_address_hint')}</p>
+          </div>
           <div className="flex justify-end gap-2 border-t border-border pt-4">
             <Button variant="outline" onClick={() => setEditTarget(null)}>
               {t('tills.cancel')}
@@ -678,6 +777,106 @@ function TillsScreen() {
           </div>
         </div>
       </Modal>
+
+      <Modal
+        open={printerTarget !== null}
+        onClose={() => setPrinterTarget(null)}
+        title={t('tills.printer_title', { label: printerTarget?.label ?? '' })}
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">{t('tills.printer_hint')}</p>
+          <div className="space-y-2">
+            <Label htmlFor="printer-host">{t('tills.printer_host')}</Label>
+            <Input
+              id="printer-host"
+              value={printerHost}
+              onChange={(e) => setPrinterHost(e.target.value)}
+              dir="ltr"
+              maxLength={255}
+              placeholder="192.168.1.60"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="printer-port">{t('tills.printer_port')}</Label>
+              <Input
+                id="printer-port"
+                value={printerPort}
+                onChange={(e) => setPrinterPort(e.target.value)}
+                dir="ltr"
+                inputMode="numeric"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="printer-label">{t('tills.printer_label')}</Label>
+              <Input
+                id="printer-label"
+                value={printerLabel}
+                onChange={(e) => setPrinterLabel(e.target.value)}
+                maxLength={60}
+              />
+            </div>
+          </div>
+          <p className="text-xs text-slate-500">
+            {status?.device_default.printer_host
+              ? `${t('tills.printer_device_default')}: ${status.device_default.printer_host}:${status.device_default.printer_port}`
+              : t('tills.printer_device_default_unset')}
+          </p>
+          <p className="text-xs text-slate-500">{t('tills.printer_discovery_note')}</p>
+          {printerTest ? (
+            <div className="space-y-1 rounded-md border border-border p-3 text-xs">
+              <p className="font-medium">
+                {t('tills.printer_test_ok', { bytes: String(printerTest.bytes) })}
+              </p>
+              {testVerdict(printerTest) === 'boxes' ? (
+                <p className="text-amber-700">
+                  {t('tills.printer_test_boxes', { count: String(printerTest.unsupported_chars) })}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {!printerHost.trim() ? (
+            <p className="text-xs text-slate-500">{t('tills.printer_need_host')}</p>
+          ) : null}
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
+            {canTestPrinter(printerTarget?.printer) ? (
+              <Button
+                variant="outline"
+                disabled={printerTestMut.isPending}
+                onClick={() => printerTestMut.mutate()}
+              >
+                {printerTestMut.isPending ? t('tills.printer_testing') : t('tills.printer_test')}
+              </Button>
+            ) : null}
+            {printerTarget?.printer ? (
+              <Button variant="outline" onClick={() => setPrinterClearConfirm(true)}>
+                {t('tills.printer_clear')}
+              </Button>
+            ) : null}
+            <Button variant="outline" onClick={() => setPrinterTarget(null)}>
+              {t('tills.cancel')}
+            </Button>
+            <Button
+              disabled={printerMut.isPending || !printerHost.trim()}
+              onClick={() => printerMut.mutate()}
+            >
+              {printerMut.isPending ? t('tills.saving') : t('common.save')}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={printerClearConfirm}
+        onClose={() => setPrinterClearConfirm(false)}
+        onConfirm={() => printerClearMut.mutate()}
+        title={t('tills.printer_clear_title', { label: printerTarget?.label ?? '' })}
+        message={t('tills.printer_clear_body')}
+        confirmLabel={t('tills.printer_clear')}
+        cancelLabel={t('tills.cancel')}
+        pending={printerClearMut.isPending}
+        danger
+      />
 
       <ConfirmDialog
         open={deactivateTarget !== null}

@@ -94,6 +94,7 @@ function status(overrides: Partial<TillGatewayStatus> = {}): TillGatewayStatus {
     change_blocked: null,
     tills: [till()],
     counts: { total: 1, active: 1 },
+    device_default: { printer_host: null, printer_port: 9100 },
   };
   return { ...base, ...overrides };
 }

@@ -20,6 +20,8 @@ pharmacy router is the operational answer, same as the till gateway's allowlist)
 """
 
 import re
+import uuid
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -65,6 +67,42 @@ def target(printer: TillPrinter | None) -> PrinterTarget | None:
     )
 
 
+async def get_by_till(session: AsyncSession, till_id: uuid.UUID) -> TillPrinter | None:
+    """The printer of one registered counter, whatever address it has today."""
+    return (
+        await session.execute(
+            select(TillPrinter).where(
+                TillPrinter.till_id == till_id, TillPrinter.is_deleted.is_(False)
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def _registered_till(session: AsyncSession, address: str) -> Any:
+    """The counter registered at this address, if any (a local import: the
+    registry service imports this module for its address rules)."""
+    from pharmaos_api.services import till_service
+
+    return await till_service.get_by_address(session, address)
+
+
+async def for_address(session: AsyncSession, address: str) -> TillPrinter | None:
+    """The printer for the counter at this address — the registry link first.
+
+    The address is the part that moves: a counter the router renumbers keeps its
+    printer, and the address it left behind stops pointing at it. Without the
+    link, a renumbered counter prints on whatever printer the old address now
+    belongs to, which is the wrong-counter failure this milestone closes.
+    """
+    key = normalise_address(address)
+    till = await _registered_till(session, key)
+    if till is not None:
+        row = await get_by_till(session, till.id)
+        if row is not None:
+            return row
+    return await get(session, key)
+
+
 async def get(session: AsyncSession, address: str) -> TillPrinter | None:
     key = normalise_address(address)
     return (
@@ -99,10 +137,18 @@ async def set_for(
     label: str | None = None,
     actor: User,
 ) -> TillPrinter:
-    """Create or replace one till's printer. Idempotent — the row is the setting."""
+    """Create or replace one till's printer. Idempotent — the row is the setting.
+
+    The counter is looked up first: a till that already has a printer row keeps
+    that row (and its address follows the counter), so renumbering a till moves
+    its setting with it instead of leaving a row behind on the old address.
+    """
     key = normalise_address(address)
     printer_host, printer_port = _validate_target(host, port)
-    row = await get(session, key)
+    till = await _registered_till(session, key)
+    row = await get_by_till(session, till.id) if till is not None else None
+    if row is None:
+        row = await get(session, key)
     if row is None:
         row = TillPrinter(
             client_address=key,
@@ -119,6 +165,17 @@ async def set_for(
         if label is not None:
             row.label = label.strip() or None
         row.updated_by = actor.id
+    if till is not None:
+        # One live printer per address and one per counter: a row still sitting
+        # on this address for a different counter can only misroute, so it is
+        # released (recorded, not erased).
+        stale = await get(session, key)
+        if stale is not None and stale.id != row.id:
+            stale.is_deleted = True
+            stale.updated_by = actor.id
+            await session.flush()
+        row.till_id = till.id
+        row.client_address = key
     await session.flush()
     await audit_service.record(
         session,
@@ -141,7 +198,7 @@ async def set_for(
 async def clear_for(session: AsyncSession, *, address: str, actor: User) -> bool:
     """Drop a till's printer so it falls back to the device default."""
     key = normalise_address(address)
-    row = await get(session, key)
+    row = await for_address(session, key)
     if row is None:
         return False
     row.is_deleted = True

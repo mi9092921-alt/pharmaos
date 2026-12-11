@@ -471,7 +471,7 @@ class TillPrinterMiddleware:
             try:
                 async with get_session_factory()() as session:
                     target = till_printer_service.target(
-                        await till_printer_service.get(session, identity.address)
+                        await till_printer_service.for_address(session, identity.address)
                     )
             except Exception:  # a settings read must never break a sale
                 logger.exception("till printer lookup failed — using the device printer")

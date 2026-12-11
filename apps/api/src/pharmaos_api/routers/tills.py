@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.config import get_settings
 from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
@@ -47,7 +48,15 @@ def _branch_uuid(value: str) -> uuid.UUID:
 def _printer_row(printer: TillPrinter | None) -> dict[str, Any] | None:
     if printer is None:
         return None
-    return {"label": printer.label, "host": printer.printer_host, "port": printer.printer_port}
+    return {
+        "label": printer.label,
+        "host": printer.printer_host,
+        "port": printer.printer_port,
+        # The address the row itself carries: when it differs from the till's, the
+        # setting followed the counter through a renumbering and the screen can
+        # say so instead of showing a mystery.
+        "client_address": printer.client_address,
+    }
 
 
 def _row(till: Till) -> dict[str, Any]:
@@ -116,6 +125,10 @@ class TillIn(BaseModel):
 class TillPatch(BaseModel):
     label: str | None = Field(default=None, max_length=60)
     is_active: bool | None = None
+    #: Re-point the counter after the router gave it a new address. The printer
+    #: follows the counter (services/till_service.update), and the gateway
+    #: allowlist is re-synced from the registry by the router.
+    client_address: str | None = Field(default=None, max_length=64)
 
 
 class LanAccessIn(BaseModel):
@@ -156,14 +169,16 @@ async def till_status(session: AsyncSession = Depends(get_session)) -> dict[str,
     """
     status = await till_gateway_service.status(session)
     tills = await till_service.list_all(session)
-    printers = {
-        printer.client_address: printer for printer in await till_printer_service.list_all(session)
-    }
+    rows = await till_printer_service.list_all(session)
+    # The registry link answers first: a counter keeps its printer when its
+    # address changes, and the address it left behind stops pointing at it.
+    by_till = {printer.till_id: printer for printer in rows if printer.till_id is not None}
+    by_address = {printer.client_address: printer for printer in rows}
     activity = await till_service.last_activity(session, [till.client_address for till in tills])
     status["tills"] = [
         {
             **_row(till),
-            "printer": _printer_row(printers.get(till.client_address)),
+            "printer": _printer_row(by_till.get(till.id) or by_address.get(till.client_address)),
             "last_activity": activity.get(till.client_address),
         }
         for till in tills
@@ -171,6 +186,13 @@ async def till_status(session: AsyncSession = Depends(get_session)) -> dict[str,
     status["counts"] = {
         "total": len(tills),
         "active": sum(1 for till in tills if till.is_active),
+    }
+    # What a counter with no printer row of its own prints on, so the editor can
+    # say it instead of leaving the fallback a mystery.
+    cfg = get_settings()
+    status["device_default"] = {
+        "printer_host": cfg.printer_host,
+        "printer_port": cfg.printer_port,
     }
     return success_envelope(status)
 
@@ -231,6 +253,7 @@ async def update_till(
         till_id=till_uuid,
         label=body.label,
         is_active=body.is_active,
+        address=body.client_address,
         commit=False,
     )
     state = await _apply_gateway(session, user)

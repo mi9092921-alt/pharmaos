@@ -2047,6 +2047,37 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'tills.edge_unknown': 'غير معروف',
     'tills.printer_unset': 'لم تُضبط',
     'tills.printer_value': '{host}:{port}',
+    'tills.printer_action': 'ضبط الطابعة',
+    'tills.printer_title': 'طابعة {label}',
+    'tills.printer_hint':
+      'الإعداد بيتحفظ للتل دي لوحدها في الداتابيز وبيعيش بعد إعادة التشغيل. لو مسحت الإعداد، التل دي ترجع تطبع على طابعة الجهاز الافتراضية.',
+    'tills.printer_host': 'عنوان الطابعة على الشبكة',
+    'tills.printer_port': 'المنفذ',
+    'tills.printer_label': 'اسم للطابعة (اختياري)',
+    'tills.printer_saved': 'تم حفظ طابعة الكاشير',
+    'tills.printer_need_host': 'اكتب عنوان الطابعة الأول.',
+    'tills.printer_clear': 'مسح الإعداد',
+    'tills.printer_clear_title': 'مسح طابعة {label}',
+    'tills.printer_clear_body':
+      'التل دي هترجع تطبع على الطابعة الافتراضية للجهاز، وده بيأثر على كل الأوراق الجاية منها.',
+    'tills.printer_cleared': 'تم مسح إعداد الطابعة',
+    'tills.printer_test': 'طباعة ورقة تجربة',
+    'tills.printer_testing': 'جاري الإرسال…',
+    'tills.printer_test_ok':
+      'الطابعة استلمت {bytes} بايت. الورقة لازم تخرج بالعربي سليم — لو ما خرجتش أو الحروف بايظة، الطابعة مش جاهزة.',
+    'tills.printer_test_boxes':
+      'الورقة ناقصة: {count} حرف مش موجود في الطابعة، وبيطبع مربعات مكانه.',
+    'tills.printer_test_send_failed': 'الطابعة مردتش. اتأكد إنها شغالة وعلى نفس الشبكة.',
+    'tills.printer_device_default': 'الافتراضية للجهاز',
+    'tills.printer_device_default_unset': 'مفيش طابعة افتراضية مضبوطة للجهاز',
+    'tills.printer_discovery_note':
+      'البحث التلقائي عن الطابعات بيشتغل من التل نفسها بس، لأن كل جهاز بيشوف شبكته هو. من هنا اكتب العنوان اللي على ملصق الطابعة.',
+    'tills.printer_moved': 'الإعداد ده اتحرك مع التل من العنوان {address}',
+    'tills.edit_address': 'عنوان الجهاز',
+    'tills.edit_address_hint':
+      'لو الراوتر إدا التل دي عنوان جديد، اكتبه هنا: الطابعة تتحرك مع التل، والعنوان القديم يتفك.',
+    'tills.edit_address_taken': 'العنوان ده مسجل لكاشير تانية.',
+    'tills.address_updated': 'تم تحديث عنوان الكاشير',
     'tills.last_seen_value': '{at}',
     'tills.add': 'إضافة كاشير',
     'tills.add_title': 'كاشير جديد',
@@ -4135,6 +4166,38 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'tills.edge_unknown': 'Unknown',
     'tills.printer_unset': 'Not set',
     'tills.printer_value': '{host}:{port}',
+    'tills.printer_action': 'Set printer',
+    'tills.printer_title': 'Printer for {label}',
+    'tills.printer_hint':
+      'Saved for this counter on its own and kept across restarts. Clearing it puts this counter back on the device default printer.',
+    'tills.printer_host': 'Printer address on the network',
+    'tills.printer_port': 'Port',
+    'tills.printer_label': 'Name for this printer (optional)',
+    'tills.printer_saved': 'Counter printer saved',
+    'tills.printer_need_host': 'Enter the printer address first.',
+    'tills.printer_clear': 'Clear',
+    'tills.printer_clear_title': 'Clear the printer for {label}',
+    'tills.printer_clear_body':
+      'This counter goes back to the device default printer, for every receipt after it.',
+    'tills.printer_cleared': 'Counter printer cleared',
+    'tills.printer_test': 'Print a test receipt',
+    'tills.printer_testing': 'Sending…',
+    'tills.printer_test_ok':
+      'The printer took {bytes} bytes. The paper must come out with Arabic intact; if nothing came out or the letters are broken, it is not ready.',
+    'tills.printer_test_boxes':
+      'The paper is incomplete: {count} characters are missing from the printer and print as boxes.',
+    'tills.printer_test_send_failed':
+      'The printer did not answer. Check it is on and on this network.',
+    'tills.printer_device_default': 'Device default',
+    'tills.printer_device_default_unset': 'No default printer is set for this device',
+    'tills.printer_discovery_note':
+      'Automatic discovery runs on the till itself only, because each machine sees its own network. Here you enter the address on the printer label.',
+    'tills.printer_moved': 'This setting followed the counter from {address}',
+    'tills.edit_address': 'Device address',
+    'tills.edit_address_hint':
+      'If the router gave this counter a new address, enter it here: the printer moves with the counter and the old address is released.',
+    'tills.edit_address_taken': 'Another counter already has that address.',
+    'tills.address_updated': 'Counter address updated',
     'tills.last_seen_value': '{at}',
     'tills.add': 'Add a till',
     'tills.add_title': 'New till',

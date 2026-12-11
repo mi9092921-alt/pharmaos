@@ -3427,10 +3427,19 @@ export interface TillGatewayStatus {
   change_blocked: string | null;
   tills: TillStatusRow[];
   counts: { total: number; active: number };
+  /** The printer a counter with no row of its own falls back to. */
+  device_default: { printer_host: string | null; printer_port: number };
 }
 
 export interface TillStatusRow extends Till {
-  printer: { label: string | null; host: string; port: number } | null;
+  printer: {
+    label: string | null;
+    host: string;
+    port: number;
+    /** The address the printer row itself carries. When it differs from the
+     *  till's, the setting followed the counter through a renumbering. */
+    client_address: string;
+  } | null;
   /** The newest audited activity from this address inside the window, or null. */
   last_activity: { at: string; action: string } | null;
 }
@@ -3439,11 +3448,74 @@ export function getTillStatus() {
   return apiFetch<TillGatewayStatus>('/api/v1/tills/status');
 }
 
-export function updateTill(id: string, input: { label?: string; is_active?: boolean }) {
+export function updateTill(
+  id: string,
+  input: { label?: string; is_active?: boolean; client_address?: string },
+) {
   return apiFetch<Till>(`/api/v1/tills/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(input),
   });
+}
+
+// ---- Per-till printer (docs/multi-till-lan-design-ar.md §7.4) -------------
+// The setting belongs to the counter. `client_address` in the list is the
+// address the row carries, `till_id` is the counter it is linked to.
+
+export interface TillPrinterItem {
+  client_address: string;
+  till_id: string | null;
+  label: string | null;
+  printer_host: string;
+  printer_port: number;
+  updated_at: string | null;
+}
+
+export interface TillPrinterList {
+  client_address: string;
+  device_default: { printer_host: string | null; printer_port: number };
+  items: TillPrinterItem[];
+}
+
+export interface TillPrinterTestResult {
+  sent: boolean;
+  client_address: string;
+  host: string;
+  port: number;
+  bytes: number;
+  seconds: number;
+  /** How Arabic reached the paper: raster (we drew it), or a firmware codepage. */
+  arabic_mode: string;
+  /** Characters with no glyph print as boxes, so the paper is not right. */
+  unsupported_chars: number;
+}
+
+export function listTillPrinters() {
+  return apiFetch<TillPrinterList>('/api/v1/till-printers');
+}
+
+export function setTillPrinter(
+  address: string,
+  input: { printer_host: string; printer_port?: number; label?: string | null },
+) {
+  return apiFetch<TillPrinterItem>(`/api/v1/till-printers/${encodeURIComponent(address)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export function clearTillPrinter(address: string) {
+  return apiFetch<{ cleared: boolean }>(`/api/v1/till-printers/${encodeURIComponent(address)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Print a real receipt on that till's printer. Not a ping: it ejects paper. */
+export function testTillPrinter(address: string) {
+  return apiFetch<TillPrinterTestResult>(
+    `/api/v1/till-printers/${encodeURIComponent(address)}/test`,
+    { method: 'POST' },
+  );
 }
 
 export function setLanAccess(enabled: boolean) {
