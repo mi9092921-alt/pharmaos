@@ -28,9 +28,52 @@ from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Branch, Role, User, UserBranch
 from pharmaos_api.security.passwords import hash_password, validate_password_policy
 from pharmaos_api.services import audit_service
+from pharmaos_api.services.mobile_pairing import audit as mobile_audit
 from pharmaos_api.services.user_service import encrypt_phone
 
 MAX_PAGE_SIZE = 100
+SUPER_ADMIN_ROLE = "super_admin"
+
+
+async def _assert_super_admin_survives(
+    session: AsyncSession, *, user: User, removes_super_admin: bool
+) -> None:
+    """Refuse a change that would leave the install with no active super_admin.
+
+    Every active super_admin row is locked FOR UPDATE, so two administrators
+    demoting each other at the same instant serialize: the second transaction
+    re-reads after the first commits, sees the set would become empty, and is
+    refused. Without the lock both read the pre-change set, both succeed, and
+    the install is left with no administrator.
+    """
+    if not removes_super_admin:
+        return
+    active_super_admins = (
+        (
+            await session.execute(
+                select(User.id)
+                .join(Role, Role.id == User.role_id)
+                .where(
+                    Role.code == SUPER_ADMIN_ROLE,
+                    User.is_active.is_(True),
+                    User.is_deleted.is_(False),
+                )
+                .with_for_update(of=User)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if len(active_super_admins) <= 1 and user.id in active_super_admins:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="This change would leave the pharmacy with no active administrator.",
+        )
+
+
+def _is_super_admin(user: User) -> bool:
+    return user.role is not None and user.role.code == SUPER_ADMIN_ROLE
 
 
 async def _role_by_code(session: AsyncSession, role_code: str) -> Role:
@@ -211,11 +254,24 @@ async def update_user_profile(
 ) -> User:
     """Update non-sensitive profile fields. `set_phone=True` applies `phone`
     (including clearing to None); otherwise phone is left untouched."""
-    if full_name is not None:
+    changed: list[str] = []
+    if full_name is not None and full_name != user.full_name:
         user.full_name = full_name
+        changed.append("full_name")
     if set_phone:
         user.phone_encrypted = encrypt_phone(phone)
+        # The number itself is personal data and never goes in the trail.
+        changed.append("phone")
     user.updated_by = actor.id
+    if changed:
+        await audit_service.record(
+            session,
+            AuditAction.USER_PROFILE_CHANGED,
+            actor=actor,
+            entity_type="user",
+            entity_id=user.id,
+            metadata={"fields": changed, "target_username": user.username},
+        )
     await session.commit()
     await session.refresh(user)
     return user
@@ -229,6 +285,12 @@ async def change_user_role(
     role = await _role_by_code(session, role_code)
     if user.role_id == role.id:
         return user  # no-op, no audit churn
+
+    await _assert_super_admin_survives(
+        session,
+        user=user,
+        removes_super_admin=_is_super_admin(user) and role.code != SUPER_ADMIN_ROLE,
+    )
 
     user.role_id = role.id
     user.updated_by = actor.id
@@ -253,6 +315,10 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
         )
     if user.is_active == active:
         return user  # no-op
+
+    await _assert_super_admin_survives(
+        session, user=user, removes_super_admin=not active and _is_super_admin(user)
+    )
 
     user.is_active = active
     user.updated_by = actor.id
@@ -282,7 +348,27 @@ async def reset_user_password(
         )
     user.password_hash = hash_password(new_password)
     user.updated_by = actor.id
-    user.token_version = user.token_version + 1  # invalidate sessions (CLAUDE.md)
+    # An admin reset is an account-takeover capability: it belongs in the
+    # append-only trail, not only in the mobile device audit table.
+    await audit_service.record(
+        session,
+        AuditAction.USER_PASSWORD_RESET,
+        actor=actor,
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"target_username": user.username, "channel": "admin_reset"},
+    )
+    user.token_version = user.token_version + 1  # invalidate web sessions (CLAUDE.md)
+    # G5: a password change cuts the phone too. `mobile_token_version` is the only
+    # counter mobile tokens compare against, so leaving it alone would keep every
+    # paired handset signed in with the old password's session.
+    user.mobile_token_version = user.mobile_token_version + 1
+    await mobile_audit(
+        session,
+        "token_version_bump",
+        actor_user_id=user.id,
+        detail={"reason": "password_reset", "channel": "mobile"},
+    )
     await session.commit()
 
 
@@ -293,6 +379,9 @@ async def delete_user(session: AsyncSession, *, actor: User, user: User) -> None
             422,
             message="You cannot delete your own account.",
         )
+    await _assert_super_admin_survives(
+        session, user=user, removes_super_admin=user.is_active and _is_super_admin(user)
+    )
     user.is_deleted = True
     user.is_active = False
     user.updated_by = actor.id

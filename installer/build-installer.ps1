@@ -104,6 +104,23 @@ if (@($LocaleNames | Sort-Object) -join ',' -ne 'ar,en-US') {
 }
 Write-Host "packaging runtime gate passed: PostgreSQL + DDI dataset + Electron locales verified" -ForegroundColor Green
 
+# ---- Wave 1 §4: code-signing gate ------------------------------------------
+# A release build must ship a VALID Authenticode signature. Signing itself is
+# electron-builder's job (CSC_LINK + CSC_KEY_PASSWORD, or a certificate in the
+# store with PHARMAOS_SIGNING_SUBJECT); this gate refuses to call an unsigned
+# EXE a release. Test builds (PHARMAOS_RELEASE != 1) still build and still get
+# the signature REPORTED, so the SmartScreen problem stays visible.
+Write-Host ""
+Write-Host "==== verify Authenticode signature ====" -ForegroundColor Cyan
+& powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "verify-signature.ps1") -Path $setup.FullName
+$SignatureRc = $LASTEXITCODE
+if ($env:PHARMAOS_RELEASE -eq "1" -and $SignatureRc -ne 0) {
+    throw "release build is not validly signed (verify-signature.ps1 exit $SignatureRc). Provide CSC_LINK/CSC_KEY_PASSWORD (or PHARMAOS_SIGNING_SUBJECT) and rebuild."
+}
+if ($SignatureRc -ne 0) {
+    Write-Host "WARNING: unsigned build - SmartScreen will warn users. Allowed only because PHARMAOS_RELEASE != 1." -ForegroundColor Yellow
+}
+
 # The manifest travels with the build so M6-1 can prove tested == shipped.
 Write-Host ""
 Write-Host "================================================" -ForegroundColor Green

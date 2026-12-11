@@ -33,7 +33,7 @@ class LicenseState(Base, MandatoryColumnsMixin):
     __tablename__ = "license_state"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('unlicensed','active','grace','read_only','clock_error',"
+            "status IN ('unlicensed','active','grace','read_only','revoked','clock_error',"
             "'key_lost','error','tamper')",
             name="chk_license_state_status",
         ),

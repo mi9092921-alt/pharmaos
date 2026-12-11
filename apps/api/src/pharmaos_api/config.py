@@ -29,6 +29,8 @@ from pydantic_settings import (
     SettingsConfigDict,
 )
 
+from pharmaos_api import printer_context
+
 # Dev/CI fallback when nothing else is configured (docker-compose parity).
 _DEV_DATABASE_URL = "postgresql://pharmaos:pharmaos@localhost:5432/pharmaos"
 _PRODUCTION_DATA_DIR_NAME = "PharmaOS"
@@ -80,6 +82,26 @@ def runtime_env_file() -> Path:
     return Path(raw).expanduser() if raw else Path(".env")
 
 
+# Hosts that mean "every interface". A comparison set, not a bind address.
+_WILDCARD_LISTEN_HOSTS = frozenset({"", "0.0.0.0", "::", "[::]", "*"})  # noqa: S104
+
+
+def listen_parts(value: str) -> tuple[str, int | None]:
+    """Split a Caddy listen address into (host, port); an empty host means all."""
+    text = (value or "").strip()
+    if not text:
+        return "", None
+    host, sep, port = text.rpartition(":")
+    if not sep:
+        return text.lower(), None
+    if host.startswith("[") and host.endswith("]"):
+        host = host[1:-1]
+    try:
+        return host.lower(), int(port)
+    except ValueError:
+        return host.lower(), None
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file_encoding="utf-8", extra="ignore")
 
@@ -102,6 +124,11 @@ class Settings(BaseSettings):
     # <install>\\resources\\pg\\bin). Empty = resolve from PATH (dev/CI).
     pg_bin_dir: str = ""
 
+    # Minimum Android build the API will serve (plan §7.4, G16). Empty = no gate.
+    # Checked at mobile login and refresh; an older build gets E-MOB-007 (426).
+    # Set it below the version actually published, or the app locks itself out.
+    min_app_version: str = ""
+
     # The pharmacy's LOCAL time zone (P3-M7 root fix). Every local-day semantic
     # in the product (Z-report, daily invoice sequences, report date windows,
     # CURRENT_DATE) resolves through the DB session's TimeZone — a docker PG
@@ -114,6 +141,34 @@ class Settings(BaseSettings):
     # Bind address — CLAUDE.md security: local API listens on 127.0.0.1 ONLY.
     api_host: str = "127.0.0.1"
     api_port: int = 8000
+
+    # --- Multi-till gateway (opt-in; docs/multi-till-lan-design-ar.md) -------
+    # Off by default: one till on the pharmacy machine, API on 127.0.0.1.
+    # Turning this on does NOT move the API off loopback. The only LAN-facing
+    # process is Caddy, the same TLS terminator the mobile path already uses;
+    # it proxies to the local web server, which proxies /api/v1 to the
+    # loopback API. A pharmacy with two tills opens two browsers at
+    # https://<server-lan-ip>:8443 instead of installing a second stack.
+    till_gateway_enabled: bool = False
+    #: Caddy listen address for the till gateway. Deliberately NOT :8443: that
+    #: is the mobile gateway's port, and two gateways cannot share a socket.
+    till_gateway_listen: str = ":9443"
+    #: The local web server (Next.js standalone) the gateway proxies to.
+    till_web_upstream: str = "127.0.0.1:3000"
+    #: Where the generated till Caddyfile is written (0600). Default:
+    #: <data dir>/caddy/Caddyfile.tills, next to Caddy's own config. The
+    #: allowlist is deliberately NOT a setting: it is the set of active tills
+    #: (services/till_gateway_service.py), so a device cannot be admitted by an
+    #: environment variable that the till registry does not know about.
+    till_caddyfile_path: Path | None = None
+    #: The installer's reload helper: one fixed executable that restarts the
+    #: Caddy service and exits 0 only once the gateway is serving again. The API
+    #: runs `<helper> reload <caddyfile>` with no shell and a timeout, so nothing
+    #: here is a command line an operator composes. No helper installed means a
+    #: change that moves the allowlist is refused
+    #: (installer/till-gateway/Install-TillGatewayHelper.ps1 puts it in <data>/till-gateway).
+    till_caddy_helper: Path | None = None
+    till_caddy_reload_timeout_seconds: float = 30.0
 
     # JWT (CLAUDE.md mandatory settings)
     jwt_algorithm: str = "RS256"
@@ -146,6 +201,10 @@ class Settings(BaseSettings):
     printer_host: str | None = None
     printer_port: int = 9100
     printer_timeout_seconds: float = 5.0
+    # Printer model as sold (e.g. "XP-N160II", "RP335"). Selects the Arabic
+    # strategy in printing/capabilities.py: an unknown or unverified model
+    # renders Arabic as a raster image, which every ESC/POS printer prints.
+    printer_model: str | None = None
 
     # Backup retention (release-prep phase 2): how many newest backups the
     # daily `backup create` keeps on the device (older ones are pruned).
@@ -153,7 +212,24 @@ class Settings(BaseSettings):
     # Optional second local destination (USB drive, external disk, or a
     # network-backed folder). It is deliberately a path, not a secret.
     backup_secondary_path: Path | None = None
+    # Take an encrypted backup before applying pending migrations on an
+    # existing database (R-05). On failure the migrations are NOT applied.
+    # Turning it off is an explicit, logged operator decision.
+    pre_migration_backup: bool = True
+    # Wave 1 §2: the device refuses to stay quiet about a nearly-full disk or
+    # an ageing backup. Both are operator-tunable and non-secret.
+    disk_free_min_bytes: int = 2 * 1024 * 1024 * 1024  # 2 GiB
+    backup_max_age_hours: float = 36.0
 
+    # --- Mobile gateway (plan §4.3, §5.2) -----------------------------------
+    #: The LAN URL the phone dials (Caddy terminates TLS on :8443). Empty until
+    #: M0ب provisions the gateway; pairing cannot build a QR before it is set.
+    mobile_gateway_url: str = ""
+    #: Caddy listen address for the mobile gateway. Checked against
+    #: TILL_GATEWAY_LISTEN so the two gateways can never bind the same socket.
+    mobile_gateway_listen: str = ":8443"
+    #: PEM file of the PharmaOS root certificate the phone must pin.
+    mobile_root_cert_path: Path | None = None
     # Local offline DDI package. Empty means the API reports the check as
     # unavailable/incomplete; it never falls back to a network lookup.
     ddi_dataset_dir: str = ""
@@ -208,6 +284,33 @@ class Settings(BaseSettings):
         return self.pharmaos_env == "production"
 
     @model_validator(mode="after")
+    def _gateways_must_not_share_an_address(self) -> "Settings":
+        """The till gateway and the mobile gateway need different sockets.
+
+        Both used to default to :8443, so a pharmacy that enabled the till
+        gateway either failed to bind or silently took over the phone surface.
+        Fail at config load, naming both settings, rather than at start-up.
+        """
+        if not self.till_gateway_enabled:
+            return self
+        till_host, till_port = listen_parts(self.till_gateway_listen)
+        mobile_host, mobile_port = listen_parts(self.mobile_gateway_listen)
+        if till_port is None or mobile_port is None or till_port != mobile_port:
+            return self
+        if (
+            till_host in _WILDCARD_LISTEN_HOSTS
+            or mobile_host in _WILDCARD_LISTEN_HOSTS
+            or till_host == mobile_host
+        ):
+            raise ConfigError(
+                f"TILL_GATEWAY_LISTEN ({self.till_gateway_listen!r}) and "
+                f"MOBILE_GATEWAY_LISTEN ({self.mobile_gateway_listen!r}) would bind "
+                "the same address. Give them different ports "
+                "(defaults: till :9443, mobile :8443)."
+            )
+        return self
+
+    @model_validator(mode="after")
     def _refuse_insecure_cookies_when_exposed(self) -> "Settings":
         """F-009: a production API reachable beyond loopback must serve session
         cookies as Secure. The on-device build (127.0.0.1, plain HTTP) is the
@@ -220,6 +323,20 @@ class Settings(BaseSettings):
             raise ConfigError(
                 f"COOKIE_SECURE must be true in production when API_HOST ({self.api_host!r}) "
                 "is not a loopback address (the session would travel over plain HTTP)."
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _till_gateway_needs_secure_cookies(self) -> "Settings":
+        """A till session crosses the pharmacy LAN, so it must be Secure.
+
+        Same reasoning as F-009 below, one hop out: the API still sits on
+        loopback, but the browser that holds the cookie is on another machine.
+        """
+        if self.till_gateway_enabled and not self.cookie_secure:
+            raise ConfigError(
+                "COOKIE_SECURE must be true when TILL_GATEWAY_ENABLED is set "
+                "(the till session crosses the LAN)."
             )
         return self
 
@@ -245,5 +362,29 @@ class Settings(BaseSettings):
 
 
 @lru_cache
-def get_settings() -> Settings:
+def _device_settings() -> Settings:
     return Settings()
+
+
+def get_settings() -> Settings:
+    """The settings ONE call sees. Two layers, in this order:
+
+    1. the device's .env — ``printer_host`` is the printer wired to the machine;
+    2. the calling till's own printer, resolved once per request by
+       ``TillPrinterMiddleware`` into ``printer_context``. A pharmacy with two
+       counters has two printers, and the second till must not print on the
+       first one's printer.
+
+    Only the printer is per-till; everything else is device-wide, so callers
+    outside a printing request get the cached settings object unchanged.
+    ``get_settings.cache_clear`` is kept (the device layer's cache) because the
+    installer, the dev tools and the tests reset settings that way.
+    """
+    base = _device_settings()
+    target = printer_context.current()
+    if target is None:
+        return base
+    return base.model_copy(update={"printer_host": target.host, "printer_port": target.port})
+
+
+get_settings.cache_clear = _device_settings.cache_clear  # type: ignore[attr-defined]

@@ -83,3 +83,11 @@ installer/.venv-build/
 apps/api/uv.lock
 
 /PATCHES
+
+# Runtime state written by a running app (never source, never a diff)
+.pharmaos-maintenance.lock
+apps/api/.pharmaos-maintenance.lock
+backup_status.json
+upgrade_state.json
+apps/api/backups/
+apps/api/imports/

@@ -222,7 +222,22 @@ GLOBAL_PATH_IDS = {
     "barcode_id",
     "supplier_id",
     "category_id",
+    # Catalog pack identity is global master data (catalog_pack_identities has no
+    # branch_id). The branch scope on /catalog/packaging/{packaging_id}/prices is
+    # its branch_id QUERY param, which the branch sweep below refuses for a foreign
+    # branch.
+    "packaging_id",
+    # A workbook import writes the GLOBAL catalog: catalog_import_jobs has no
+    # branch_id, and the rows it produces are shared master data. The route
+    # itself needs catalog.manage, which is a branch-manager/owner permission.
+    "job_id",
     "profile_id",  # country tax profile
+    # A held import row belongs to a catalog batch, not to a branch: catalog_quarantine
+    # has no branch_id, and the row is the source workbook's own line. The branch rule
+    # cannot scope it, so it is global master data like the product it may become.
+    "quarantine_id",
+    "device_id",  # device admin is branch-independent (plan §5.2)
+    "pairing_id",  # pairing request, decided by a desktop session
 }
 
 
@@ -295,6 +310,11 @@ async def test_every_branch_endpoint_refuses_a_foreign_branch(
     dummy = str(uuid.uuid4())
     checked = 0
     for method, path, op in _operations():
+        if path.startswith("/api/v1/mobile"):
+            # Bearer-only surface (plan §5.1): a cookie session is refused with 401
+            # before any branch check, so this loop cannot exercise it. The mobile
+            # equivalent is tests/test_mobile_api.py::test_mobile_branch_isolation.
+            continue
         params = op.get("parameters", [])
         names = {p["name"] for p in params}  # type: ignore[attr-defined]
         props, ctype = _body_props(spec, op)

@@ -26,7 +26,20 @@ idempotent: empty cells keep the existing value, trade_name is a match KEY
 (never renamed by import), and a repeated medication in the file is harmless.
 
 Rejected rows always carry a named reason with their spreadsheet row number —
-nothing is silently dropped, and a rejected row applies nothing.
+nothing is silently dropped, and a rejected row applies nothing. A row can fail
+several independent checks (a bad price AND an unreadable flag cell, say), so a
+rejected row carries `reasons` (the full list) alongside `reason` (the first).
+
+Prescription / controlled flags (P2-M8 safety): the two optional columns
+requires_prescription and controlled_substance are 1/0 (true/false, yes/no).
+They apply to a NEW medication only — an existing medication keeps its stored
+flags, because silently flipping a compliance flag from a spreadsheet is worse
+than making the operator edit it in the catalog editor (a row that asks for a
+different value is counted in the report, never applied). A new medication with
+the cell EMPTY is created as requires_prescription = TRUE and counted in the
+report for review: an unclassified import must fail closed (the sale gate then
+asks for a prescription) rather than open (a Tramadol imported as OTC). The
+flag is NEVER derived from drug_class text.
 """
 
 import datetime as dt
@@ -41,6 +54,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
+from pharmaos_api.medication_names import CATALOG_NAME_LOCK_KEY, medication_name_key
 from pharmaos_api.models import (
     Branch,
     Medication,
@@ -62,6 +76,8 @@ _COLUMNS = (
     "manufacturer",
     "drug_class",
     "route",
+    "requires_prescription",
+    "controlled_substance",
     "gtin",
     "price_egp",
     "branch",
@@ -82,6 +98,9 @@ _OPTIONAL_COLUMNS = frozenset(
         "min_stock_level",
         "max_stock_level",
         "shelf_location",
+        # Compliance flags: absent from older templates/exports by design.
+        "requires_prescription",
+        "controlled_substance",
     }
 )
 _STOCK_SETTING_FIELDS = (
@@ -101,8 +120,8 @@ _UPDATABLE_FIELDS = (
     "gtin",
 )
 
-CATALOG_IMPORT_MAX_BYTES = 10 * 1024 * 1024
-CATALOG_IMPORT_MAX_ROWS = 30_000
+CATALOG_IMPORT_MAX_BYTES = 25 * 1024 * 1024
+CATALOG_IMPORT_MAX_ROWS = 60_000
 _BATCH = 1000
 XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -153,6 +172,8 @@ async def export_catalog_xlsx(
                 Medication.manufacturer,
                 Medication.drug_class,
                 Medication.route,
+                Medication.requires_prescription,
+                Medication.controlled_substance,
                 Medication.gtin,
                 MedicationPackaging.selling_price,
             )
@@ -238,6 +259,10 @@ async def export_catalog_xlsx(
             row.manufacturer or "",
             row.drug_class or "",
             row.route or "",
+            # Exported as 1/0 so the round trip carries the compliance flags
+            # back in the form the import parser reads.
+            "1" if row.requires_prescription else "0",
+            "1" if row.controlled_substance else "0",
             row.gtin or "",
             str(row.selling_price) if row.selling_price is not None else "",
             branch_name,
@@ -349,6 +374,15 @@ def build_import_template_xlsx() -> bytes:
             " الرف بصيغة حرف ثم رقم مثل B7.",
         ]
     )
+    doc.append(
+        [
+            "12",
+            "requires_prescription / controlled_substance اختياريتان (1 أو 0). تُطبَّقان على دواء"
+            " جديد فقط: الدواء القائم يحتفظ بقيمه ولا يغيّرها الاستيراد (عدّله من محرر الكاتلوج)."
+            " دواء جديد بخلية فارغة يُنشأ «يحتاج روشتة» ويُحصى في نتيجة الاستيراد لمراجعته،"
+            " ولا تُستنتج القيمة من drug_class أبدًا.",
+        ]
+    )
     doc.append([])
     doc.append(["العمود", "إلزامي؟", "الوصف ومثال"])
     descriptions = {
@@ -358,6 +392,8 @@ def build_import_template_xlsx() -> bytes:
         "manufacturer": "الشركة المصنعة (مثال: GSK)",
         "drug_class": "التصنيف الدوائي (مثال: Analgesic)",
         "route": "طريقة الإعطاء (مثال: Oral)",
+        "requires_prescription": "يحتاج روشتة؟ 1/0 - للدواء الجديد فقط (فارغة = نعم ويُراجع)",
+        "controlled_substance": "مادة خاضعة للرقابة؟ 1/0 - للدواء الجديد فقط (فارغة = لا)",
         "gtin": "باركود GTIN حتى 14 رقمًا (مثال: 6221031420016)",
         "price_egp": "سعر بيع العلبة (مثال: 25.50)",
         "branch": "اسم الفرع كما في النظام — اختياري (مثال: الفرع الرئيسي)",
@@ -368,7 +404,9 @@ def build_import_template_xlsx() -> bytes:
         "reorder_point": "حد إعادة الطلب على الفرع المختار — اختياري (مثال: 10)",
         "min_stock_level": "الحد الأدنى للمخزون على الفرع المختار — اختياري (مثال: 5)",
         "max_stock_level": "الحد الأقصى للمخزون على الفرع المختار — اختياري (مثال: 100)",
-        "shelf_location": "الرف على الفرع المختار بصيغة حرف ثم رقم — اختياري (مثال: B7)",
+        "shelf_location": (
+            "الرف على الفرع المختار بصيغة حرف أو حرفين ثم رقم — اختياري (مثال: B7 أو AA1)"
+        ),
     }
     for col in _COLUMNS:
         doc.append([col, "إلزامي" if col == "trade_name_en" else "اختياري", descriptions[col]])
@@ -416,6 +454,25 @@ def _parse_price(raw: str, *, places: int = 2) -> Decimal | None:
     return price if price == value else None
 
 
+_TRUE_FLAG_CELLS = frozenset({"1", "true", "yes", "y", "t"})
+_FALSE_FLAG_CELLS = frozenset({"0", "false", "no", "n", "f"})
+
+
+def _parse_flag(raw: str) -> tuple[bool | None, bool]:
+    """Parse a 1/0 compliance-flag cell. Returns (value, valid):
+    (None, True) for an empty cell (the caller applies its default), (True/False,
+    True) for a recognized value, and (None, False) for anything else — the row
+    is then rejected with a named reason instead of guessed."""
+    cell = raw.strip().casefold()
+    if not cell:
+        return None, True
+    if cell in _TRUE_FLAG_CELLS:
+        return True, True
+    if cell in _FALSE_FLAG_CELLS:
+        return False, True
+    return None, False
+
+
 def _parse_date(raw: str) -> dt.date | None:
     """ISO strings (the router normalizes Excel datetime cells to ISO dates)."""
     try:
@@ -441,7 +498,8 @@ def _load_resolution_maps_sync(
     name_map: dict[str, list[uuid.UUID]] = {}
     gtin_map: dict[str, list[uuid.UUID]] = {}
     names: dict[uuid.UUID, tuple[str, str | None]] = {}
-    for med_id, trade_name, trade_name_ar, gtin in rows:
+    for row in rows:
+        med_id, trade_name, trade_name_ar, gtin = row[0], row[1], row[2], row[3]
         names[med_id] = (trade_name, trade_name_ar)
         for key in {trade_name.casefold(), (trade_name_ar or "").casefold()}:
             if key:
@@ -502,7 +560,11 @@ async def import_catalog(
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Unknown branch.")
     branch_key = branch.name.casefold()
     if len(rows) > CATALOG_IMPORT_MAX_ROWS:
-        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Too many rows.")
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message=f"Too many rows — the limit is {CATALOG_IMPORT_MAX_ROWS:,} rows per file.",
+        )
 
     med_rows = (
         await session.execute(
@@ -511,13 +573,27 @@ async def import_catalog(
                 Medication.trade_name,
                 Medication.trade_name_ar,
                 Medication.gtin,
+                # Stored compliance flags — an existing medication keeps them;
+                # a row asking for a different value is reported, never applied.
+                Medication.requires_prescription,
+                Medication.controlled_substance,
             ).where(Medication.is_deleted.is_(False))
         )
     ).all()
+    med_flags: dict[uuid.UUID, tuple[bool, bool]] = {
+        r[0]: (bool(r[4]), bool(r[5])) for r in med_rows
+    }
     barcode_rows = (
         await session.execute(
-            select(MedicationBarcode.barcode, MedicationBarcode.medication_id).where(
-                MedicationBarcode.is_deleted.is_(False)
+            select(MedicationBarcode.barcode, MedicationBarcode.medication_id)
+            # A live barcode can outlive a soft-deleted medication (nothing
+            # cascades a soft delete). Matching it would resolve a row to a
+            # deleted record — and crash the preview, which reads the name from
+            # the live-medication map. Deleted medications are simply not a
+            # match key; the row creates/updates a live one instead.
+            .join(Medication, Medication.id == MedicationBarcode.medication_id).where(
+                MedicationBarcode.is_deleted.is_(False),
+                Medication.is_deleted.is_(False),
             )
         )
     ).all()
@@ -537,21 +613,49 @@ async def import_catalog(
         med_rows, barcode_rows, l1_rows
     )
 
+    # Batches already on this branch. The in-file seen-set below only catches a
+    # duplicate INSIDE one file; without this set a second load of the same file
+    # created a second batch of the same number and doubled the stock (10 -> 20).
+    existing_batch_rows = (
+        await session.execute(
+            select(
+                MedicationBatch.medication_id,
+                MedicationBatch.batch_number,
+                MedicationBatch.expiry_date,
+            ).where(
+                MedicationBatch.branch_id == branch_id,
+                MedicationBatch.is_deleted.is_(False),
+            )
+        )
+    ).all()
+    existing_batches: set[tuple[uuid.UUID, str, dt.date]] = {
+        (med, number, expiry) for med, number, expiry in existing_batch_rows
+    }
+
     today = pharmacy_today()
     parsed: list[dict[str, Any]] = []
     seen_batches: set[tuple[Any, str]] = set()
+    # Rows whose flag cell disagrees with the stored value of an EXISTING
+    # medication: reported (never applied) so the operator sees the ignored
+    # intent instead of assuming the file changed something.
+    flag_mismatches: list[dict[str, Any]] = []
     for i, raw in enumerate(rows):
         excel_row = i + 2  # 1-based + header row
         entry: dict[str, Any] = {"row": excel_row, "ok": False, "name": None}
+        # Every reason a row carries. A row can fail several independent checks
+        # (a bad price AND an unreadable flag cell); reporting only the first
+        # hides the rest from the person fixing the file, so the value checks
+        # below collect into this list and the row is rejected once at the end.
+        reasons: list[str] = []
 
         name = (raw.get("trade_name_en") or "").strip()
         if not name:
-            entry["reason"] = "empty_name"
+            entry["reasons"] = ["empty_name"]
             parsed.append(entry)
             continue
         entry["name"] = name
         if len(name) > 255:
-            entry["reason"] = "trade_name_too_long"
+            entry["reasons"] = ["trade_name_too_long"]
             parsed.append(entry)
             continue
         name_key = name.casefold()
@@ -568,27 +672,31 @@ async def import_catalog(
             None,
         )
         if over_limit is not None:
-            entry["reason"] = over_limit
+            entry["reasons"] = [over_limit]
             parsed.append(entry)
             continue
 
         file_branch = (raw.get("branch") or "").strip()
         if file_branch and file_branch.casefold() != branch_key:
-            entry["reason"] = "branch_mismatch"
+            entry["reasons"] = ["branch_mismatch"]
             parsed.append(entry)
             continue
+
+        rx_flag, rx_ok = _parse_flag(raw.get("requires_prescription") or "")
+        if not rx_ok:
+            reasons.append("bad_requires_prescription")
+        ctrl_flag, ctrl_ok = _parse_flag(raw.get("controlled_substance") or "")
+        if not ctrl_ok:
+            reasons.append("bad_controlled_substance")
 
         price: Decimal | None = None
         price_raw = (raw.get("price_egp") or "").strip()
         if price_raw:
             price = _parse_price(price_raw)
             if price is None:
-                entry["reason"] = "bad_price"
-                parsed.append(entry)
-                continue
+                reasons.append("bad_price")
 
         stock_settings: dict[str, Any] = dict.fromkeys(_STOCK_SETTING_FIELDS, None)
-        stock_err: str | None = None
         for col, reason in (
             ("reorder_point", "bad_reorder_point"),
             ("min_stock_level", "bad_min_stock_level"),
@@ -598,13 +706,9 @@ async def import_catalog(
             if raw_val:
                 parsed_val = _parse_stock_threshold(raw_val)
                 if parsed_val is None:
-                    stock_err = reason
-                    break
-                stock_settings[col] = parsed_val
-        if stock_err is not None:
-            entry["reason"] = stock_err
-            parsed.append(entry)
-            continue
+                    reasons.append(reason)
+                else:
+                    stock_settings[col] = parsed_val
 
         shelf_raw = (raw.get("shelf_location") or "").strip()
         if shelf_raw:
@@ -613,17 +717,29 @@ async def import_catalog(
             except ApiError:
                 shelf_norm = None
             if shelf_norm is None:
-                entry["reason"] = "invalid_shelf"
-                parsed.append(entry)
-                continue
-            stock_settings["shelf_location"] = shelf_norm
+                reasons.append("invalid_shelf")
+            else:
+                stock_settings["shelf_location"] = shelf_norm
 
         med_id, err = _resolve(name_map, gtin_map, barcode_map, name_key=name_key, gtin=gtin)
         if err is not None:
-            entry["reason"] = err
+            # An ambiguous key has no identity, so the batch checks below cannot
+            # run; report everything gathered so far with it.
+            reasons.append(err)
+            entry["reasons"] = reasons
             parsed.append(entry)
             continue
         identity: Any = med_id if med_id is not None else f"new:{name_key}"
+
+        # An empty price on a NEW medication used to create a sellable product at
+        # 0.00 that then rang up for free, and an explicit "0.00" was
+        # indistinguishable from a mistake. A new medication needs a positive
+        # price; an existing one keeps its price when the cell is empty (that is
+        # the documented empty-cell-keeps-the-value rule).
+        if med_id is None and not price_raw:
+            reasons.append("empty_price")
+        if price is not None and price == 0:
+            reasons.append("zero_price")
 
         batch: dict[str, Any] | None = None
         qty_raw = (raw.get("quantity") or "").strip()
@@ -633,49 +749,63 @@ async def import_catalog(
             except InvalidOperation:
                 quantity = Decimal("-1")
             if quantity <= 0:
-                entry["reason"] = "bad_quantity"
-                parsed.append(entry)
-                continue
+                reasons.append("bad_quantity")
             batch_number = (raw.get("batch_number") or "").strip()
             if not batch_number:
-                entry["reason"] = "missing_batch_number"
-                parsed.append(entry)
-                continue
-            if len(batch_number) > 50:
-                entry["reason"] = "batch_number_too_long"
-                parsed.append(entry)
-                continue
+                reasons.append("missing_batch_number")
+            elif len(batch_number) > 50:
+                reasons.append("batch_number_too_long")
             expiry_raw = (raw.get("expiry_date") or "").strip()
             expiry = _parse_date(expiry_raw) if expiry_raw else None
             if expiry is None:
-                entry["reason"] = "missing_expiry" if not expiry_raw else "bad_expiry"
-                parsed.append(entry)
-                continue
-            if expiry <= today:
-                entry["reason"] = "expired_batch"
-                parsed.append(entry)
-                continue
+                reasons.append("missing_expiry" if not expiry_raw else "bad_expiry")
+            elif expiry <= today:
+                reasons.append("expired_batch")
             purchase_price = Decimal("0.00")
             pp_raw = (raw.get("purchase_price") or "").strip()
             if pp_raw:
                 parsed_pp = _parse_price(pp_raw, places=4)
                 if parsed_pp is None:
-                    entry["reason"] = "bad_purchase_price"
-                    parsed.append(entry)
-                    continue
-                purchase_price = parsed_pp
-            batch_key = (identity, batch_number)
-            if batch_key in seen_batches:
-                entry["reason"] = "duplicate_batch_in_file"
-                parsed.append(entry)
-                continue
-            seen_batches.add(batch_key)
-            batch = {
-                "quantity": quantity,
-                "batch_number": batch_number,
-                "expiry_date": expiry,
-                "purchase_price": purchase_price,
-            }
+                    reasons.append("bad_purchase_price")
+                else:
+                    purchase_price = parsed_pp
+            # The in-file duplicate check only means something for a row that is
+            # otherwise valid: a rejected row must not consume the (identity,
+            # batch) slot and turn the next row into a false duplicate.
+            if not reasons:
+                batch_key = (identity, batch_number)
+                if batch_key in seen_batches:
+                    reasons.append("duplicate_batch_in_file")
+                else:
+                    seen_batches.add(batch_key)
+                    if med_id is not None and (med_id, batch_number, expiry) in existing_batches:
+                        # Already received: a re-load must not add the quantity
+                        # again. A no-op, never a rejection.
+                        entry["batch_skipped"] = True
+                    else:
+                        batch = {
+                            "quantity": quantity,
+                            "batch_number": batch_number,
+                            "expiry_date": expiry,
+                            "purchase_price": purchase_price,
+                        }
+
+        if reasons:
+            entry["reasons"] = reasons
+            parsed.append(entry)
+            continue
+
+        # The flags of a row that IS applied: an existing medication keeps its
+        # stored flags, and a file asking for a different value is reported
+        # rather than silently ignored.
+        if med_id is not None:
+            stored_flags = med_flags.get(med_id)
+            if stored_flags is not None and (rx_flag is not None or ctrl_flag is not None):
+                stored_rx, stored_ctrl = stored_flags
+                if (rx_flag is not None and rx_flag != stored_rx) or (
+                    ctrl_flag is not None and ctrl_flag != stored_ctrl
+                ):
+                    flag_mismatches.append({"row": excel_row, "trade_name": names[med_id][0]})
 
         fields = {
             "trade_name_ar": name_ar or None,
@@ -690,6 +820,8 @@ async def import_catalog(
         entry["identity"] = identity
         entry["is_create"] = med_id is None
         entry["name_key"] = name_key
+        entry["rx_flag"] = rx_flag
+        entry["ctrl_flag"] = ctrl_flag
         entry["fields"] = fields
         entry["price"] = price
         entry["stock_settings"] = stock_settings
@@ -705,16 +837,63 @@ async def import_catalog(
         parsed.append(entry)
 
     rejected = [
-        {"row": p["row"], "trade_name": p.get("name"), "reason": p["reason"]}
+        {
+            "row": p["row"],
+            "trade_name": p.get("name"),
+            # `reason` stays the FIRST reason so older callers keep working;
+            # `reasons` is the full list, because one row can fail several
+            # independent checks and hiding the rest costs the operator another
+            # round trip. The rejected-row count above the table is still a ROW
+            # count, not a reason count.
+            "reason": p["reasons"][0],
+            "reasons": list(p["reasons"]),
+        }
         for p in parsed
         if not p["ok"]
     ]
     valid = [p for p in parsed if p["ok"]]
 
+    # Creates are keyed by identity; a later row for the same new medication may
+    # still supply compliance flags the first row left empty (first non-empty
+    # value wins, like every other field).
+    unique_creates: dict[str, dict[str, Any]] = {}
+    for p in valid:
+        if not p["is_create"]:
+            continue
+        rep = unique_creates.get(p["identity"])
+        if rep is None:
+            unique_creates[p["identity"]] = dict(p)
+            continue
+        if rep["rx_flag"] is None and p["rx_flag"] is not None:
+            rep["rx_flag"] = p["rx_flag"]
+        if rep["ctrl_flag"] is None and p["ctrl_flag"] is not None:
+            rep["ctrl_flag"] = p["ctrl_flag"]
+
+    def _create_flags(rep: dict[str, Any]) -> dict[str, bool]:
+        """Compliance flags for a NEW medication. An empty requires_prescription
+        cell fails CLOSED (TRUE): an unclassified import must not become a
+        no-prescription sale, and the count is reported for review."""
+        return {
+            "requires_prescription": True if rep["rx_flag"] is None else bool(rep["rx_flag"]),
+            "controlled_substance": False if rep["ctrl_flag"] is None else bool(rep["ctrl_flag"]),
+        }
+
+    flag_report: dict[str, object] = {
+        # New medications created as prescription-only because the file was silent.
+        "requires_prescription_defaulted": sum(
+            1 for rep in unique_creates.values() if rep["rx_flag"] is None
+        ),
+        # Rows asking to change a flag on an EXISTING medication (ignored by
+        # design — the catalog editor owns that change).
+        "flag_mismatch_count": len(flag_mismatches),
+        "flag_mismatches": flag_mismatches[:50],
+    }
+
     if dry_run:
         to_create = {p["identity"] for p in valid if p["is_create"]}
         to_update = {p["med_id"] for p in valid if not p["is_create"] and p["touches"]}
         batches = [p for p in valid if p["batch"] is not None]
+        skipped = sum(1 for p in valid if p.get("batch_skipped"))
         preview = [
             {
                 "row": p["row"],
@@ -732,9 +911,11 @@ async def import_catalog(
             "to_create": len(to_create),
             "to_update": len(to_update),
             "batches": len(batches),
+            "batches_skipped": skipped,
             "quantity_total": str(sum((p["batch"]["quantity"] for p in batches), Decimal("0"))),
             "valid": preview,
             "rejected": rejected,
+            **flag_report,
         }
 
     # --------------- execute — ALL-OR-NOTHING (review decision) -------------
@@ -760,12 +941,17 @@ async def import_catalog(
     # transaction below is unaffected by it.
     unit_id = await seed_service._box_unit_id(session)  # noqa: SLF001 — house style (svc._UNSET)
 
+    # One writer at a time for the medication name space: two imports (or an
+    # import and a seed) racing on the same new trade name would both pass the
+    # duplicate check and the second would hit the unique index as a 500. The
+    # lock is transaction-scoped, so it releases with the import.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_key)"),
+        {"lock_key": CATALOG_NAME_LOCK_KEY},
+    )
+
     # 1) Creates — one medication per new name key (later rows with the same
     #    key are updates of the row that created it; no phantom duplicates).
-    unique_creates: dict[str, dict[str, Any]] = {}
-    for p in valid:
-        if p["is_create"]:
-            unique_creates.setdefault(p["identity"], p)
     created_med_ids: dict[str, uuid.UUID] = {}
     create_list = list(unique_creates.values())
     for chunk_start in range(0, len(create_list), _BATCH):
@@ -776,7 +962,11 @@ async def import_catalog(
                 [
                     {
                         "trade_name": p["name"],
+                        "name_key": medication_name_key(p["name"]),
                         **p["fields"],
+                        # Compliance flags are written explicitly: the column
+                        # defaults (FALSE) are the hole this import closes.
+                        **_create_flags(p),
                         "created_by": actor.id,
                         "updated_by": actor.id,
                     }
@@ -884,6 +1074,7 @@ async def import_catalog(
     #    the loop finishes so the response can name every failing row, then
     #    everything above rolls back.
     applied_batches = 0
+    skipped_batches = sum(1 for p in valid if p.get("batch_skipped"))
     quantity_total = Decimal("0")
     apply_errors: list[dict[str, object]] = []
     applied_rows: list[dict[str, object]] = []
@@ -1026,6 +1217,8 @@ async def import_catalog(
             "stock_settings": len(stock_updates),
             "quantity_total": str(quantity_total),
             "filename": filename,
+            "requires_prescription_defaulted": flag_report["requires_prescription_defaulted"],
+            "flag_mismatch_count": flag_report["flag_mismatch_count"],
         },
     )
     await session.commit()  # the ONE commit — all rows or none
@@ -1038,7 +1231,9 @@ async def import_catalog(
         "created": len(created_med_ids),
         "updated": updated_count,
         "batches": applied_batches,
+        "batches_skipped": skipped_batches,
         "quantity_total": str(quantity_total),
         "rows": applied_rows[:50],
         "rejected": [],
+        **flag_report,
     }

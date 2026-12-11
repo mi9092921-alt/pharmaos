@@ -34,6 +34,7 @@ from pharmaos_api.printing.escpos import (
     build_receipt,
     pharmaos_logo_raster,
     qr_code,
+    render_receipt,
 )
 from pharmaos_api.services import receipt_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
@@ -95,7 +96,9 @@ def test_receipt_qr_only_when_content_present() -> None:
 
 
 def test_receipt_signature_and_header_fields() -> None:
-    payload = build_receipt(
+    # Arabic lines are drawn as raster images, so assert on the receipt's
+    # content (render_receipt reports every line) rather than on raw bytes.
+    rendered = render_receipt(
         _minimal_receipt(
             address="١٢ شارع الجمهورية",
             phone="0100000000",
@@ -105,6 +108,7 @@ def test_receipt_signature_and_header_fields() -> None:
             show_signature=True,
         )
     )
+    printed = "\n".join(line.text for line in rendered.lines)
     for needle in (
         "١٢ شارع الجمهورية",
         "هاتف: 0100000000",
@@ -113,7 +117,10 @@ def test_receipt_signature_and_header_fields() -> None:
         "طريقة الدفع: نقدي",
         "توقيع الصيدلاني",
     ):
-        assert needle.encode() in payload, needle
+        assert needle in printed, needle
+    # ...and none of it leaks out as raw UTF-8 that a printer would garble.
+    for needle in ("١٢ شارع الجمهورية", "توقيع الصيدلاني"):
+        assert needle.encode() not in rendered.payload, needle
 
 
 def test_receipt_drawer_pulse_is_conditional() -> None:
@@ -142,7 +149,11 @@ async def branch(db_session: AsyncSession) -> Branch:
 
 
 async def _make_med_with_stock(
-    db_session: AsyncSession, branch_id: uuid.UUID, *, batches: list[tuple[int, int]]
+    db_session: AsyncSession,
+    branch_id: uuid.UUID,
+    *,
+    batches: list[tuple[int, int]],
+    trade_name_ar: str = "دواء الطباعة",
 ) -> str:
     """Strip-barcode med (30.00/strip = 10 tablets); batches = [(tablets, days)]."""
     unit_id = (
@@ -154,7 +165,7 @@ async def _make_med_with_stock(
         )
     ).scalar_one()
     await db_session.commit()
-    med = Medication(trade_name=f"PrnMed {uuid.uuid4().hex[:6]}", trade_name_ar="دواء الطباعة")
+    med = Medication(trade_name=f"PrnMed {uuid.uuid4().hex[:6]}", trade_name_ar=trade_name_ar)
     db_session.add(med)
     await db_session.flush()
     strip = MedicationPackaging(
@@ -242,7 +253,8 @@ async def test_receipt_aggregates_fefo_slices_and_merges_settings(
 
     payload = receipt_service.to_escpos(receipt, open_drawer=True)
     assert payload.startswith(INIT) and payload.endswith(DRAWER_PULSE)
-    assert "صيدلية النور".encode() in payload
+    assert RASTER_IMAGE_PREFIX in payload  # Arabic arrives as bit images
+    assert "صيدلية النور".encode() not in payload  # never raw UTF-8 Arabic
     assert QR_PREFIX in payload
 
 
@@ -375,8 +387,8 @@ async def test_print_endpoint_sends_escpos_to_network_printer(
         await server.wait_closed()
 
     assert bytes(received).startswith(INIT)
-    assert invoice.invoice_number.encode() in received
-    assert "صيدلية النور".encode() in received
+    assert RASTER_IMAGE_PREFIX in received  # logo + every Arabic line
+    assert "صيدلية النور".encode() not in received  # never raw UTF-8 Arabic
     assert QR_PREFIX in received  # settings.show_qr_code
     assert bytes(received).endswith(DRAWER_PULSE)  # drawer opens for cash
     assert data["bytes"] == len(received)
@@ -442,3 +454,64 @@ async def test_print_permissions_and_csrf(
     )
     assert r.status_code == 403  # sales.create excludes viewer
     assert r.json()["error"]["code"] == "E-AUTH-002"
+
+
+# ---------------------- the missing-glyph report ---------------------------
+# A drug name can carry a codepoint the glyph table has no mask for. The line is
+# drawn as a visible box and the sale still goes through, so the only way the
+# counter learns about it is the print response telling them.
+
+
+async def _print_to_a_fake_printer(
+    client: httpx.AsyncClient, invoice_id: uuid.UUID, csrf: str
+) -> dict[str, object]:
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        await reader.read(-1)
+        writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    try:
+        r = await client.post(
+            f"/api/v1/pos/invoices/{invoice_id}/print",
+            headers={"X-CSRF-Token": csrf},
+            json={"printer_host": "127.0.0.1", "printer_port": port},
+        )
+    finally:
+        server.close()
+        await server.wait_closed()
+    assert r.status_code == 200, r.text
+    return r.json()["data"]
+
+
+async def test_print_reports_a_glyph_the_receipt_could_not_draw(
+    client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch, cashier: User
+) -> None:
+    """An emoji in the drug name: printed as a box, sale completes, and the
+    response names the codepoint instead of letting the box pass unnoticed."""
+    db_session.add(_full_settings(branch.id))
+    await db_session.commit()
+    barcode = await _make_med_with_stock(
+        db_session, branch.id, batches=[(100, 365)], trade_name_ar="دواء \U0001f600 غريب"
+    )
+    invoice = await _sale(db_session, branch.id, barcode, cashier)
+    csrf = await _login(client, await _seed_role_user(db_session, "cashier"))
+
+    data = await _print_to_a_fake_printer(client, invoice.id, csrf)
+    assert data["printed"] is True
+    assert data["missing_glyphs"] == ["0x1f600"]
+
+
+async def test_print_reports_no_missing_glyph_for_a_normal_arabic_name(
+    client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch, cashier: User
+) -> None:
+    """The ordinary receipt must not claim a problem it does not have."""
+    db_session.add(_full_settings(branch.id))
+    await db_session.commit()
+    barcode = await _make_med_with_stock(db_session, branch.id, batches=[(100, 365)])
+    invoice = await _sale(db_session, branch.id, barcode, cashier)
+    csrf = await _login(client, await _seed_role_user(db_session, "cashier"))
+
+    data = await _print_to_a_fake_printer(client, invoice.id, csrf)
+    assert data["printed"] is True
+    assert data["missing_glyphs"] == []

@@ -16,7 +16,7 @@ import {
 
 import { DateInput } from '@/components/date-input';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   ApiRequestError,
@@ -37,10 +37,24 @@ import {
   type SupplierDetail,
 } from '@/lib/api';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
+import { formatMoney } from '@/lib/format';
 import { RequirePermission } from '@/components/require-permission';
 import { useAuth } from '@/lib/auth-store';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { toast } from '@/lib/toast-store';
+
+/** Every failure the user sees is Arabic and tells them what to do next: a
+ * known API code gets its translated sentence, anything else gets one plain
+ * instruction instead of a raw code or an English server message. */
+function errorCodeOf(e: unknown): string {
+  return e instanceof ApiRequestError ? e.code : 'E-SYS-001';
+}
+
+function errorText(code: string | null): string {
+  if (!code) return '';
+  const localized = t(`errors.${code}`);
+  return localized === `errors.${code}` ? t('purch.generic_error') : localized;
+}
 
 export default function PurchasesPage() {
   return (
@@ -153,6 +167,7 @@ function OrdersTab() {
               rows={ordersQuery.data ?? []}
               supplierName={supplierName}
               onOpen={setDetailId}
+              canCreate={canCreatePo}
             />
           )}
         </CardContent>
@@ -161,6 +176,7 @@ function OrdersTab() {
       {showCreate && (
         <CreateOrderModal
           branchId={branchId}
+          currency={branches.find((b) => b.id === branchId)?.currency_code ?? 'EGP'}
           suppliers={suppliersQuery.data ?? []}
           onClose={() => setShowCreate(false)}
           onCreated={() => {
@@ -186,13 +202,22 @@ function OrdersTable({
   rows,
   supplierName,
   onOpen,
+  canCreate,
 }: {
   rows: PurchaseOrder[];
   supplierName: (id: string) => string;
   onOpen: (id: string) => void;
+  canCreate: boolean;
 }) {
   if (rows.length === 0) {
-    return <p className="py-8 text-center text-sm text-slate-500">{t('po.empty')}</p>;
+    return (
+      <div className="py-8 text-center">
+        <p className="text-sm font-medium text-slate-700">{t('po.empty')}</p>
+        <p className="mt-1 text-sm text-slate-500">
+          {canCreate ? t('po.empty_hint_new') : t('po.empty_hint_view')}
+        </p>
+      </div>
+    );
   }
   return (
     <table className="w-full text-start text-sm">
@@ -214,7 +239,7 @@ function OrdersTable({
               <OrderStatusBadge status={po.status} />
             </td>
             <td className="numeric p-2 text-slate-700">
-              {po.total} {po.currency_code}
+              {formatMoney(po.total, po.currency_code)}
             </td>
             <td className="p-2">
               <Button size="sm" variant="ghost" onClick={() => onOpen(po.id)}>
@@ -259,11 +284,13 @@ const fmtQty = (n: number) => String(Number(n.toFixed(3)));
 
 function CreateOrderModal({
   branchId,
+  currency,
   suppliers,
   onClose,
   onCreated,
 }: {
   branchId: string;
+  currency: string;
   suppliers: SupplierDetail[];
   onClose: () => void;
   onCreated: () => void;
@@ -275,11 +302,24 @@ function CreateOrderModal({
   const [medTerm, setMedTerm] = useState('');
   const [error, setError] = useState<string | null>(null);
 
+  // Keyboard entry for a PO: type → arrows → Enter adds the line and returns
+  // the cursor to the search box; Enter inside qty/cost hops to the next field.
+  // The hit list is skipped by Tab (tabIndex -1) so it never traps the cursor.
+  const medTermRef = useRef<HTMLInputElement>(null);
+  const costRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [medIdx, setMedIdx] = useState(0);
+  const debouncedMedTerm = useDebouncedValue(medTerm, 250);
+
   const medQuery = useQuery({
-    queryKey: ['po-med-search', medTerm],
-    queryFn: () => searchMedications(medTerm),
-    enabled: medTerm.trim().length >= 2,
+    queryKey: ['po-med-search', debouncedMedTerm],
+    queryFn: () => searchMedications(debouncedMedTerm),
+    enabled: debouncedMedTerm.trim().length >= 2,
   });
+
+  // The debounce holds the PREVIOUS term for up to 250 ms, so right after a line
+  // is added the old hit list is still in hand and a fast second Enter would add
+  // the same line again. Only trust hits that belong to what is typed now.
+  const medHits = debouncedMedTerm === medTerm ? (medQuery.data ?? []) : [];
 
   const addLineMut = useMutation({
     mutationFn: (m: MedOption) => getMedication(m.id),
@@ -302,8 +342,11 @@ function CreateOrderModal({
         },
       ]);
       setMedTerm('');
+      setMedIdx(0);
+      // Keep the cursor in the search box: the next line is one type-away.
+      medTermRef.current?.focus();
     },
-    onError: (e) => toast.error(t(`errors.${e instanceof ApiRequestError ? e.code : 'E-SYS-001'}`)),
+    onError: (e) => toast.error(errorText(errorCodeOf(e))),
   });
 
   const createMut = useMutation({
@@ -321,17 +364,27 @@ function CreateOrderModal({
         })),
       }),
     onSuccess: onCreated,
-    onError: (e) => setError(e instanceof ApiRequestError ? e.code : 'E-SYS-001'),
+    onError: (e) => setError(errorCodeOf(e)),
   });
 
   const updateLine = (uid: string, patch: Partial<LineDraft>) =>
     setLines((prev) => prev.map((l) => (l.uid === uid ? { ...l, ...patch } : l)));
   const removeLine = (uid: string) => setLines((prev) => prev.filter((l) => l.uid !== uid));
 
-  const canSubmit =
-    supplierId !== '' &&
-    lines.length > 0 &&
-    lines.every((l) => Number(l.qty) > 0 && l.cost !== '' && Number(l.cost) >= 0);
+  // One plain sentence per missing piece, shown next to the button that is
+  // waiting on it — never a bare "validation error".
+  const missing: string[] = [];
+  if (supplierId === '') missing.push(t('po.need_supplier'));
+  if (lines.length === 0) missing.push(t('po.need_lines'));
+  else if (lines.some((l) => !(Number(l.qty) > 0) || l.cost === '' || Number(l.cost) < 0))
+    missing.push(t('po.need_line_values'));
+
+  const estTotal = lines.reduce((sum, l) => {
+    const qty = Number(l.qty);
+    const cost = Number(l.cost);
+    if (!(qty > 0) || l.cost === '' || !(cost >= 0)) return sum;
+    return sum + qty * baseFactor(l.packaging, l.packaging_id) * cost;
+  }, 0);
 
   return (
     <Modal open onClose={onClose} title={t('po.new')} className="max-w-3xl">
@@ -362,23 +415,55 @@ function CreateOrderModal({
         <div className="space-y-2">
           <Label>{t('po.add_line')}</Label>
           <Input
+            ref={medTermRef}
             placeholder={t('po.search_med')}
             value={medTerm}
-            onChange={(e) => setMedTerm(e.target.value)}
+            onChange={(e) => {
+              setMedTerm(e.target.value);
+              setMedIdx(0);
+            }}
+            onKeyDown={(e) => {
+              const hits = medHits;
+              if (hits.length === 0) return;
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setMedIdx((i) => Math.min(i + 1, hits.length - 1));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setMedIdx((i) => Math.max(i - 1, 0));
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                const hit = hits[medIdx];
+                // One add at a time: a second Enter while the line is still
+                // resolving would queue the same medication twice.
+                if (hit && !addLineMut.isPending) addLineMut.mutate(hit);
+              } else if (e.key === 'Escape') {
+                setMedTerm('');
+              }
+            }}
           />
+          {medTerm.trim().length < 2 && (
+            <p className="text-xs text-slate-500">{t('po.search_hint')}</p>
+          )}
           {medTerm.trim().length >= 2 && (
             <div className="max-h-40 overflow-auto rounded-[var(--radius-md)] border border-border">
-              {medQuery.isLoading ? (
+              {debouncedMedTerm !== medTerm || medQuery.isLoading ? (
                 <p className="p-2 text-xs text-slate-500">{t('po.searching')}</p>
-              ) : (medQuery.data ?? []).length === 0 ? (
+              ) : medHits.length === 0 ? (
                 <p className="p-2 text-xs text-slate-500">{t('po.no_results')}</p>
               ) : (
-                (medQuery.data ?? []).map((m) => (
+                medHits.map((m, i) => (
                   <button
                     key={m.id}
                     type="button"
-                    onClick={() => addLineMut.mutate(m)}
-                    className="block w-full px-3 py-2 text-start text-sm hover:bg-primary-50"
+                    tabIndex={-1}
+                    onClick={() => {
+                      if (!addLineMut.isPending) addLineMut.mutate(m);
+                    }}
+                    onMouseEnter={() => setMedIdx(i)}
+                    className={`block w-full px-3 py-2 text-start text-sm ${
+                      i === medIdx ? 'bg-primary-50 text-primary-700' : 'hover:bg-primary-50'
+                    }`}
                   >
                     {m.trade_name_ar ?? m.trade_name}
                   </button>
@@ -419,8 +504,15 @@ function CreateOrderModal({
                   <td className="p-2">
                     <Input
                       className="numeric h-8 w-24"
+                      placeholder={t('po.qty_placeholder')}
                       value={l.qty}
                       onChange={(e) => updateLine(l.uid, { qty: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          costRefs.current[l.uid]?.focus();
+                        }
+                      }}
                     />
                     {Number(l.qty) > 0 && baseFactor(l.packaging, l.packaging_id) > 1 && (
                       <p className="numeric mt-1 text-[11px] text-slate-500">
@@ -431,9 +523,19 @@ function CreateOrderModal({
                   </td>
                   <td className="p-2">
                     <Input
+                      ref={(el) => {
+                        costRefs.current[l.uid] = el;
+                      }}
                       className="numeric h-8 w-24"
+                      placeholder={t('po.cost_placeholder')}
                       value={l.cost}
                       onChange={(e) => updateLine(l.uid, { cost: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          medTermRef.current?.focus();
+                        }
+                      }}
                     />
                   </td>
                   <td className="p-2">
@@ -449,25 +551,37 @@ function CreateOrderModal({
 
         {lines.length > 0 && <p className="text-xs text-slate-500">{t('po.qty_unit_note')}</p>}
 
-        {error && <p className="text-sm text-danger">{t(`errors.${error}`)}</p>}
-        <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            {t('po.cancel')}
-          </Button>
-          <Button
-            type="button"
-            disabled={createMut.isPending}
-            onClick={() => {
-              if (!canSubmit) {
-                setError('E-VAL-001');
-                return;
-              }
-              setError(null);
-              createMut.mutate();
-            }}
-          >
-            {createMut.isPending ? t('po.creating') : t('po.create')}
-          </Button>
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {errorText(error)}
+          </p>
+        )}
+        <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-3">
+          <div className="space-y-1">
+            <p className="numeric text-sm font-semibold text-slate-800">
+              {t('po.est_total', { total: formatMoney(estTotal, currency) })}
+            </p>
+            <p
+              className={missing.length > 0 ? 'text-xs text-amber-700' : 'text-xs text-emerald-700'}
+            >
+              {missing.length > 0 ? missing.join(' ') : t('po.ready_to_create')}
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t('po.cancel')}
+            </Button>
+            <Button
+              type="button"
+              disabled={missing.length > 0 || createMut.isPending}
+              onClick={() => {
+                setError(null);
+                createMut.mutate();
+              }}
+            >
+              {createMut.isPending ? t('po.creating') : t('po.create')}
+            </Button>
+          </div>
         </div>
       </div>
     </Modal>
@@ -497,6 +611,11 @@ function OrderDetailModal({
     onChanged();
   };
 
+  // The order-detail response names each product on its line, so the screen
+  // never fans out one medication request per line.
+  const itemName = (it: { medication_name_ar: string | null; medication_name: string | null }) =>
+    it.medication_name_ar ?? it.medication_name ?? t('po.item_loading');
+
   const [confirmCancelPo, setConfirmCancelPo] = useState(false);
   const canSubmitPo = useAuth((s) => s.hasPermission('purchases.create'));
   const canApprovePo = useAuth((s) => s.hasPermission('purchases.approve'));
@@ -507,7 +626,7 @@ function OrderDetailModal({
       refresh();
       toast.success(t('po.action_ok'));
     },
-    onError: (e) => toast.error(t(`errors.${e instanceof ApiRequestError ? e.code : 'E-SYS-001'}`)),
+    onError: (e) => toast.error(errorText(errorCodeOf(e))),
   });
   const receiveMut = useMutation({
     mutationFn: () =>
@@ -528,7 +647,7 @@ function OrderDetailModal({
       refresh();
       toast.success(t('po.received_ok'));
     },
-    onError: (e) => toast.error(t(`errors.${e instanceof ApiRequestError ? e.code : 'E-SYS-001'}`)),
+    onError: (e) => toast.error(errorText(errorCodeOf(e))),
   });
 
   const setRow = (itemId: string, patch: Partial<ReceiptRow>) =>
@@ -536,6 +655,22 @@ function OrderDetailModal({
       ...prev,
       [itemId]: { batch: '', expiry: '', qty: '', ...prev[itemId], ...patch },
     }));
+
+  // A row counts only when it can actually be received: quantity, batch
+  // number and expiry date are all required by the API.
+  const completeRows = Object.values(rows).filter(
+    (r) => Number(r.qty) > 0 && r.batch.trim() !== '' && r.expiry !== '',
+  );
+  const fillRemaining = () => {
+    const next: Record<string, ReceiptRow> = { ...rows };
+    for (const it of detailQuery.data?.items ?? []) {
+      const remaining = Number(it.qty_ordered) - Number(it.qty_received);
+      if (remaining > 0) {
+        next[it.id] = { ...(next[it.id] ?? { batch: '', expiry: '' }), qty: fmtQty(remaining) };
+      }
+    }
+    setRows(next);
+  };
 
   const po = detailQuery.data;
   return (
@@ -552,72 +687,120 @@ function OrderDetailModal({
           </div>
           <div className="text-sm text-slate-600">
             {t('po.total')}:{' '}
-            <span className="numeric">
-              {po.total} {po.currency_code}
-            </span>
+            <span className="numeric">{formatMoney(po.total, po.currency_code)}</span>
           </div>
 
-          <table className="w-full text-start text-sm">
-            <thead>
-              <tr className="border-b border-border text-xs text-slate-500">
-                <th className="p-2 text-start">{t('po.qty_ordered')}</th>
-                <th className="p-2 text-start">{t('po.qty_received')}</th>
-                <th className="p-2 text-start">{t('po.unit_cost')}</th>
-                <th className="p-2 text-start">{t('po.line_total')}</th>
-                {receiving && <th className="p-2 text-start">{t('po.batch_number')}</th>}
-                {receiving && <th className="p-2 text-start">{t('po.expiry')}</th>}
-                {receiving && <th className="p-2 text-start">{t('po.qty_to_receive')}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {(po.items ?? []).map((it) => (
-                <tr key={it.id} className="border-b border-border/60">
-                  <td className="numeric p-2">
-                    {it.qty_ordered}{' '}
-                    <span className="text-xs text-slate-500">{it.packaging_name_ar}</span>
-                  </td>
-                  <td className="numeric p-2">
-                    {it.qty_received}{' '}
-                    <span className="text-xs text-slate-500">{it.packaging_name_ar}</span>
-                  </td>
-                  <td className="numeric p-2">
-                    {it.unit_cost}{' '}
-                    <span className="text-xs text-slate-500">/ {it.packaging_name_ar}</span>
-                  </td>
-                  <td className="numeric p-2">{it.line_total}</td>
-                  {receiving && (
-                    <>
-                      <td className="p-2">
+          {receiving ? (
+            <div className="space-y-3">
+              {(po.items ?? []).map((it) => {
+                const remaining = Math.max(0, Number(it.qty_ordered) - Number(it.qty_received));
+                return (
+                  <div key={it.id} className="rounded-[var(--radius-md)] border border-border p-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <p className="font-medium text-slate-800">{itemName(it)}</p>
+                      <p className="text-xs text-slate-600">
+                        {t('po.remaining')}: <span className="numeric">{fmtQty(remaining)}</span>{' '}
+                        {it.packaging_name_ar}
+                      </p>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {t('po.qty_ordered')}: <span className="numeric">{it.qty_ordered}</span>
+                      {' · '}
+                      {t('po.qty_received')}: <span className="numeric">{it.qty_received}</span>
+                      {' · '}
+                      {t('po.unit_cost')}:{' '}
+                      <span className="numeric">{formatMoney(it.unit_cost, po.currency_code)}</span>
+                    </p>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <Field label={t('po.batch_number')}>
                         <Input
-                          className="h-8 w-28"
+                          className="h-9"
+                          placeholder={t('po.batch_placeholder')}
                           value={rows[it.id]?.batch ?? ''}
                           onChange={(e) => setRow(it.id, { batch: e.target.value })}
                         />
-                      </td>
-                      <td className="p-2">
+                      </Field>
+                      <Field label={t('po.expiry')}>
                         <DateInput
-                          className="h-8"
+                          className="h-9"
                           value={rows[it.id]?.expiry ?? ''}
                           onChange={(e) => setRow(it.id, { expiry: e.target.value })}
                           aria-label={t('po.expiry')}
                         />
-                      </td>
-                      <td className="p-2">
+                      </Field>
+                      <Field label={t('po.qty_to_receive')}>
                         <Input
-                          className="numeric h-8 w-20"
+                          className="numeric h-9"
                           placeholder={it.packaging_name_ar ?? ''}
                           value={rows[it.id]?.qty ?? ''}
                           onChange={(e) => setRow(it.id, { qty: e.target.value })}
                         />
-                      </td>
-                    </>
-                  )}
+                      </Field>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <table className="w-full text-start text-sm">
+              <thead>
+                <tr className="border-b border-border text-xs text-slate-500">
+                  <th className="p-2 text-start">{t('po.item')}</th>
+                  <th className="whitespace-nowrap p-2 text-start">{t('po.qty_ordered')}</th>
+                  <th className="whitespace-nowrap p-2 text-start">{t('po.qty_received')}</th>
+                  <th className="whitespace-nowrap p-2 text-start">{t('po.remaining')}</th>
+                  <th className="whitespace-nowrap p-2 text-start">{t('po.unit_cost')}</th>
+                  <th className="whitespace-nowrap p-2 text-start">{t('po.line_total')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {(po.items ?? []).map((it) => (
+                  <tr key={it.id} className="border-b border-border/60">
+                    <td className="p-2 font-medium text-slate-800">{itemName(it)}</td>
+                    <td className="numeric whitespace-nowrap p-2">
+                      {it.qty_ordered}{' '}
+                      <span className="text-xs text-slate-500">{it.packaging_name_ar}</span>
+                    </td>
+                    <td className="numeric whitespace-nowrap p-2">
+                      {it.qty_received}{' '}
+                      <span className="text-xs text-slate-500">{it.packaging_name_ar}</span>
+                    </td>
+                    <td className="numeric whitespace-nowrap p-2">
+                      {fmtQty(Math.max(0, Number(it.qty_ordered) - Number(it.qty_received)))}{' '}
+                      <span className="text-xs text-slate-500">{it.packaging_name_ar}</span>
+                    </td>
+                    <td className="numeric whitespace-nowrap p-2">
+                      {formatMoney(it.unit_cost, po.currency_code)}
+                      <span className="text-xs text-slate-500"> / {it.packaging_name_ar}</span>
+                    </td>
+                    <td className="numeric whitespace-nowrap p-2">
+                      {formatMoney(it.line_total, po.currency_code)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
 
-          <div className="flex flex-wrap justify-end gap-2">
+          {receiving && canReceivePo && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] bg-slate-50 p-3">
+              <p className="text-xs text-slate-600">{t('po.receive_hint')}</p>
+              <Button size="sm" variant="outline" onClick={fillRemaining}>
+                {t('po.receive_all')}
+              </Button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {receiving && canReceivePo && (
+              <p
+                className={`me-auto text-xs ${
+                  completeRows.length === 0 ? 'text-amber-700' : 'text-emerald-700'
+                }`}
+              >
+                {completeRows.length === 0 ? t('po.receive_need_rows') : t('po.receive_ready')}
+              </p>
+            )}
             {po.status === 'draft' && canSubmitPo && (
               <Button size="sm" onClick={() => actionMut.mutate('submit')}>
                 {t('po.submit')}
@@ -650,13 +833,19 @@ function OrderDetailModal({
             )}
             {['approved', 'partially_received'].includes(po.status) &&
               !receiving &&
-              canReceivePo && (
+              (canReceivePo ? (
                 <Button size="sm" onClick={() => setReceiving(true)}>
                   {t('po.receive')}
                 </Button>
-              )}
+              ) : (
+                <p className="text-xs text-slate-500">{t('po.receive_no_permission')}</p>
+              ))}
             {receiving && canReceivePo && (
-              <Button size="sm" disabled={receiveMut.isPending} onClick={() => receiveMut.mutate()}>
+              <Button
+                size="sm"
+                disabled={completeRows.length === 0 || receiveMut.isPending}
+                onClick={() => receiveMut.mutate()}
+              >
                 {t('po.do_receive')}
               </Button>
             )}
@@ -758,7 +947,7 @@ function SuppliersTab() {
       invalidate();
       toast.success(t('purchases.created_ok'));
     },
-    onError: (e) => setFormError(e instanceof ApiRequestError ? e.code : 'E-SYS-001'),
+    onError: (e) => setFormError(errorCodeOf(e)),
   });
 
   const editMut = useMutation({
@@ -769,14 +958,14 @@ function SuppliersTab() {
       invalidate();
       toast.success(t('purchases.updated_ok'));
     },
-    onError: (e) => setEditError(e instanceof ApiRequestError ? e.code : 'E-SYS-001'),
+    onError: (e) => setEditError(errorCodeOf(e)),
   });
 
   const activeMut = useMutation({
     mutationFn: (v: { id: string; active: boolean }) =>
       updatePurchaseSupplier(v.id, { is_active: v.active }),
     onSuccess: invalidate,
-    onError: (e) => toast.error(t(`errors.${e instanceof ApiRequestError ? e.code : 'E-SYS-001'}`)),
+    onError: (e) => toast.error(errorText(errorCodeOf(e))),
   });
 
   const openEdit = (s: SupplierDetail) => {
@@ -873,12 +1062,22 @@ function SuppliersTab() {
                 />
               </Field>
 
-              <div className="flex items-end gap-3">
-                <Button type="submit" disabled={createMut.isPending}>
-                  {createMut.isPending ? t('purchases.creating') : t('purchases.create')}
-                </Button>
+              <div className="flex flex-col items-start gap-1 sm:col-span-2">
+                <div className="flex items-center gap-3">
+                  <Button type="submit" disabled={form.name.trim() === '' || createMut.isPending}>
+                    {createMut.isPending ? t('purchases.creating') : t('purchases.create')}
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => setShowForm(false)}>
+                    {t('purchases.cancel')}
+                  </Button>
+                  {form.name.trim() === '' && (
+                    <span className="text-xs text-amber-700">{t('suppliers.need_name')}</span>
+                  )}
+                </div>
                 {formError && (
-                  <span className="text-sm text-danger">{t(`errors.${formError}`)}</span>
+                  <p role="alert" className="text-sm text-danger">
+                    {errorText(formError)}
+                  </p>
                 )}
               </div>
             </form>
@@ -973,7 +1172,11 @@ function SuppliersTab() {
               />
             </Field>
           </div>
-          {editError && <p className="text-sm text-danger">{t(`errors.${editError}`)}</p>}
+          {editError && (
+            <p role="alert" className="text-sm text-danger">
+              {errorText(editError)}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setEditTarget(null)}>
               {t('purchases.cancel')}
@@ -1000,7 +1203,14 @@ function SupplierTable({
   onToggle: (s: SupplierDetail) => void;
 }) {
   if (rows.length === 0) {
-    return <p className="py-8 text-center text-sm text-slate-500">{t('purchases.empty')}</p>;
+    return (
+      <div className="py-8 text-center">
+        <p className="text-sm font-medium text-slate-700">{t('purchases.empty')}</p>
+        <p className="mt-1 text-sm text-slate-500">
+          {canManage ? t('suppliers.empty_hint') : t('suppliers.empty_hint_view')}
+        </p>
+      </div>
+    );
   }
   return (
     <table className="w-full text-start text-sm">

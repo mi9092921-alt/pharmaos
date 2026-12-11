@@ -4,9 +4,11 @@
 // extension), so it does not depend on this barrel.
 export {
   ALL_ROLES,
+  FINANCIAL_PERMISSION,
   PERMISSIONS,
   SYSTEM_ROLE_NAMES_AR,
   SystemRole,
+  canSeeFinancial,
   hasPermission,
   type SystemRoleCode,
 } from './permissions';

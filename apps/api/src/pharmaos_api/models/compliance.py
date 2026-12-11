@@ -26,6 +26,22 @@ class EReceiptQueue(MandatoryColumnsMixin, Base):
     invoice_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=False
     )
+    # "receipt" for a sale, "credit_note" for a return (P2-M10 / slice A). A
+    # return is its own document against the ORIGINAL invoice, so invoice_id
+    # repeats and the row is identified by the return it belongs to.
+    document_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'receipt'")
+    )
+    return_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("returns.id"), nullable=True
+    )
+    # The ETA UUID of the original receipt a credit note refers back to. Null
+    # when the original sale was never accepted (the credit note then says so
+    # instead of inventing a reference).
+    original_eta_uuid: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Shape of `payload` (1 = the original sale-only document, 2 = document_type
+    # + per-line item code). A queued row keeps the version it was built with.
+    payload_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default=text("'pending'")
     )

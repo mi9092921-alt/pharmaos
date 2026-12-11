@@ -1,4 +1,4 @@
-"""CLI entry point — init / issue / list / verify / export / import."""
+"""CLI entry point — init / issue / list / verify / revoke / export / import."""
 
 import argparse
 import base64
@@ -17,6 +17,11 @@ from pharmaos_license_cli.payload import (
     PRESETS,
     LicensePayloadV1,
     next_license_id,
+)
+from pharmaos_license_cli.revocation import (
+    REVOCATION_FORMAT,
+    RevocationPayloadV1,
+    sign_revocation_notice,
 )
 
 
@@ -204,6 +209,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
     }:
         print("FAIL: schema_mismatch — top-level keys must be format/kid/payload/signature")
         return 1
+    if document["format"] == REVOCATION_FORMAT:
+        return _verify_revocation(document, kid=kid, public_key=public_key)
+
     if document["format"] != CONTAINER_FORMAT:
         print(f"FAIL: schema_mismatch — format must be {CONTAINER_FORMAT}")
         return 1
@@ -233,6 +241,86 @@ def cmd_verify(args: argparse.Namespace) -> int:
         print("FAIL: bad_signature — Ed25519 verification failed")
         return 1
     print(f"OK: signature valid (kid={doc_kid}) for {payload.license_id} — {payload.customer}")
+    return 0
+
+
+def cmd_revoke(args: argparse.Namespace) -> int:
+    """Sign a revocation notice for one licence (the offline answer to a refund).
+
+    The notice is what switches the device off: it is verified on the device with
+    the SAME issuer key as the licence, so the customer cannot forge one and
+    nobody else can revoke a licence they cannot sign for. It is refused for a
+    license_id this ledger has never issued unless --force says you know that.
+    """
+    key_path = Path(args.key_file)
+    kid, private_key = _load_private_key(key_path)
+
+    entries = ledger_mod.read_entries(Path(args.ledger))
+    known = {str(entry.get("license_id")): entry for entry in entries}
+    if args.license_id not in known and not args.force:
+        print(
+            f"{args.license_id} is not in the ledger {args.ledger} — check the id "
+            "(or pass --force if the licence really came from another machine)."
+        )
+        return 1
+
+    hwid = args.hwid
+    if not hwid:
+        hwid = str(known.get(args.license_id, {}).get("hwid") or "")
+        if not hwid:
+            print("--hwid is required: the ledger has no hardware id for that licence.")
+            return 2
+
+    revoked_at = datetime.now(UTC)
+    payload = RevocationPayloadV1(
+        schema_version=1,
+        license_id=args.license_id,
+        hwid=hwid,
+        revoked_at=revoked_at,
+        reason=args.reason,
+        note=args.note or "",
+    )
+    raw = sign_revocation_notice(payload, private_key=private_key, kid=kid)
+    out_path = Path(args.out) if args.out else Path(f"revoke-{args.license_id}.json")
+    out_path.write_bytes(raw)
+    print(f"signed revocation for {args.license_id} ({hwid})")
+    print(f"  reason : {args.reason}")
+    print(f"  file   : {out_path}")
+    print("  send it to the pharmacy; they apply it on the device (settings, licence)")
+    print("  the device stops that licence when the notice is applied, and refuses")
+    print("  a re-import of the licence file it already has. A NEW licence id is")
+    print("  the only way back.")
+    return 0
+
+
+def _verify_revocation(
+    document: dict[str, object], *, kid: str, public_key: object
+) -> int:
+    """The pre-send check for a revocation notice (same gate as a licence)."""
+    try:
+        payload = RevocationPayloadV1.model_validate(document["payload"])
+    except Exception as exc:
+        print(f"FAIL: payload rejected — {exc}")
+        return 1
+    try:
+        signature = base64.b64decode(str(document["signature"]), validate=True)
+    except Exception:
+        print("FAIL: bad_signature — signature is not valid Base64")
+        return 1
+    if len(signature) != 64:
+        print("FAIL: bad_signature — signature must be 64 bytes")
+        return 1
+    try:
+        public_key.verify(  # type: ignore[attr-defined]
+            signature, canonical_json_bytes(payload.to_canonical_dict())
+        )
+    except Exception:
+        print("FAIL: bad_signature — Ed25519 verification failed")
+        return 1
+    print(
+        f"OK: revocation notice valid (kid={kid}) for {payload.license_id} "
+        f"— {payload.reason}"
+    )
     return 0
 
 
@@ -303,6 +391,19 @@ def main(argv: list[str] | None = None) -> int:
     verify = sub.add_parser("verify", help="verify a license file before sending")
     verify.add_argument("--file", required=True)
     verify.set_defaults(func=cmd_verify)
+
+    revoke = sub.add_parser("revoke", help="sign a revocation notice for one licence")
+    revoke.add_argument("--license-id", required=True)
+    revoke.add_argument("--hwid", help="defaults to the hardware id in the ledger entry")
+    revoke.add_argument(
+        "--reason",
+        required=True,
+        choices=["refund", "chargeback", "fraud", "terminated", "other"],
+    )
+    revoke.add_argument("--note", default="", help="short human note (max 200 chars)")
+    revoke.add_argument("--out", help="output file (default revoke-<license_id>.json)")
+    revoke.add_argument("--force", action="store_true", help="allow an id not in the ledger")
+    revoke.set_defaults(func=cmd_revoke)
 
     export = sub.add_parser("export", help="export the encrypted key file for offline backup")
     export.add_argument("--out", required=True)

@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     ForeignKey,
@@ -29,6 +30,11 @@ class User(MandatoryColumnsMixin, Base):
     phone_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    #: Mobile-only counter (plan §5.4): a web logout bumps token_version, which
+    #: must not cut the pharmacy's phones; mobile tokens compare this instead.
+    mobile_token_version: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
     failed_login_attempts: Mapped[int] = mapped_column(
         SmallInteger, nullable=False, server_default=text("0")
     )

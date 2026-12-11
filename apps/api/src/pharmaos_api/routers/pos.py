@@ -12,12 +12,14 @@ Every endpoint carries a permission dependency (CLAUDE.md mandatory rule).
 
 import asyncio
 import contextlib
+import logging
 import uuid
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.config import get_settings as get_app_settings
@@ -25,16 +27,20 @@ from pharmaos_api.db import get_session
 from pharmaos_api.deps import get_current_user, require_permission, user_has_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.models import InvoiceItem, Medication, MedicationPackaging, User
-from pharmaos_api.printing.escpos import send_raw
+from pharmaos_api.printing.capabilities import resolve_printer
+from pharmaos_api.printing.escpos import render_receipt, send_raw
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import (
     catalog_service,
     customer_service,
     ddi_service,
+    discount_service,
     inventory_service,
     receipt_service,
     sales_service,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/pos", tags=["pos"])
 
@@ -149,10 +155,19 @@ class SaleLineIn(BaseModel):
     prescription_item_id: uuid.UUID | None = None
 
 
+class PaymentLineIn(BaseModel):
+    method: str = Field(pattern="^(cash|card|credit|store_credit)$")
+    # Omit on (at most) one line to take the rest of the server-computed total.
+    amount: Decimal | None = Field(default=None, gt=0, le=Decimal("10000000"))
+
+
 class SaleIn(BaseModel):
     branch_id: uuid.UUID
     lines: list[SaleLineIn] = Field(min_length=1, max_length=200)
-    payment_method: str = Field(default="cash", pattern="^(cash|card)$")
+    # Single-method sale (legacy shape). Omit when sending `payments`.
+    payment_method: str | None = Field(default=None, pattern="^(cash|card)$")
+    # WAVE 2: split tender — one line per method; must add up to the sale total.
+    payments: list[PaymentLineIn] | None = Field(default=None, min_length=1, max_length=4)
     # M10 — cash received from the customer (change persists on the invoice).
     tendered: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
     # P2-M3: 2D-scanned pack serials dispensed in this sale (EDA track & trace).
@@ -161,10 +176,31 @@ class SaleIn(BaseModel):
     customer_id: uuid.UUID | None = None
     # P2-M5 (review C3): loyalty points to redeem as a discount (needs customer_id).
     redeem_points: int = Field(default=0, ge=0, le=10_000_000)
+    # Feature 2: a cashier-granted discount on this sale, in currency. The branch
+    # setting max_discount_percent caps it; 0 (the schema default) allows none.
+    manual_discount: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
     # DDI-M5: single-use acknowledgment token bound to check_hash.
     ddi_ack_token: str | None = Field(default=None, max_length=128)
     # F-004: client-generated retry key; a repeat returns the original invoice.
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=80)
+    # The total the screen showed when the cashier took the money. The sale
+    # carries no prices (the server prices at submit), so without this a price
+    # that moved under a full cart posts silently and the difference only shows
+    # up at the drawer count. Optional: a client that does not send it is
+    # unaffected, and tendered-only cash sales still compare against `tendered`.
+    expected_total: Decimal | None = Field(default=None, ge=0, le=Decimal("10000000"))
+    # WAVE 2 / D-05: manual percentage discount off the gross total. Above the
+    # caller's own authority it needs `discount_approval_token` from
+    # POST /pos/discount-approval (never a password in the sale payload).
+    discount_percent: Decimal | None = Field(default=None, gt=0, le=Decimal("100"))
+    discount_approval_token: str | None = Field(default=None, max_length=128)
+
+
+class DiscountApprovalIn(BaseModel):
+    branch_id: uuid.UUID
+    discount_percent: Decimal = Field(gt=0, le=Decimal("100"))
+    approver_username: str = Field(min_length=1, max_length=100)
+    approver_password: str = Field(min_length=1, max_length=256)
 
 
 class DdiBasketItemIn(BaseModel):
@@ -379,6 +415,29 @@ async def acknowledge_ddi_fast(
     return success_envelope(ack)
 
 
+@router.post("/discount-approval")
+async def issue_discount_approval(
+    body: DiscountApprovalIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+    _: None = Depends(require_permission("sales.create")),
+) -> dict[str, object]:
+    """A manager authorises ONE discount for the requesting cashier (single-use,
+    10 minutes, bound to branch + requester + exact percent). The manager's password
+    is verified here and never stored or logged."""
+    enforce_csrf(request)
+    result = await discount_service.issue_approval(
+        session,
+        requester=current_user,
+        branch_id=body.branch_id,
+        percent=body.discount_percent,
+        approver_username=body.approver_username,
+        approver_password=body.approver_password,
+    )
+    return success_envelope(result)
+
+
 @router.post("/sale")
 async def create_sale(
     body: SaleIn,
@@ -395,28 +454,51 @@ async def create_sale(
     idem_key = raw_idem_key.strip() if raw_idem_key is not None else None
     if idem_key is not None and not 8 <= len(idem_key) <= 80:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Invalid Idempotency-Key.")
-    invoice = await sales_service.create_sale(
-        session,
-        branch_id=body.branch_id,
-        lines=[
-            sales_service.SaleLine(
-                quantity=x.quantity,
-                barcode=x.barcode,
-                medication_id=x.medication_id,
-                packaging_id=x.packaging_id,
-                prescription_item_id=x.prescription_item_id,
-            )
-            for x in body.lines
-        ],
-        cashier=current_user,
-        payment_method=body.payment_method,
-        tendered=body.tendered,
-        serials=body.serials,
-        customer_id=body.customer_id,
-        redeem_points=body.redeem_points,
-        ddi_ack_token=body.ddi_ack_token,
-        idempotency_key=idem_key,
-    )
+    if body.payments is not None and body.payment_method is not None:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="Send either payment_method or payments, not both.",
+        )
+    try:
+        invoice = await sales_service.create_sale(
+            session,
+            branch_id=body.branch_id,
+            lines=[
+                sales_service.SaleLine(
+                    quantity=x.quantity,
+                    barcode=x.barcode,
+                    medication_id=x.medication_id,
+                    packaging_id=x.packaging_id,
+                    prescription_item_id=x.prescription_item_id,
+                )
+                for x in body.lines
+            ],
+            cashier=current_user,
+            payment_method=body.payment_method or "cash",
+            payments=(
+                [sales_service.PaymentLine(method=p.method, amount=p.amount) for p in body.payments]
+                if body.payments is not None
+                else None
+            ),
+            tendered=body.tendered,
+            expected_total=body.expected_total,
+            serials=body.serials,
+            customer_id=body.customer_id,
+            redeem_points=body.redeem_points,
+            manual_discount=body.manual_discount,
+            ddi_ack_token=body.ddi_ack_token,
+            idempotency_key=idem_key,
+            discount_percent=body.discount_percent,
+            discount_approval_token=body.discount_approval_token,
+        )
+    except DBAPIError as exc:
+        # Wave 1 §1: PostgreSQL dying mid-sale (terminated backend, cluster
+        # restart, disk error) discards the open transaction with the
+        # connection, so nothing partial is ever recorded. The cashier must see
+        # a clean, retryable failure — never a 200 for a sale that was not
+        # committed, and never a raw stack trace.
+        raise ApiError(ErrorCode.DB_UNAVAILABLE, 503) from exc
     items = (
         (await session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == invoice.id)))
         .scalars()
@@ -433,6 +515,10 @@ async def create_sale(
             "total": str(invoice.total),
             "points_redeemed": body.redeem_points if invoice.customer_id is not None else 0,
             "payment_method": invoice.payment_method,
+            "payments": [
+                {"method": line.method, "amount": str(line.amount)}
+                for line in await receipt_service.load_payment_lines(session, invoice.id)
+            ],
             "tendered_amount": (
                 str(invoice.tendered_amount) if invoice.tendered_amount is not None else None
             ),
@@ -473,6 +559,10 @@ def _receipt_json(r: receipt_service.InvoiceReceipt, *, thermal_ready: bool) -> 
         "created_at_display": r.created_at.strftime("%Y-%m-%d %H:%M"),
         "payment_method": r.payment_method,
         "payment_method_display": r.payment_method_display,
+        "payments": [
+            {"method": line.method, "display": line.display, "amount": str(line.amount)}
+            for line in r.payment_lines
+        ],
         "currency_code": r.currency_code,
         "currency_symbol": r.currency_symbol,
         "subtotal": str(r.subtotal),
@@ -493,6 +583,8 @@ def _receipt_json(r: receipt_service.InvoiceReceipt, *, thermal_ready: bool) -> 
         "show_qr_code": r.show_qr_code,
         "show_pharmacist_signature": r.show_pharmacist_signature,
         "qr_content": r.qr_content,
+        "eta_uuid": r.eta_uuid,
+        "ereceipt_state": r.ereceipt_state,
         "thermal_ready": thermal_ready,
         "lines": [
             {
@@ -526,8 +618,8 @@ async def invoice_receipt(
 
 class PrintIn(BaseModel):
     """Optional overrides. printer_host/port default to the device .env config;
-    open_drawer defaults to `payment_method == "cash"` (the drawer opens only
-    when cash actually changes hands — not for card sales or reprints)."""
+    open_drawer defaults to "the sale has a cash line" (the drawer opens only
+    when cash actually changes hands — not for card-only sales or reprints)."""
 
     printer_host: str | None = Field(default=None, min_length=1, max_length=255)
     printer_port: int | None = Field(default=None, ge=1, le=65535)
@@ -572,14 +664,37 @@ async def print_invoice(
         )
     port = body.printer_port or cfg.printer_port
 
-    open_drawer = (
-        body.open_drawer if body.open_drawer is not None else receipt.payment_method == "cash"
+    open_drawer = body.open_drawer if body.open_drawer is not None else receipt.has_cash_payment
+    # Render through render_receipt, not build_receipt: the rendered object is
+    # the only place the missing-glyph report survives. A drug name carrying a
+    # codepoint the glyph table lacks is drawn as a visible box, so the sale and
+    # the print both still succeed, but the counter has to be told, or the box
+    # reaches the customer with nobody noticing.
+    rendered = render_receipt(
+        receipt_service.to_receipt_data(receipt),
+        open_drawer=open_drawer,
+        printer=resolve_printer(cfg.printer_model),
     )
-    payload = receipt_service.to_escpos(receipt, open_drawer=open_drawer)
+    payload = rendered.payload
+    missing_glyphs = [hex(codepoint) for codepoint in sorted(rendered.unsupported)]
+    if missing_glyphs:
+        logger.warning(
+            "receipt for invoice %s printed with %d unsupported glyph(s): %s",
+            invoice_id,
+            len(missing_glyphs),
+            ", ".join(missing_glyphs),
+        )
     try:
         await asyncio.to_thread(
             send_raw, payload, host=host, port=port, timeout=cfg.printer_timeout_seconds
         )
     except OSError as exc:
         raise ApiError(ErrorCode.PRINTER_UNREACHABLE, 503) from exc
-    return success_envelope({"printed": True, "drawer": open_drawer, "bytes": len(payload)})
+    return success_envelope(
+        {
+            "printed": True,
+            "drawer": open_drawer,
+            "bytes": len(payload),
+            "missing_glyphs": missing_glyphs,
+        }
+    )

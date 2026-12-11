@@ -15,11 +15,11 @@ settings.show_qr_code already controls its presence either way.
 """
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.errors import ApiError, ErrorCode
@@ -29,13 +29,22 @@ from pharmaos_api.models import (
     InvoiceItem,
     Medication,
     MedicationPackaging,
+    Payment,
 )
+from pharmaos_api.printing.capabilities import resolve_printer
 from pharmaos_api.printing.escpos import ReceiptData, ReceiptLine, build_receipt
 from pharmaos_api.services import config_service
+from pharmaos_api.services.compliance import ereceipt_service
 
 DEFAULT_THANK_YOU = "شكراً لزيارتكم — نتمنى لكم الشفاء العاجل"
 _CURRENCY_SYMBOLS = {"EGP": "ج.م"}
-_PAYMENT_DISPLAY = {"cash": "نقدي", "card": "بطاقة"}
+_PAYMENT_DISPLAY = {
+    "cash": "نقدي",
+    "card": "بطاقة",
+    "credit": "آجل",
+    "store_credit": "رصيد متجر",
+    "mixed": "مختلط",
+}
 THERMAL_PAPER = "80mm"
 
 
@@ -46,6 +55,16 @@ class ReceiptLineOut:
     quantity: Decimal
     unit_price: Decimal
     line_total: Decimal
+
+
+@dataclass(frozen=True)
+class PaymentLineOut:
+    method: str
+    amount: Decimal
+
+    @property
+    def display(self) -> str:
+        return _PAYMENT_DISPLAY.get(self.method, self.method)
 
 
 @dataclass(frozen=True)
@@ -74,6 +93,21 @@ class InvoiceReceipt:
     show_pharmacist_signature: bool
     qr_content: str | None
     lines: list[ReceiptLineOut]
+    # WAVE 2: the money ledger's tender lines for this sale (split payments).
+    payment_lines: list[PaymentLineOut] = field(default_factory=list)
+    # Slice A: the ETA document behind this sale. `eta_uuid`/authority QR exist
+    # only once the outbox row is accepted; before that the receipt prints the
+    # local reference and `ereceipt_state` says what is happening.
+    eta_uuid: str | None = None
+    ereceipt_state: str | None = None
+
+    @property
+    def has_cash_payment(self) -> bool:
+        """The drawer opens when cash changes hands — a cash line of a split sale
+        counts; a legacy invoice without ledger lines falls back to its method."""
+        if self.payment_lines:
+            return any(line.method == "cash" for line in self.payment_lines)
+        return self.payment_method == "cash"
 
     @property
     def currency_symbol(self) -> str:
@@ -82,6 +116,56 @@ class InvoiceReceipt:
     @property
     def payment_method_display(self) -> str:
         return _PAYMENT_DISPLAY.get(self.payment_method, self.payment_method)
+
+
+async def load_payment_lines(session: AsyncSession, invoice_id: uuid.UUID) -> list[PaymentLineOut]:
+    """Positive (sale) tender lines of an invoice from the payments ledger."""
+    rows = (
+        await session.execute(
+            select(Payment.method, Payment.amount).where(
+                Payment.invoice_id == invoice_id,
+                Payment.is_deleted.is_(False),
+                Payment.amount > 0,
+            )
+            # Same transaction => same created_at: show cash before card, stably.
+            .order_by(
+                Payment.created_at,
+                case((Payment.method == "cash", 0), (Payment.method == "card", 1), else_=2),
+            )
+        )
+    ).all()
+    return [PaymentLineOut(method=str(r[0]), amount=Decimal(r[1])) for r in rows]
+
+
+def select_receipt_qr(
+    *,
+    show_qr_code: bool,
+    invoice_number: str,
+    total: Decimal,
+    currency_code: str,
+    created_at: datetime,
+    state: dict[str, object] | None,
+) -> tuple[str | None, str | None, str | None]:
+    """(qr_content, eta_uuid, ereceipt_state) for the printed receipt.
+
+    Accepted: the authority's own QR and UUID, because that is what the printed
+    receipt must carry. Not accepted (pending, failed, or the branch is not on
+    the ETA e-receipt system): the local reference only, never a QR that looks
+    like the authority's, and the state is returned so the paper can say so.
+    """
+    if state is not None and state.get("accepted") and state.get("qr_data"):
+        uuid_value = state.get("eta_uuid")
+        return (
+            str(state["qr_data"]),
+            str(uuid_value) if uuid_value else None,
+            "accepted",
+        )
+    local = (
+        f"PHARMAOS|{invoice_number}|{total:.2f}|{currency_code}|{created_at.isoformat()}"
+        if show_qr_code
+        else None
+    )
+    return local, None, (str(state["status"]) if state is not None else None)
 
 
 async def load_invoice_receipt(session: AsyncSession, invoice_id: uuid.UUID) -> InvoiceReceipt:
@@ -133,11 +217,13 @@ async def load_invoice_receipt(session: AsyncSession, invoice_id: uuid.UUID) -> 
     pharmacy_name = settings.pharmacy_name if settings else branch.name
     thank_you = (settings.thank_you_message if settings else None) or DEFAULT_THANK_YOU
     show_qr = bool(settings.show_qr_code) if settings else False
-    qr_content = (
-        f"PHARMAOS|{invoice.invoice_number}|{invoice.total:.2f}"
-        f"|{invoice.currency_code}|{invoice.created_at.isoformat()}"
-        if show_qr
-        else None
+    qr_content, eta_uuid, ereceipt_state = select_receipt_qr(
+        show_qr_code=show_qr,
+        invoice_number=invoice.invoice_number,
+        total=invoice.total,
+        currency_code=invoice.currency_code,
+        created_at=invoice.created_at,
+        state=await ereceipt_service.receipt_state(session, invoice.id),
     )
 
     return InvoiceReceipt(
@@ -164,42 +250,74 @@ async def load_invoice_receipt(session: AsyncSession, invoice_id: uuid.UUID) -> 
         show_qr_code=show_qr,
         show_pharmacist_signature=(bool(settings.show_pharmacist_signature) if settings else False),
         qr_content=qr_content,
+        eta_uuid=eta_uuid,
+        ereceipt_state=ereceipt_state,
         lines=list(aggregated.values()),
+        payment_lines=await load_payment_lines(session, invoice.id),
     )
 
 
-def to_escpos(receipt: InvoiceReceipt, *, open_drawer: bool) -> bytes:
-    """Render the loaded receipt to the ESC/POS byte stream (80mm thermal)."""
-    return build_receipt(
-        ReceiptData(
-            pharmacy_name=receipt.pharmacy_name,
-            branch_name=receipt.branch_name,
-            invoice_number=receipt.invoice_number,
-            created_at_display=receipt.created_at.strftime("%Y-%m-%d %H:%M"),
-            lines=[
-                ReceiptLine(
-                    name=line.name,
-                    quantity=line.quantity,
-                    unit_name=line.unit_name,
-                    line_total=line.line_total,
-                )
-                for line in receipt.lines
-            ],
-            subtotal=receipt.subtotal,
-            discount=receipt.discount,
-            tax=receipt.tax,
-            total=receipt.total,
-            currency_symbol=receipt.currency_symbol,
-            thank_you_message=receipt.thank_you_message,
-            address=receipt.address,
-            phone=receipt.phone,
-            license_number=receipt.license_number,
-            tax_registration_no=receipt.tax_registration_no,
-            payment_method_display=receipt.payment_method_display,
-            tendered=receipt.tendered,
-            change_due=receipt.change_due,
-            qr_content=receipt.qr_content,
-            show_signature=receipt.show_pharmacist_signature,
+def to_receipt_data(receipt: InvoiceReceipt) -> ReceiptData:
+    """Map the loaded invoice receipt onto the printer's data model.
+
+    Split out from :func:`to_escpos` so tests (and any future preview) can see
+    the receipt's lines without going through ESC/POS encoding — Arabic lines
+    are rasterised, so their text is not in the byte stream.
+    """
+    return ReceiptData(
+        pharmacy_name=receipt.pharmacy_name,
+        branch_name=receipt.branch_name,
+        invoice_number=receipt.invoice_number,
+        created_at_display=receipt.created_at.strftime("%Y-%m-%d %H:%M"),
+        lines=[
+            ReceiptLine(
+                name=line.name,
+                quantity=line.quantity,
+                unit_name=line.unit_name,
+                line_total=line.line_total,
+            )
+            for line in receipt.lines
+        ],
+        subtotal=receipt.subtotal,
+        discount=receipt.discount,
+        tax=receipt.tax,
+        total=receipt.total,
+        currency_symbol=receipt.currency_symbol,
+        thank_you_message=receipt.thank_you_message,
+        address=receipt.address,
+        phone=receipt.phone,
+        license_number=receipt.license_number,
+        tax_registration_no=receipt.tax_registration_no,
+        payment_method_display=receipt.payment_method_display,
+        payment_lines=(
+            [(line.display, line.amount) for line in receipt.payment_lines]
+            if len(receipt.payment_lines) > 1
+            else []
         ),
+        tendered=receipt.tendered,
+        change_due=receipt.change_due,
+        qr_content=receipt.qr_content,
+        eta_uuid=receipt.eta_uuid,
+        ereceipt_note=(
+            None
+            if receipt.ereceipt_state in (None, "accepted")
+            else "الإيصال الإلكتروني لم يُرسل بعد — أعد طباعة الإيصال بعد الإرسال"
+        ),
+        show_signature=receipt.show_pharmacist_signature,
+    )
+
+
+def to_escpos(
+    receipt: InvoiceReceipt, *, open_drawer: bool, printer_model: str | None = None
+) -> bytes:
+    """Render the loaded receipt to the ESC/POS byte stream (80mm thermal).
+
+    printer_model comes from the device config (``PRINTER_MODEL``); when it is
+    absent or unrecognised the Arabic text is drawn as a raster image, which is
+    correct on every ESC/POS printer instead of a guess about firmware.
+    """
+    return build_receipt(
+        to_receipt_data(receipt),
         open_drawer=open_drawer,
+        printer=resolve_printer(printer_model),
     )

@@ -355,3 +355,29 @@ def _ext_key(clock_key: bytes) -> bytes:
     from pharmaos_api.licensing.external_stores import derive_ext_key
 
     return derive_ext_key(clock_key)
+
+
+async def test_a_restore_cannot_lower_the_licence_high_water(  # type: ignore[no-untyped-def]
+    licensing_fresh, keystore_per_test, tmp_path, monkeypatch
+) -> None:
+    """The high-water mark lived only in the database, so restoring an older
+    backup rolled it back with everything else and the restore could un-expire a
+    lapsed licence. It is now mirrored to a file in pgdata, outside the restored
+    contents, and the LATER of the two wins."""
+    from pharmaos_api.licensing import highwater
+
+    monkeypatch.setenv("PHARMAOS_DATA_DIR", str(tmp_path))
+    future = _now() + timedelta(days=3650)
+    # What the device had already seen before the older backup was restored.
+    highwater.record(tmp_path / "pgdata", future)
+
+    await evaluate_license(
+        licensing_fresh, public_key=make_vendor_key().public_key(), external_providers=[FakeStore()]
+    )
+    async with licensing_fresh() as session:
+        stored = (
+            await session.execute(text("SELECT high_water_utc FROM license_state LIMIT 1"))
+        ).scalar()
+    assert stored is not None
+    assert stored >= future  # the restored (older) database did not lower it
+    assert highwater.read(tmp_path / "pgdata") == stored

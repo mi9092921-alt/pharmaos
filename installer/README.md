@@ -16,6 +16,8 @@ C:\Program Files\PharmaOS\            PharmaOS.exe (Electron orchestrator) + res
 C:\ProgramData\PharmaOS\              البيانات (مالكها المستخدم اليومي):
   pgdata\                               بيانات PostgreSQL (initdb أول تشغيل: SCRAM + builtin C.UTF-8)
   backups\  logs\                       النسخ المشفرة + السجلات
+  caddy\Caddyfile.tills                 إعداد بوابة التِلات (اختياري، فيه سر البوابة)
+  till-gateway\                         مساعد إعادة تحميل البوابة (اختياري، للقراءة والتنفيذ فقط)
   .env                                  غير الأسرار فقط — كلمة مرور DB في Windows Credential Manager (DPAPI)
 ```
 
@@ -77,6 +79,25 @@ per-machine. انظر `runtime-manifest.json` للمطابقة بين المُخ
 - [ ] **(ز)** logout → تشغيل مهمة النسخ يدوياً → تنجح ويُقرأ DPAPI
 - [ ] **(و)** قتل قسري لـElectron (Task Manager) → 5433/8000/3000 حرة → إعادة فتح نظيفة
 
+## بوابة التِلات على الشبكة (اختياري)
+
+البوابة مطفية افتراضيًا (`TILL_GATEWAY_ENABLED=false`). لما تتشغّل، القائمة المسموحة
+بقت من سجل التِلات نفسه، وأي تغيير فيها لازم يوصل للبوابة قبل ما يتسجل. التغيير
+بيوصل بإعادة تشغيل بوابة Caddy (الـ admin API مقفول، فـ`caddy reload` مش متاح)،
+وده بيحصل بمساعد مثبَّت، مش بأمر بيكتبه المشغّل.
+
+```powershell
+# مرة واحدة، من PowerShell مرتفع، بعد ما مجلد بيانات PharmaOS يكون موجود
+powershell -ExecutionPolicy Bypass -File installer\till-gateway\Install-TillGatewayHelper.ps1
+
+# ثم شغّل البوابة، وبعدها سكربت القبول (نصه في installer\verify\README.md)
+powershell -ExecutionPolicy Bypass -File installer\verify\Verify-TillGateway.ps1
+```
+
+المساعد مش مثبَّت = تغيير القائمة بيترفض بـ`E-TIL-001` (503) بدل ما يكتب ملف محدش
+بيقراه. و«إيقاف الوصول للشبكة» إجراء إداري منفصل (`POST /api/v1/tills/lan-access`)
+بيخلي البوابة تخدم صفر تِلات بينما الجهاز الرئيسي شغال عادي، وقابل للرجوع ومُدقَّق.
+
 ## حدود معروفة
 
 - المثبّت **غير موقّع** → SmartScreen: "More info → Run anyway" (التوقيع بند لاحق).
@@ -84,3 +105,6 @@ per-machine. انظر `runtime-manifest.json` للمطابقة بين المُخ
   الويندوز التي أدخلها المستخدم في الـwizard لحظياً — تغيير كلمة مرور الويندوز
   يتطلب إعادة تسجيل المهام.
 - auto-update غير منفّذ: الترقية = تشغيل المثبّت الأحدث فوق القديم (البيانات تبقى).
+- مساعد بوابة التِلات وسكربت قبولها **متجربوش على ويندوز في بيئة التطوير** (مفيش
+  ويندوز هناك): لوجيك المساعد اتجرب على لينكس بـ`caddy` وهمي، لكن استدعاءات ويندوز
+  (`Get-CimInstance`، `icacls`، `-WindowStyle`) لسه محتاجة تشغيل على جهاز حقيقي.

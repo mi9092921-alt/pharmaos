@@ -23,9 +23,10 @@ from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.gs1 import Gs1ParseError, parse_gs1
 from pharmaos_api.models import Medication, MedicationBarcode, MedicationPackaging, User
 from pharmaos_api.security.csrf import enforce_csrf
-from pharmaos_api.services import audit_service, ddi_service
+from pharmaos_api.services import audit_service, catalog_alternatives, ddi_service
 from pharmaos_api.services import catalog_io_service as catalog_io
 from pharmaos_api.services import catalog_service as svc
+from pharmaos_api.services.financial_redaction import FINANCIAL_PERMISSION
 from pharmaos_api.timeutil import pharmacy_today
 from pharmaos_api.uploads import read_capped
 
@@ -44,6 +45,8 @@ def _med(m: Medication) -> dict[str, object]:
         "trade_name_ar": m.trade_name_ar,
         "scientific_name": m.scientific_name,
         "manufacturer": m.manufacturer,
+        "strength": m.strength,
+        "dosage_form": m.dosage_form,
         "drug_class": m.drug_class,
         "route": m.route,
         "requires_prescription": m.requires_prescription,
@@ -85,6 +88,8 @@ class MedicationIn(BaseModel):
     trade_name_ar: str | None = Field(default=None, max_length=255)
     scientific_name: str | None = Field(default=None, max_length=255)
     manufacturer: str | None = Field(default=None, max_length=255)
+    strength: str | None = Field(default=None, max_length=50)
+    dosage_form: str | None = Field(default=None, max_length=50)
     drug_class: str | None = Field(default=None, max_length=100)
     route: str | None = Field(default=None, max_length=50)
     requires_prescription: bool = False
@@ -101,6 +106,8 @@ class MedicationPatch(BaseModel):
     trade_name_ar: str | None = Field(default=None, max_length=255)
     scientific_name: str | None = Field(default=None, max_length=255)
     manufacturer: str | None = Field(default=None, max_length=255)
+    strength: str | None = Field(default=None, max_length=50)
+    dosage_form: str | None = Field(default=None, max_length=50)
     drug_class: str | None = Field(default=None, max_length=100)
     route: str | None = Field(default=None, max_length=50)
     requires_prescription: bool | None = None
@@ -302,6 +309,31 @@ async def delete_barcode(
     return success_envelope({"deleted": True})
 
 
+@router.get("/catalog/medications/{medication_id}/alternatives")
+async def medication_alternatives(
+    medication_id: uuid.UUID,
+    branch_id: uuid.UUID = Query(),
+    limit: int = Query(default=5, ge=1, le=20),
+    session: AsyncSession = Depends(get_session),
+    _: None = _view,
+) -> dict[str, object]:
+    """Same active ingredient, ranked by strength and dosage form, with the
+    warning each candidate needs.
+
+    The counter use: the pack in hand is out of stock, or the strength on the
+    prescription is not the strength on the shelf. Items are ordered closest
+    first (same strength and form, then form-only difference, then unknown
+    strength, then a different strength) and every item that is not identical
+    carries `requires_warning` plus the Arabic sentence to display. Nothing here
+    is ever added to a sale — the pharmacist decides.
+    """
+    return success_envelope(
+        await catalog_alternatives.alternatives(
+            session, medication_id=medication_id, branch_id=branch_id, limit=limit
+        )
+    )
+
+
 @router.get("/catalog/units")
 async def list_units(
     session: AsyncSession = Depends(get_session), _: None = _view
@@ -357,6 +389,9 @@ async def parse_gs1_code(
 
 _io_export = Depends(require_permission("catalog.export"))
 _io_import = Depends(require_permission("catalog.import"))
+# Decision D53: the import file carries a purchase_price column, so a bulk
+# import is a financial write on top of the catalog one.
+_io_financial = Depends(require_permission(FINANCIAL_PERMISSION))
 
 
 def _rows_from_xlsx_bytes(raw: bytes) -> list[dict[str, str]]:
@@ -395,7 +430,9 @@ def _rows_from_xlsx_bytes(raw: bytes) -> list[dict[str, str]]:
             row[name] = "" if value is None else str(value).strip()
         rows.append(row)
         if len(rows) > catalog_io.CATALOG_IMPORT_MAX_ROWS:  # noqa: SLF001
-            raise ValueError("too many rows")
+            raise ValueError(
+                f"too many rows — the limit is {catalog_io.CATALOG_IMPORT_MAX_ROWS:,} rows per file"
+            )
     wb.close()
     return rows
 
@@ -416,7 +453,9 @@ def _rows_from_csv_bytes(raw: bytes) -> list[dict[str, str]]:
             {k: (v or "").strip() for k, v in raw_row.items() if k is not None and k in wanted}
         )
         if len(rows) > catalog_io.CATALOG_IMPORT_MAX_ROWS:  # noqa: SLF001
-            raise ValueError("too many rows")
+            raise ValueError(
+                f"too many rows — the limit is {catalog_io.CATALOG_IMPORT_MAX_ROWS:,} rows per file"
+            )
     return rows
 
 
@@ -472,10 +511,13 @@ async def import_catalog(
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
     _: None = _io_import,
+    _fin: None = _io_financial,
 ) -> dict[str, object]:
     """Bulk catalog import (.xlsx/.csv) — dry_run=true previews without
     writing; execute re-validates fully in THIS call. Matching is barcode/gtin
-    exact then exact-name-or-create (never fuzzy). Caps: 10MB, 30k rows.
+    exact then exact-name-or-create (never fuzzy). Caps come from
+    catalog_io.CATALOG_IMPORT_MAX_BYTES / CATALOG_IMPORT_MAX_ROWS (one source of
+    truth for both parsers) — never restate the numbers here.
     catalog.import + CSRF."""
     enforce_csrf(request)
     raw = await read_capped(request, file, catalog_io.CATALOG_IMPORT_MAX_BYTES)

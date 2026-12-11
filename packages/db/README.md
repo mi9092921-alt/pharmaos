@@ -36,6 +36,26 @@ DATABASE_URL=postgresql://... packages/db/scripts/apply-migrations.sh
 DATABASE_URL=postgresql://... packages/db/scripts/verify-up-down.sh
 ```
 
+## Writing a down migration that restores a function
+
+A down migration often has to put back a function the up migration replaced. The
+original migration may have created it with a bare `CREATE FUNCTION`, but by the
+time the down runs the function already exists, so copying the old text verbatim
+fails:
+
+```
+ERROR: function "medication_name_key_sql" already exists with same argument types
+```
+
+Always write the restored definition with `CREATE OR REPLACE FUNCTION ...` (same
+signature, same language, same volatility). This is not hypothetical: the down for
+`20261210000400_medication_name_key_unicode` restores the `20261208000800`
+definition, and only the `OR REPLACE` form passes `verify-up-down.sh`.
+
+Rule of thumb: an up migration that _replaces_ a function needs a down that also
+_replaces_ it; only an up that creates a brand-new function may have a down that
+drops it.
+
 ## Cloud project
 
 Linking the Supabase cloud project (`supabase link --project-ref <ref>`) requires the project

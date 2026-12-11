@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "PharmaOS",
+    "slug": "pharmaos-mobile",
+    "scheme": "pharmaos",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.pharmaos.mobile",
+      "minSdkVersion": 29,
+      "permissions": ["CAMERA"],
+      "usesCleartextTraffic": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-localization",
+      "expo-status-bar",
+      "./plugins/withPharmaOsTrust"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

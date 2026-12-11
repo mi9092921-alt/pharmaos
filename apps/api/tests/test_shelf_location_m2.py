@@ -162,7 +162,7 @@ async def test_patch_rejects_invalid_unchanged(admin, branch, db_session: AsyncS
     client, csrf = admin
     med_id = await _make_med(db_session)
     bid = str(branch.id)
-    for bad in ("A0", "A01", "أ1", "AB12", "A100"):
+    for bad in ("A0", "A01", "أ1", "A100", "AAA1"):
         r = await _patch(
             client, csrf, branch_id=bid, medication_id=med_id, payload={"shelf_location": bad}
         )
@@ -172,6 +172,20 @@ async def test_patch_rejects_invalid_unchanged(admin, branch, db_session: AsyncS
     inv = await client.get("/api/v1/inventory", params={"branch_id": bid})
     assert inv.status_code == 200
     assert all(x["medication_id"] != med_id for x in inv.json()["data"])
+
+
+async def test_patch_accepts_two_letter_shelf(admin, branch, db_session: AsyncSession):
+    """Aisle + rack codes (AA12) go through the same endpoint, normalized."""
+    client, csrf = admin
+    med_id = await _make_med(db_session)
+    bid = str(branch.id)
+    r = await _patch(
+        client, csrf, branch_id=bid, medication_id=med_id, payload={"shelf_location": "aa12"}
+    )
+    assert r.status_code == 200, r.text
+    inv = await client.get("/api/v1/inventory", params={"branch_id": bid})
+    row = next(x for x in inv.json()["data"] if x["medication_id"] == med_id)
+    assert row["shelf_location"] == "AA12"
 
 
 async def test_patch_audit_carries_old_and_new(admin, branch, db_session: AsyncSession):
@@ -298,7 +312,7 @@ def test_normalizer_matches_shared_vectors():
     )
     with open(raw, encoding="utf-8") as fh:
         spec = json.load(fh)
-    assert spec["spec"]["final_pattern"].startswith("^[A-Z][1-9][0-9]?$")
+    assert spec["spec"]["final_pattern"].startswith("^[A-Z]{1,2}[1-9][0-9]?$")
     for v in spec["vectors"]:
         if v["verdict"] == "reject":
             try:
@@ -309,3 +323,52 @@ def test_normalizer_matches_shared_vectors():
                 raise AssertionError(f"vector should reject: {v['in']!r}")
         else:
             assert normalize_shelf_location(v["in"]) == v["out"], v
+
+
+# ------------------- two-letter aisle codes (AA1, AB12) ----------------------
+# A real pharmacy shelves by aisle + rack: 33,296 rows of a 33,374-row catalog
+# import were rejected as invalid_shelf because the contract was one letter
+# only. The contract is now ^[A-Z]{1,2}[1-9][0-9]?$: every existing code still
+# parses, and the two-letter form is legal.
+
+
+@pytest.mark.parametrize("raw,expected", [("AA1", "AA1"), ("ab12", "AB12"), ("ZZ9", "ZZ9")])
+def test_two_letter_shelf_codes_accepted(raw, expected):
+    assert normalize_shelf_location(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["A0", "1A", "AAA1", ""])
+def test_two_letter_widening_keeps_the_old_negatives_out(raw):
+    if raw == "":
+        assert normalize_shelf_location(raw) is None
+        return
+    with pytest.raises(ApiError) as e:
+        normalize_shelf_location(raw)
+    assert e.value.code == "E-VAL-001"
+
+
+def test_every_sql_mirror_uses_the_same_pattern():
+    """The Python normalizer, the historical migration and the widening
+    migration must carry the identical regex - a mirror that drifts silently
+    rejects (or accepts) a shelf code the other side disagrees with."""
+    import re as _re
+
+    from pharmaos_api.services.inventory_service import _SHELF_PATTERN
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    root = os.path.join(here, "..", "..", "..")
+    files = {
+        "20260711003100": os.path.join(
+            root, "supabase", "migrations", "20260711003100_shelf_location_norm.sql"
+        ),
+        "20261208000400": os.path.join(
+            root, "supabase", "migrations", "20261208000400_shelf_code_two_letters.sql"
+        ),
+    }
+    py = _SHELF_PATTERN.pattern
+    for label, path in files.items():
+        with open(path, encoding="utf-8") as fh:
+            sql = fh.read()
+        found = set(_re.findall(r"'(\^\[A-Z\][^']*)'", sql))
+        assert found, f"{label} carries no shelf regex"
+        assert found == {py}, f"{label} drifted from the Python normalizer: {found} != {py!r}"

@@ -35,10 +35,20 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
+import { formatDate, formatMoney } from '@/lib/format';
 import { toast } from '@/lib/toast-store';
 
 const errCode = (e: unknown) => (e instanceof ApiRequestError ? e.code : 'E-SYS-001');
-const onErr = (e: unknown) => toast.error(t(`errors.${errCode(e)}`));
+
+/** Arabic-only failure text: a known code gets its sentence, anything else a
+ * plain instruction — never a raw code or an English server message. */
+function errorText(code: string | null): string {
+  if (!code) return '';
+  const localized = t(`errors.${code}`);
+  return localized === `errors.${code}` ? t('finance.generic_error') : localized;
+}
+
+const onErr = (e: unknown) => toast.error(errorText(errCode(e)));
 
 const PAYMENT_METHODS: ExpensePaymentMethod[] = ['cash', 'card', 'bank_transfer'];
 
@@ -48,8 +58,6 @@ export default function FinancePage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <h1 className="text-2xl font-bold text-slate-900">{t('finance.title')}</h1>
-
-      <div className="flex gap-1 border-b border-border"></div>
 
       <Tabs
         value={tab}
@@ -197,18 +205,21 @@ function ExpensesTab() {
           )}
         </div>
         {canManage && (
-          <Button
-            onClick={() => setShowCreate(true)}
-            disabled={categories.length === 0 && !categoriesQuery.isLoading}
-          >
-            {t('finance.add_expense')}
-          </Button>
+          <div className="flex flex-col items-end gap-1">
+            <Button
+              onClick={() => setShowCreate(true)}
+              disabled={categories.length === 0 && !categoriesQuery.isLoading}
+            >
+              {t('finance.add_expense')}
+            </Button>
+            {categories.length === 0 && !categoriesQuery.isLoading && (
+              <p className="max-w-xs text-end text-xs text-amber-700">
+                {t('finance.no_active_categories')}
+              </p>
+            )}
+          </div>
         )}
       </div>
-
-      {canManage && categories.length === 0 && !categoriesQuery.isLoading && (
-        <p className="text-xs text-amber-700">{t('finance.no_active_categories')}</p>
-      )}
 
       <Card>
         <CardContent className="pt-6">
@@ -219,7 +230,7 @@ function ExpensesTab() {
             errorText={listQuery.error ? formatApiErrorMessage(listQuery.error) : ''}
             retryLabel={t('common.retry')}
             isEmpty={rows.length === 0}
-            emptyText={t('finance.expenses_empty')}
+            emptyText={canManage ? t('finance.expenses_empty_action') : t('finance.expenses_empty')}
           >
             <>
               <table className="w-full text-sm">
@@ -236,14 +247,14 @@ function ExpensesTab() {
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id} className="border-b border-border/60">
-                      <td className="p-2 text-xs text-slate-500">{r.expense_date}</td>
+                      <td className="p-2 text-xs text-slate-500">{formatDate(r.expense_date)}</td>
                       <td className="p-2 font-medium text-slate-800">{r.category_name_ar}</td>
                       <td className="p-2 text-slate-600">{r.description ?? '—'}</td>
                       <td className="p-2">
                         <Badge tone="neutral">{t(`finance.method_${r.payment_method}`)}</Badge>
                       </td>
                       <td className="p-2 tabular-nums font-semibold text-slate-800">
-                        {r.amount} {r.currency_code}
+                        {formatMoney(r.amount, r.currency_code)}
                       </td>
                       <td className="flex flex-wrap justify-end gap-2 p-2">
                         {canManage && (
@@ -268,9 +279,7 @@ function ExpensesTab() {
               </table>
               <div className="mt-3 flex justify-end border-t border-border pt-3 text-sm font-bold text-slate-900">
                 {t('finance.total')}:{' '}
-                <span className="ms-1 tabular-nums">
-                  {total.toFixed(2)} {currency}
-                </span>
+                <span className="ms-1 tabular-nums">{formatMoney(total, currency ?? 'EGP')}</span>
               </div>
             </>
           </QueryState>
@@ -397,7 +406,12 @@ function ExpenseFormModal({
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('finance.amount')}>
-            <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <Input
+              inputMode="decimal"
+              placeholder={t('finance.amount_placeholder')}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
           </Field>
           <Field label={t('finance.date')}>
             <DateInput
@@ -423,8 +437,15 @@ function ExpenseFormModal({
           <Input value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
 
-        {error && <p className="text-sm text-danger">{t(`errors.${error}`)}</p>}
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {errorText(error)}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+          {!canSubmit && (
+            <p className="me-auto text-xs text-amber-700">{t('finance.expense_need_amount')}</p>
+          )}
           <Button type="button" variant="outline" onClick={onClose}>
             {t('users.cancel')}
           </Button>
@@ -477,9 +498,14 @@ function CategoriesTab() {
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">
-              {t('finance.categories_empty')}
-            </p>
+            <div className="py-6 text-center">
+              <p className="text-sm font-medium text-slate-700">{t('finance.categories_empty')}</p>
+              <p className="mt-1 text-sm text-slate-500">
+                {canManage
+                  ? t('finance.categories_empty_hint')
+                  : t('finance.categories_empty_view')}
+              </p>
+            </div>
           ) : (
             <table className="w-full text-sm">
               <thead>
@@ -603,8 +629,15 @@ function CategoryFormModal({
           </label>
         )}
 
-        {error && <p className="text-sm text-danger">{t(`errors.${error}`)}</p>}
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {errorText(error)}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
+          {!nameAr.trim() && (
+            <p className="me-auto text-xs text-amber-700">{t('finance.category_need_name')}</p>
+          )}
           <Button type="button" variant="outline" onClick={onClose}>
             {t('users.cancel')}
           </Button>

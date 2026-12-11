@@ -51,6 +51,7 @@ function detailsHref(bodyKey: string): string {
   }
   if (bodyKey.includes('high_discount')) return '/reports';
   if (bodyKey.includes('cash_discrepancy')) return '/cashier';
+  if (bodyKey.includes('disk_space_low')) return '/system-health';
   if (bodyKey.includes('backup_overdue') || bodyKey.includes('sync_failed')) return '/settings';
   return '/alerts';
 }

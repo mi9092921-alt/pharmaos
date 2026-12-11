@@ -295,3 +295,50 @@ async def test_permission_tiers(client: httpx.AsyncClient, db_session: AsyncSess
     )
     assert r.status_code == 403  # inventory.edit excludes data_entry
     assert r.json()["error"]["code"] == "E-AUTH-002"
+
+
+async def test_duplicate_trade_name_is_a_named_error(admin):
+    client, csrf = admin
+    name = f"DupName {uuid.uuid4().hex[:6]}"
+    first = await client.post(
+        "/api/v1/medications", headers={"X-CSRF-Token": csrf}, json={"trade_name": name}
+    )
+    assert first.status_code == 200, first.text
+    # Same name in a different case: the key is casefolded, so it is the same name.
+    dup = await client.post(
+        "/api/v1/medications",
+        headers={"X-CSRF-Token": csrf},
+        json={"trade_name": name.upper()},
+    )
+    assert dup.status_code == 409, dup.text
+    assert dup.json()["error"]["code"] == "E-CAT-002"
+
+
+async def test_rename_onto_an_existing_name_is_a_named_error(admin):
+    client, csrf = admin
+    marker = uuid.uuid4().hex[:6]
+    a = (
+        await client.post(
+            "/api/v1/medications",
+            headers={"X-CSRF-Token": csrf},
+            json={"trade_name": f"Rename A {marker}"},
+        )
+    ).json()["data"]
+    b = (
+        await client.post(
+            "/api/v1/medications",
+            headers={"X-CSRF-Token": csrf},
+            json={"trade_name": f"Rename B {marker}"},
+        )
+    ).json()["data"]
+    refused = await client.patch(
+        f"/api/v1/medications/{b['id']}",
+        headers={"X-CSRF-Token": csrf},
+        json={"trade_name": f"rename a {marker}"},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "E-CAT-002"
+    # The refused rename left b's own name and key untouched.
+    found = await client.get("/api/v1/medications", params={"search": f"Rename B {marker}"})
+    assert any(m["id"] == b["id"] for m in found.json()["data"])
+    assert a["id"] != b["id"]

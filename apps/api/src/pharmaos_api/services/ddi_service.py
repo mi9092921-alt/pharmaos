@@ -36,11 +36,13 @@ from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import (
     DdiAckToken,
     DdiAuditLog,
+    DdiDatasetVersion,
     DdiIngredient,
     DdiOverrideReason,
     DdiReview,
     Medication,
     MedicationIngredient,
+    Role,
     User,
 )
 from pharmaos_api.security.passwords import verify_password
@@ -740,6 +742,87 @@ async def record_ddi_audit(
         payload=payload or {},
     )
     session.add(entry)
+
+
+_ATTESTING_ROLES = frozenset({"pharmacist", "super_admin"})
+
+
+async def get_active_dataset_review(session: AsyncSession) -> dict[str, Any] | None:
+    """State of the active DDI dataset record, incl. whether its clinical review is
+    actually attested. `release_status == CLINICALLY_APPROVED` with
+    `review_attestation == "unverified"` means the record claims approval but no
+    person has recorded evidence of the review (R-01) — callers must not present
+    that as a verified pharmacist review."""
+    row = (
+        await session.execute(
+            select(DdiDatasetVersion).where(
+                DdiDatasetVersion.is_active.is_(True),
+                DdiDatasetVersion.is_deleted.is_(False),
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return None
+    return {
+        "dataset_id": row.dataset_id,
+        "dataset_version": row.dataset_version,
+        "release_status": row.release_status,
+        "review_attestation": row.review_attestation,
+        "review_evidence_ref": row.review_evidence_ref,
+        "pharmacist_reviewer_id": (
+            str(row.pharmacist_reviewer_id) if row.pharmacist_reviewer_id else None
+        ),
+        "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None,
+    }
+
+
+async def attest_dataset_review(
+    session: AsyncSession,
+    *,
+    actor: User,
+    dataset_version: str,
+    evidence_ref: str,
+) -> dict[str, Any]:
+    """Record that `actor` (a pharmacist or the system owner) performed the clinical
+    review of `dataset_version`. Requires a non-empty evidence reference (e.g. the
+    signed review sheet id). Overwrites any earlier — possibly auto-attributed —
+    reviewer on the row. Commits."""
+    role_code = (
+        await session.execute(select(Role.code).where(Role.id == actor.role_id))
+    ).scalar_one_or_none()
+    if role_code not in _ATTESTING_ROLES:
+        raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
+    evidence = (evidence_ref or "").strip()
+    if not evidence:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED, 422, message="An evidence reference is required."
+        )
+    row = (
+        await session.execute(
+            select(DdiDatasetVersion)
+            .where(
+                DdiDatasetVersion.dataset_version == dataset_version,
+                DdiDatasetVersion.is_deleted.is_(False),
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 404, message="Unknown dataset version.")
+    if row.release_status != "CLINICALLY_APPROVED":
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="Only a CLINICALLY_APPROVED dataset can be attested.",
+        )
+    row.pharmacist_reviewer_id = actor.id
+    row.reviewed_at = datetime.now(UTC)
+    row.review_attestation = "attested"
+    row.review_evidence_ref = evidence
+    row.updated_by = actor.id
+    await session.commit()
+    result = await get_active_dataset_review(session)
+    return result if result is not None else {"dataset_version": dataset_version}
 
 
 async def list_override_reasons(session: AsyncSession) -> list[dict[str, Any]]:

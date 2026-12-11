@@ -42,6 +42,10 @@ ENTITY_PATH_PARAMS: dict[str, str] = {
     "notification_id": "notifications",
     "shortage_id": "shortage_items",
     "customer_id": "customers",
+    # WAVE 2 / B18 — a held cart is branch-owned like any operational row.
+    "parked_id": "parked_sales",
+    # First-run setup — a till belongs to the branch that owns the counter.
+    "till_id": "tills",
 }
 # `session_id` means a different table per router.
 SESSION_ID_TABLES: dict[str, str] = {
@@ -76,6 +80,8 @@ _BRANCH_OF_SQL: dict[str, str] = {
     "shortage_items": "SELECT id, branch_id FROM shortage_items WHERE id = ANY(:ids)",
     "cash_sessions": "SELECT id, branch_id FROM cash_sessions WHERE id = ANY(:ids)",
     "stocktake_sessions": "SELECT id, branch_id FROM stocktake_sessions WHERE id = ANY(:ids)",
+    "parked_sales": "SELECT id, branch_id FROM parked_sales WHERE id = ANY(:ids)",
+    "tills": "SELECT id, branch_id FROM tills WHERE id = ANY(:ids)",
     "customers": (
         "SELECT c.id, cb.branch_id FROM customers c "
         "LEFT JOIN customer_branches cb ON cb.customer_id = c.id AND NOT cb.is_deleted "

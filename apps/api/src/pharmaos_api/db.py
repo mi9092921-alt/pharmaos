@@ -4,6 +4,7 @@ Models MIRROR the SQL schema in supabase/migrations/ — the migrations are the
 single source of schema truth (no Alembic; CLAUDE.md database policy).
 """
 
+import logging
 from collections.abc import AsyncIterator
 
 from sqlalchemy.ext.asyncio import (
@@ -17,6 +18,8 @@ from pharmaos_api.config import get_settings
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+
+logger = logging.getLogger(__name__)
 
 
 def get_engine() -> AsyncEngine:
@@ -42,9 +45,22 @@ def get_session_factory() -> async_sessionmaker[AsyncSession]:
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency — one session per request."""
-    async with get_session_factory()() as session:
+    """FastAPI dependency — one session per request.
+
+    Wave 1 §1: when PostgreSQL dies mid-request the connection is already gone,
+    so the rollback that closing the session performs raises
+    ConnectionDoesNotExistError and would replace the real error (or, worse,
+    turn a failed sale into an unhandled 500 stack). The dead connection is
+    discarded by the pool either way; closing must never mask the outcome.
+    """
+    session = get_session_factory()()
+    try:
         yield session
+    finally:
+        try:
+            await session.close()
+        except Exception as exc:  # noqa: BLE001 - a dead socket cannot be rolled back
+            logger.warning("session close after a lost connection failed: %s", exc)
 
 
 async def reset_engine() -> None:

@@ -590,3 +590,193 @@ async def test_permission_tiers(client, branch, db_session: AsyncSession):  # ty
     # cashier: not even view
     await _login(client, await _seed_user(db_session, "cashier"))
     assert (await client.get("/api/v1/purchases/orders")).status_code == 403
+
+
+# --------------------- goods-in caps and idempotency (audit) -----------------
+
+
+async def _approved_po(client, csrf, branch, db_session, *, qty="20", cost="12.00"):  # type: ignore[no-untyped-def]
+    supplier_id = await _make_supplier(client, csrf)
+    med, pkg = await _make_med(db_session)
+    r = await _create_po(
+        client,
+        csrf,
+        branch_id=str(branch.id),
+        supplier_id=supplier_id,
+        lines=[
+            {
+                "medication_id": med,
+                "packaging_id": pkg,
+                "qty_ordered": qty,
+                "unit_cost": cost,
+            }
+        ],
+    )
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    po_id, item_id = data["id"], data["items"][0]["id"]
+    submit_r = await _post(client, csrf, f"/api/v1/purchases/orders/{po_id}/submit")
+    assert submit_r.status_code == 200
+    approve_r = await _post(client, csrf, f"/api/v1/purchases/orders/{po_id}/approve")
+    assert approve_r.status_code == 200
+    return po_id, item_id
+
+
+def _receipt(item_id, batch, qty, key=None):  # type: ignore[no-untyped-def]
+    body = {
+        "receipts": [
+            {
+                "purchase_item_id": item_id,
+                "batch_number": batch,
+                "expiry_date": FUTURE,
+                "quantity": qty,
+            }
+        ]
+    }
+    if key is not None:
+        body["idempotency_key"] = key
+    return body
+
+
+async def test_receiving_twice_cannot_exceed_the_ordered_quantity(admin, branch, db_session):  # type: ignore[no-untyped-def]
+    """A PO for 20 could be received 15 + 15: the first receipt leaves the PO
+    partially_received, which is still open, and nothing capped the cumulative
+    quantity. That invented stock the supplier never invoiced."""
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session)
+
+    first = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=_receipt(item_id, "BATCH-1", "15"),
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["data"]["status"] == "partially_received"
+
+    second = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=_receipt(item_id, "BATCH-2", "15"),
+    )
+    assert second.status_code == 422, second.text
+    assert "more than was ordered" in second.text
+
+    detail = await client.get(f"/api/v1/purchases/orders/{po_id}")
+    assert detail.json()["data"]["items"][0]["qty_received"] == "15.000"
+
+
+async def test_a_repeated_receipt_with_the_same_key_receives_once(admin, branch, db_session):  # type: ignore[no-untyped-def]
+    """A double-click on Receive sends the same request twice; the key makes the
+    second a no-op answer instead of a second batch."""
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session)
+    body = _receipt(item_id, "BATCH-K", "10", key="double-click-0001")
+
+    first = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=body,
+    )
+    assert first.status_code == 200, first.text
+    second = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=body,
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["data"]["items"][0]["qty_received"] == "10.000"
+
+
+async def test_the_po_lifecycle_leaves_audit_rows(admin, branch, db_session):  # type: ignore[no-untyped-def]
+    """A status column alone cannot say who received what."""
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session)
+    ok = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=_receipt(item_id, "BATCH-A", "5"),
+    )
+    assert ok.status_code == 200, ok.text
+    actions = (
+        (
+            await db_session.execute(
+                text(
+                    "SELECT action FROM audit_logs WHERE entity_id = CAST(:e AS uuid) "
+                    "AND entity_type = 'purchase_order' ORDER BY action"
+                ).bindparams(e=po_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert "purchase_order.created" in actions
+    assert "purchase_order.approved" in actions
+    assert "purchase_order.received" in actions
+
+
+async def test_order_detail_carries_product_name_per_line(admin, branch, db_session: AsyncSession):  # type: ignore[no-untyped-def]
+    """Every order line names its product in the order-detail response.
+
+    The receiving screen must not fan out one medication request per line, so
+    the name travels with the line. Repeated products must each be named.
+    """
+    client, csrf = admin
+    supplier_id = await _make_supplier(client, csrf)
+    unit_id = await _unit_id(db_session)
+
+    async def _med(name_ar: str, name_en: str) -> tuple[str, str]:
+        med = Medication(trade_name=name_en, trade_name_ar=name_ar)
+        db_session.add(med)
+        await db_session.flush()
+        pkg = MedicationPackaging(
+            medication_id=med.id,
+            level=1,
+            unit_id=unit_id,
+            name_ar="علبة",
+            selling_price=Decimal("10.00"),
+            is_default_sale=True,
+        )
+        db_session.add(pkg)
+        await db_session.commit()
+        return str(med.id), str(pkg.id)
+
+    suffix = uuid.uuid4().hex[:6]
+    amox_name_ar, amox_name = f"ديموأموكسيسيلين {suffix}", f"DEMO-Amox-{suffix}"
+    para_name_ar, para_name = f"ديموباراسيتامول {suffix}", f"DEMO-Para-{suffix}"
+    amox = await _med(amox_name_ar, amox_name)
+    para = await _med(para_name_ar, para_name)
+    lines = [
+        {
+            "medication_id": amox[0],
+            "packaging_id": amox[1],
+            "qty_ordered": "2",
+            "unit_cost": "10.0000",
+        },
+        {
+            "medication_id": para[0],
+            "packaging_id": para[1],
+            "qty_ordered": "3",
+            "unit_cost": "12.5000",
+        },
+        {
+            "medication_id": amox[0],
+            "packaging_id": amox[1],
+            "qty_ordered": "1",
+            "unit_cost": "10.0000",
+        },
+    ]
+    created = await _create_po(
+        client, csrf, branch_id=str(branch.id), supplier_id=supplier_id, lines=lines
+    )
+    assert created.status_code == 200, created.text
+    po_id = created.json()["data"]["id"]
+
+    detail = await client.get(f"/api/v1/purchases/orders/{po_id}")
+    assert detail.status_code == 200, detail.text
+    items = detail.json()["data"]["items"]
+    assert len(items) == 3
+    expected_ar = {amox[0]: amox_name_ar, para[0]: para_name_ar}
+    expected_en = {amox[0]: amox_name, para[0]: para_name}
+    for item in items:
+        assert item["medication_name_ar"] == expected_ar[item["medication_id"]]
+        assert item["medication_name"] == expected_en[item["medication_id"]]

@@ -17,12 +17,30 @@ from pharmaos_api.main import create_app
 
 # Pre-session endpoints — reachable before any login BY DESIGN.
 PUBLIC_ALLOWLIST = {
+    ("POST", "/api/v1/auth/mobile/login"),
+    ("POST", "/api/v1/auth/mobile/refresh"),
+    ("POST", "/api/v1/auth/mobile/logout"),
     ("GET", "/api/v1/health"),  # device liveness probe (installer / watchdog)
     ("POST", "/api/v1/auth/login"),  # session bootstrap
     ("POST", "/api/v1/auth/refresh"),  # silent session renewal
     ("GET", "/api/v1/license/status"),  # activation screen HWID, pre-session
     ("POST", "/api/v1/license/activate"),  # fresh device activates before login
+    # Applying a revocation notice is the offline answer to a refund: the same
+    # pre-session shape as activation. The proof is the vendor's Ed25519
+    # signature, which the device owner cannot produce, and the middleware
+    # rate-limits the path; there is no session to check and nothing a caller
+    # can gain by calling it (it only removes capability).
+    ("POST", "/api/v1/license/revocation"),
+    ("GET", "/api/v1/health/ready"),  # readiness probe, pre-session by design
     ("GET", "/api/v1/system/setup-status"),  # first-run bootstrap (owner creation)
+    # Mobile pre-authentication (plan §5.2/§5.3): no session exists yet. The
+    # proof is the device key + the desktop approval, not a permission.
+    ("POST", "/api/v1/mobile/pair/complete"),  # registers a device as pending
+    ("GET", "/api/v1/mobile/pair/status"),  # signed status poll
+    ("POST", "/api/v1/auth/mobile/nonce"),  # challenge issuance
+    # Restore re-approval (plan §5.4): the parked device proves itself with its
+    # own key plus the six digits the desktop showed. No session exists to check.
+    ("POST", "/api/v1/mobile/device/reapprove"),
 }
 
 # Authenticated operations on the CALLER'S OWN session — no object permission.
@@ -59,7 +77,10 @@ def _classified() -> list[tuple[str, str, bool, bool]]:
         if not r.path.startswith("/api/v1"):
             continue
         q = _dep_qualnames(r)
-        has_perm = any(n.startswith(("require_permission", "require_any_permission")) for n in q)
+        has_perm = any(
+            n.startswith(("require_permission", "require_any_permission", "require_mobile_access"))
+            for n in q
+        )
         has_auth = any(n.endswith("get_current_user") for n in q)
         for method in sorted(m for m in r.methods if m != "HEAD"):
             rows.append((method, r.path, has_perm, has_auth))

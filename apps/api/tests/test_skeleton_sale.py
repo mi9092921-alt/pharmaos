@@ -296,35 +296,39 @@ def test_escpos_receipt_bytes() -> None:
         ReceiptData,
         ReceiptLine,
         build_receipt,
+        render_receipt,
     )
 
-    payload = build_receipt(
-        ReceiptData(
-            pharmacy_name="PharmaOS",
-            branch_name="الفرع الرئيسي",
-            invoice_number="INV-20260711-0001",
-            created_at_display="2026-07-11 02:00",
-            lines=[
-                ReceiptLine(
-                    name="بنادول ٥٠٠",
-                    quantity=Decimal(2),
-                    unit_name="شريط",
-                    line_total=Decimal("60.00"),
-                )
-            ],
-            subtotal=Decimal("60.00"),
-            discount=Decimal("0.00"),
-            total=Decimal("60.00"),
-            currency_symbol="ج.م",
-            thank_you_message="شكراً لزيارتكم",
-        )
+    data = ReceiptData(
+        pharmacy_name="PharmaOS",
+        branch_name="الفرع الرئيسي",
+        invoice_number="INV-20260711-0001",
+        created_at_display="2026-07-11 02:00",
+        lines=[
+            ReceiptLine(
+                name="بنادول ٥٠٠",
+                quantity=Decimal(2),
+                unit_name="شريط",
+                line_total=Decimal("60.00"),
+            )
+        ],
+        subtotal=Decimal("60.00"),
+        discount=Decimal("0.00"),
+        total=Decimal("60.00"),
+        currency_symbol="ج.م",
+        thank_you_message="شكراً لزيارتكم",
     )
+    payload = build_receipt(data)
     assert payload.startswith(INIT)
     assert CUT in payload
     assert payload.endswith(DRAWER_PULSE)  # ESC p — the drawer opens with the receipt
-    assert b"INV-20260711-0001" in payload
-    assert "بنادول ٥٠٠".encode() in payload  # UTF-8 Arabic content present
     assert payload.index(CUT) < payload.index(DRAWER_PULSE)
+    # Arabic is rasterised (see printing/arabic.py), so the receipt content is
+    # asserted through render_receipt's line report, not through raw bytes.
+    printed = "\n".join(line.text for line in render_receipt(data).lines)
+    assert "INV-20260711-0001" in printed
+    assert "بنادول ٥٠٠" in printed
+    assert "بنادول ٥٠٠".encode() not in payload  # never raw UTF-8 Arabic
 
 
 async def test_fractional_strip_sale_deducts_exact_smallest_units(

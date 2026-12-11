@@ -44,6 +44,14 @@ export const ALL_ROLES: readonly SystemRoleCode[] = [
   SystemRole.VIEWER,
 ];
 
+/**
+ * The one permission that means "may see margin, cost and other money data"
+ * (decision D15ب). Declared once here so no client and no screen retypes the
+ * string: web/desktop call `canSeeFinancial`, the API imports the same code in
+ * services/financial_redaction.py, and the seed is generated from this file.
+ */
+export const FINANCIAL_PERMISSION = 'reports.financial';
+
 /** The detailed permission matrix — transcribed exactly from CLAUDE.md. */
 export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   // =================== المخزون ===================
@@ -64,6 +72,10 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   // admin action (writes medications + batches + stock movements in bulk).
   'catalog.import': ['super_admin'],
   'catalog.export': ['super_admin'],
+  // Approving a catalog batch releases imported facts into the live catalog.
+  // It is separate from catalog.import on purpose: staging and approving are
+  // different acts, and the batch records who did each one.
+  'catalog.approve': ['super_admin'],
 
   // =================== المبيعات ===================
   'sales.view': ALL_ROLES,
@@ -80,10 +92,15 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   'customers.edit': ['super_admin', 'branch_manager', 'pharmacist'],
   'customers.delete': ['super_admin'],
 
+  // =================== الآجل والمدينون (WAVE 2 / D-03) ===================
+  'receivables.view': ['super_admin', 'branch_manager', 'pharmacist', 'cashier'],
+  'receivables.collect': ['super_admin', 'branch_manager', 'cashier'],
+  'receivables.set_limit': ['super_admin', 'branch_manager'],
+
   // =================== التقارير ===================
   'reports.sales': ['super_admin', 'branch_manager'],
   'reports.inventory': ['super_admin', 'branch_manager', 'pharmacist'],
-  'reports.financial': ['super_admin', 'branch_manager'],
+  [FINANCIAL_PERMISSION]: ['super_admin', 'branch_manager'],
   'reports.audit': ['super_admin'],
   'reports.export': ['super_admin', 'branch_manager'],
 
@@ -99,6 +116,10 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   // notifications are manager/pharmacist material — cashiers are deliberately
   // outside this tier).
   'notifications.view': ['super_admin', 'branch_manager', 'pharmacist'],
+  // =================== الموبايل (R1) ===================
+  // بوابة الموبايل: صلاحية دخول مستقلة لأن inventory.view ممنوحة لكل الأدوار
+  // (ومنها cashier/data_entry) — إخفاء الشاشة في التطبيق ليس حماية.
+  'mobile.access': ['super_admin', 'branch_manager', 'pharmacist'],
   'notifications.manage': ['super_admin', 'branch_manager', 'pharmacist'],
 
   // =================== الإعدادات ===================
@@ -111,6 +132,8 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   'cashier.open_session': ['super_admin', 'branch_manager', 'cashier'],
   'cashier.close_session': ['super_admin', 'branch_manager'],
   'cashier.view_cash': ['super_admin', 'branch_manager'],
+  // WAVE 2 / B-16: pay cash into / out of the drawer (always audited, reason required).
+  'cashier.cash_movement': ['super_admin', 'branch_manager', 'cashier'],
 
   // =================== المشتريات ===================
   'purchases.view': ['super_admin', 'branch_manager', 'pharmacist'],
@@ -141,4 +164,13 @@ export function hasPermission(roleCode: string | null | undefined, permission: s
   if (!roleCode) return false;
   const allowed = PERMISSIONS[permission];
   return allowed !== undefined && (allowed as readonly string[]).includes(roleCode);
+}
+
+/**
+ * May this role see margin, cost and other money numbers? The single client-side
+ * entry point for that rule (UX only — the API redacts authoritatively in
+ * services/financial_redaction.py).
+ */
+export function canSeeFinancial(roleCode: string | null | undefined): boolean {
+  return hasPermission(roleCode, FINANCIAL_PERMISSION);
 }

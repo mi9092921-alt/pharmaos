@@ -34,7 +34,9 @@ Usage:
     python -m pharmaos_api.cli backup export-key
     python -m pharmaos_api.cli backup import-key [--stdin]
     python -m pharmaos_api.cli backup restore --file PATH [--pgdata DIR]
-    python -m pharmaos_api.cli migrate
+    python -m pharmaos_api.cli migrate [--preflight-only]
+    python -m pharmaos_api.cli health
+    python -m pharmaos_api.cli support-bundle --out PATH
     python -m pharmaos_api.cli compliance-drain
 """
 
@@ -44,6 +46,7 @@ import getpass
 import json as _json
 import logging
 import os
+import pathlib
 import sys
 import uuid
 from collections.abc import Sequence
@@ -220,31 +223,189 @@ def _backup_restore(backup_file: Path, pgdata: Path, live_port: int, staging_por
     return 0
 
 
-def _migrate(database_url: str | None, migrations_dir: str | None, seeds_dir: str | None) -> int:
-    """Device migration path (decision 7) — bash-script semantics, asyncpg."""
-    from pharmaos_api.config import get_settings
-    from pharmaos_api.migrations_runner import MigrationError, run_migrations
+def _migrate(
+    database_url: str | None,
+    migrations_dir: str | None,
+    seeds_dir: str | None,
+    preflight_only: bool = False,
+) -> int:
+    """Device migration path (decision 7) — bash-script semantics, asyncpg.
 
-    dsn = database_url or get_settings().resolved_database_url
+    Wave 1 §3: the upgrade gate runs first. A database that already has a
+    schema takes a mandatory encrypted backup before the first migration
+    statement; a failed backup aborts the upgrade (exit 4) instead of leaving a
+    half-upgraded pharmacy. `--preflight-only` prints the plan and changes
+    nothing — that is what the installer and a support call use.
+    """
+    from pharmaos_api.config import get_settings
+    from pharmaos_api.migrations_runner import (
+        MigrationError,
+        _load_migrations,
+        default_migrations_dir,
+        run_migrations,
+    )
+    from pharmaos_api.services import backup_service, upgrade_gate
+    from pharmaos_api.utils_async import run_coro_sync
+
+    settings = get_settings()
+    dsn = database_url or settings.resolved_database_url
+    resolved_migrations_dir = Path(migrations_dir) if migrations_dir else default_migrations_dir()
+    migrations = _load_migrations(resolved_migrations_dir)
+    backup_dir = backup_service.default_backup_dir()
+    preflight = run_coro_sync(
+        upgrade_gate.preflight(
+            dsn,
+            migrations=migrations,
+            backup_dir=backup_dir,
+            min_free_bytes=int(settings.disk_free_min_bytes),
+        )
+    )
+    if preflight_only:
+        print(_json.dumps(preflight, indent=2, default=str))
+        return 0
+
+    try:
+        # `main()` already holds the device-wide maintenance lock for migrate.
+        upgrade_state = upgrade_gate.ensure_pre_migration_backup(
+            backup_dir=backup_dir, report=preflight, lock_held=True
+        )
+    except upgrade_gate.UpgradeBlockedError as exc:
+        print(f"migrate blocked before applying anything: {exc}", file=sys.stderr)
+        return 4
+
     try:
         report = run_migrations(
             dsn,
-            migrations_dir=Path(migrations_dir) if migrations_dir else None,
+            migrations_dir=resolved_migrations_dir,
             seeds_dir=Path(seeds_dir) if seeds_dir else None,
         )
     except MigrationError as exc:
         print(f"migrate failed: {exc}", file=sys.stderr)
+        if upgrade_state is not None:
+            print(
+                "the pre-upgrade backup recorded in "
+                f"{backup_dir / upgrade_gate.UPGRADE_STATE_FILENAME} is the rollback point "
+                f"({upgrade_state.get('backup_file')})",
+                file=sys.stderr,
+            )
         return 1
     print(
         _json.dumps(
             {
                 "applied": report["applied"],
                 "skipped": len(report["skipped"]),  # type: ignore[arg-type]
+                "ledger_mismatches": report.get("ledger_mismatches", 0),
                 "seeds": report["seeds"],
+                "pre_upgrade_backup": (
+                    upgrade_state.get("backup_file") if upgrade_state is not None else None
+                ),
             },
             indent=2,
         )
     )
+    return 0
+
+
+#: Redaction for the support bundle. A support zip leaves the pharmacy, so it
+#: carries logs and diagnostics and never a secret (Wave 1 §4).
+_SECRET_LINE_PATTERNS = (
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "authorization",
+    "api_key",
+    "apikey",
+    "private_key",
+    "-----begin",
+    "backup_key",
+    "db_password",
+    "encryption_key",
+    "cookie",
+)
+
+
+def _redact_line(line: str) -> str:
+    lowered = line.lower()
+    if any(pattern in lowered for pattern in _SECRET_LINE_PATTERNS):
+        return "[redacted]\n"
+    return line
+
+
+def _support_bundle(out: Path, logs_dir: Path | None) -> int:
+    """Zip the logs + diagnostics a support call needs, with secrets removed.
+
+    Contents: redacted log files, the backup status file, the upgrade receipt,
+    the operational health report and a versions line. Never the database, never
+    the keystore, never an env dump.
+    """
+    import zipfile
+
+    from pharmaos_api import __version__
+    from pharmaos_api.config import default_data_dir, get_settings
+    from pharmaos_api.services import backup_service, operational_health
+    from pharmaos_api.utils_async import run_coro_sync
+
+    settings = get_settings()
+    data_dir = default_data_dir()
+    log_root = logs_dir or (data_dir / "logs")
+    backup_dir = backup_service.default_backup_dir()
+    out.parent.mkdir(parents=True, exist_ok=True)
+
+    def _health() -> dict[str, object]:
+        from pharmaos_api.db import get_session_factory
+
+        async def _go() -> dict[str, object]:
+            async with get_session_factory()() as session:
+                return await operational_health.build_report(session)
+
+        return run_coro_sync(_go())
+
+    try:
+        health = _health()
+    except Exception as exc:  # noqa: BLE001 - a bundle without health still helps
+        health = {"error": f"operational health unavailable: {exc}"}
+
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr(
+            "versions.txt",
+            f"app_version={__version__}\n"
+            f"environment={settings.pharmaos_env}\n"
+            f"expected_schema={backup_service.SUPPORTED_SCHEMA_VERSION}\n",
+        )
+        bundle.writestr("operational-health.json", _json.dumps(health, indent=2, default=str))
+        status_file = backup_dir / backup_service.STATUS_FILENAME
+        if status_file.is_file():
+            bundle.writestr(
+                "backup-status.json",
+                status_file.read_text(encoding="utf-8", errors="replace"),
+            )
+        upgrade_file = backup_dir / "upgrade_state.json"
+        if upgrade_file.is_file():
+            bundle.writestr(
+                "upgrade-state.json",
+                upgrade_file.read_text(encoding="utf-8", errors="replace"),
+            )
+        if log_root.is_dir():
+            for log_file in sorted(log_root.glob("*.log"))[-20:]:
+                try:
+                    text = log_file.read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                redacted = "".join(_redact_line(line) for line in text.splitlines(True))
+                bundle.writestr(f"logs/{log_file.name}", redacted)
+    print(str(out))
+    return 0
+
+
+async def _health_report() -> int:
+    """Print the operational health report (same payload as the dashboard)."""
+    from pharmaos_api.db import get_session_factory
+    from pharmaos_api.services import operational_health
+
+    async with get_session_factory()() as session:
+        report = await operational_health.build_report(session)
+    print(_json.dumps(report, indent=2, default=str))
     return 0
 
 
@@ -292,6 +453,63 @@ async def _bootstrap_branch(name: str) -> int:
         await session.commit()
         print(f"branch created: {branch.id}")
         return 0
+
+
+async def _ddi_review_status() -> int:
+    """Print the active DDI dataset record and whether its review is attested."""
+    from pharmaos_api.services import ddi_service
+
+    async with get_session_factory()() as session:
+        state = await ddi_service.get_active_dataset_review(session)
+    if state is None:
+        print("no active DDI dataset record", file=sys.stderr)
+        return 1
+    for key, value in state.items():
+        print(f"{key}: {value}")
+    if state["release_status"] == "CLINICALLY_APPROVED" and (
+        state["review_attestation"] != "attested"
+    ):
+        print(
+            "WARNING: release_status claims CLINICALLY_APPROVED but no review is attested "
+            "(no recorded evidence). Run ddi-attest-review after a real clinical review.",
+            file=sys.stderr,
+        )
+    return 0
+
+
+async def _ddi_attest_review(
+    username: str, password: str, dataset_version: str, evidence: str
+) -> int:
+    """A pharmacist / owner records that THEY reviewed `dataset_version`.
+
+    Re-authenticates with the person's own password (a shell on the device is not
+    enough) and requires an evidence reference. Never run on someone's behalf."""
+    from pharmaos_api.errors import ApiError
+    from pharmaos_api.security.passwords import verify_password
+    from pharmaos_api.services import ddi_service
+
+    async with get_session_factory()() as session:
+        actor = (
+            await session.execute(
+                select(User).where(User.username == username, User.is_deleted.is_(False))
+            )
+        ).scalar_one_or_none()
+        if (
+            actor is None
+            or not actor.is_active
+            or not verify_password(actor.password_hash, password)
+        ):
+            print("authentication failed", file=sys.stderr)
+            return 1
+        try:
+            state = await ddi_service.attest_dataset_review(
+                session, actor=actor, dataset_version=dataset_version, evidence_ref=evidence
+            )
+        except ApiError as exc:
+            print(f"refused: {exc.code} {exc.message}", file=sys.stderr)
+            return 1
+    print(f"attested: {state.get('dataset_version')} by {username}")
+    return 0
 
 
 async def _skeleton_demo_data() -> int:
@@ -491,6 +709,56 @@ async def _catalog_seed(file_path: str, price_source: str, update_prices: bool) 
         )
     print(_json.dumps(report.as_dict(), ensure_ascii=False, indent=1))
     return 0 if not report.errors else 3
+
+
+async def _catalog_workbook(
+    file_path: str | None,
+    *,
+    dry_run: bool,
+    limit: int | None,
+    offset: int,
+    report_path: str | None,
+    purge_demo: bool,
+) -> int:
+    """WAVE 3 slice 2: import the pharmacy's workbook as catalog, or purge demo stock.
+
+    --dry-run runs every stage for real and rolls back, so the counts are the counts
+    the real import would produce.
+    """
+    import json as _json
+
+    from pharmaos_api.catalog_workbook_import import import_workbook, purge_demo_stock
+    from pharmaos_api.models import User
+
+    async with get_session_factory()() as session:
+        actor = (
+            await session.execute(
+                select(User).where(User.is_deleted.is_(False)).order_by(User.created_at).limit(1)
+            )
+        ).scalar_one_or_none()
+        if actor is None:
+            print("no user exists yet: create the first admin before importing")
+            return 5
+
+        if purge_demo:
+            removed = await purge_demo_stock(session, actor=actor)
+            print(_json.dumps({"demo_stock_removed": removed}, ensure_ascii=False))
+            return 0
+
+        if file_path is None:
+            print("--file is required unless --purge-demo is given")
+            return 2
+        counts = await import_workbook(
+            session, actor=actor, path=file_path, dry_run=dry_run, limit=limit, offset=offset
+        )
+    payload = counts.as_dict()
+    payload["dry_run"] = dry_run
+    text_out = _json.dumps(payload, ensure_ascii=False, indent=1)
+    print(text_out)
+    if report_path:
+        with open(report_path, "w", encoding="utf-8") as handle:  # noqa: ASYNC230
+            handle.write(text_out)
+    return 0
 
 
 async def _inventory_maintenance(command: str) -> int:
@@ -834,6 +1102,60 @@ def _device_health() -> int:
     return 0
 
 
+def _pki(args: argparse.Namespace) -> int:
+    """Root CA and gateway certificate operations (plan §4.5, D18-B)."""
+    from pharmaos_api.services import pki_service
+
+    base = pathlib.Path(args.dir) if getattr(args, "dir", None) else pki_service.default_dir()
+    try:
+        if args.pki_command == "init":
+            print(pki_service.dumps(pki_service.init_root(base, force=args.force)))
+        elif args.pki_command == "issue-leaf":
+            kwargs = {"hosts": args.host}
+            if args.days is not None:
+                kwargs["days"] = args.days
+            print(pki_service.dumps(pki_service.issue_leaf(base, **kwargs)))
+        elif args.pki_command == "status":
+            print(pki_service.dumps(pki_service.status(base)))
+        elif args.pki_command == "caddyfile":
+            print(pki_service.caddyfile(base, listen=args.listen, upstream=args.upstream))
+        else:  # pragma: no cover - argparse enforces the choices
+            return 2
+    except pki_service.PkiError as exc:
+        print(f"pki: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+async def _till_caddyfile(args: argparse.Namespace) -> int:
+    """Write the till gateway Caddyfile from the till registry, then reload the gateway.
+
+    The allowlist is the active tills, never a typed list, so the file cannot
+    drift from the registry. Refuses (exit 1, reason on stderr) when the gateway
+    is off, when the gateway secret is missing, when no till is active, when a
+    till address cannot be matched, or when no reload command is configured — in
+    every one of those cases nothing is written.
+    """
+    from pharmaos_api.db import get_session_factory
+    from pharmaos_api.security import keystore
+    from pharmaos_api.services import pki_service, till_gateway_service
+
+    if args.create_token:
+        keystore.ensure_till_gateway_token()
+    pki_dir = pathlib.Path(args.dir) if args.dir else pki_service.default_dir()
+    async with get_session_factory()() as session:
+        try:
+            result = await till_gateway_service.apply(
+                session, pki_dir=pki_dir, path=args.out, skip_reload=args.no_reload
+            )
+        except till_gateway_service.TillGatewayError as exc:
+            print(f"pki: {exc}", file=sys.stderr)
+            return 1
+        await session.commit()
+    print(pki_service.dumps(result.as_dict()))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="pharmaos-api")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -883,8 +1205,63 @@ def main(argv: list[str] | None = None) -> int:
     )
     b_import_keys.add_argument("--file", required=True)
 
+    pki = sub.add_parser("pki", help="The app's own root CA and gateway certificate.")
+    pki_sub = pki.add_subparsers(dest="pki_command", required=True)
+    p_init = pki_sub.add_parser("init", help="Create the P-256 root CA (once per pharmacy).")
+    p_init.add_argument("--dir", default=None, help="PKI directory (default: system data dir).")
+    p_init.add_argument("--force", action="store_true", help="Replace an existing root.")
+    p_leaf = pki_sub.add_parser(
+        "issue-leaf", help="Issue the 90-day gateway certificate for a LAN address."
+    )
+    p_leaf.add_argument("--dir", default=None)
+    p_leaf.add_argument(
+        "--host",
+        action="append",
+        required=True,
+        help="LAN IP or DNS name the phone will dial (repeatable).",
+    )
+    p_leaf.add_argument("--days", type=int, default=None, help="Validity in days (default 90).")
+    p_status = pki_sub.add_parser("status", help="Show the root and leaf state as JSON.")
+    p_status.add_argument("--dir", default=None)
+    p_caddy = pki_sub.add_parser("caddyfile", help="Print the gateway Caddyfile.")
+    p_caddy.add_argument("--dir", default=None)
+    p_caddy.add_argument("--listen", default=":8443")
+    p_caddy.add_argument("--upstream", default="127.0.0.1:8000")
+    p_till_caddy = pki_sub.add_parser(
+        "till-caddyfile",
+        help="Write the till gateway Caddyfile from the till registry and reload Caddy.",
+    )
+    p_till_caddy.add_argument(
+        "--dir", default=None, help="PKI directory (default: system data dir)."
+    )
+    p_till_caddy.add_argument(
+        "--out", default=None, help="Caddyfile path (default: <data dir>/caddy/Caddyfile.tills)."
+    )
+    p_till_caddy.add_argument(
+        "--create-token",
+        action="store_true",
+        help="Create the gateway secret in the keystore first if it does not exist yet.",
+    )
+    p_till_caddy.add_argument(
+        "--no-reload",
+        action="store_true",
+        help="Write the file only (first install, before Caddy is running).",
+    )
+
     b_branch = sub.add_parser("bootstrap-branch", help="Create the first branch.")
     b_branch.add_argument("--name", required=True)
+
+    sub.add_parser(
+        "ddi-review-status",
+        help="Show the active DDI dataset record and whether its clinical review is attested.",
+    )
+    ddi_att = sub.add_parser(
+        "ddi-attest-review",
+        help="Record YOUR clinical review of a DDI dataset version (own password).",
+    )
+    ddi_att.add_argument("--username", required=True)
+    ddi_att.add_argument("--dataset-version", required=True)
+    ddi_att.add_argument("--evidence", required=True, help="Where the review is recorded.")
 
     sub.add_parser("skeleton-demo-data", help="Seed one demo medication for the M12 hardware test.")
 
@@ -894,6 +1271,26 @@ def main(argv: list[str] | None = None) -> int:
     b_sale.add_argument("--print-host", help="Network ESC/POS printer IP (port 9100).")
     b_sale.add_argument("--out-file", default="receipt.escpos.bin")
 
+    c_workbook = sub.add_parser(
+        "catalog-workbook",
+        help="Import the inventory workbook as catalog (demo stock kept apart).",
+    )
+    c_workbook.add_argument("--file", default=None, help="Workbook (.xlsx) to import.")
+    c_workbook.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Run every stage and roll back: report the counts, write nothing.",
+    )
+    c_workbook.add_argument("--limit", type=int, default=None, help="Import at most N rows.")
+    c_workbook.add_argument(
+        "--offset", type=int, default=0, help="Skip the first N rows (chunked imports)."
+    )
+    c_workbook.add_argument("--report", default=None, help="Write the counts JSON to this path.")
+    c_workbook.add_argument(
+        "--purge-demo",
+        action="store_true",
+        help="Delete the demo stock rows (catalog, prices and batches untouched).",
+    )
     c_seed = sub.add_parser("catalog-seed", help="Seed/import catalog from CSV or XLSX.")
     c_seed.add_argument("--file", required=True)
     c_seed.add_argument("--source", default="seed", choices=["seed", "import"])
@@ -957,6 +1354,21 @@ def main(argv: list[str] | None = None) -> int:
     m_cmd.add_argument("--database-url", default=None)
     m_cmd.add_argument("--migrations-dir", default=None)
     m_cmd.add_argument("--seeds-dir", default=None)
+    # Wave 1 §3: show what an upgrade would do (and whether a backup is
+    # required) without touching the database.
+    m_cmd.add_argument("--preflight-only", action="store_true")
+
+    sb_cmd = sub.add_parser(
+        "support-bundle",
+        help="Zip redacted logs + diagnostics (no secrets) for a support call.",
+    )
+    sb_cmd.add_argument("--out", required=True, help="Destination .zip path.")
+    sb_cmd.add_argument("--logs-dir", default=None, help="Default: <data dir>/logs.")
+
+    sub.add_parser(
+        "health",
+        help="Print the operational health report (database, backup, disk, queues).",
+    )
 
     args = parser.parse_args(argv)
 
@@ -1038,8 +1450,21 @@ def _dispatch(args: argparse.Namespace) -> int:  # noqa: C901 (flat CLI dispatch
         return _postgres_settings(args.assert_expected)
     if args.command == "device-init":
         return _device_init(args.pgdata)
+    if args.command == "pki":
+        if args.pki_command == "till-caddyfile":
+            return asyncio.run(_till_caddyfile(args))
+        return _pki(args)
     if args.command == "bootstrap-branch":
         return asyncio.run(_bootstrap_branch(args.name))
+    if args.command == "ddi-review-status":
+        return asyncio.run(_ddi_review_status())
+    if args.command == "ddi-attest-review":
+        attest_password = os.environ.get("PHARMAOS_ATTEST_PASSWORD") or getpass.getpass(
+            "your password: "
+        )
+        return asyncio.run(
+            _ddi_attest_review(args.username, attest_password, args.dataset_version, args.evidence)
+        )
     if args.command == "skeleton-demo-data":
         return asyncio.run(_skeleton_demo_data())
     if args.command == "inventory":
@@ -1059,7 +1484,27 @@ def _dispatch(args: argparse.Namespace) -> int:  # noqa: C901 (flat CLI dispatch
     if args.command == "compliance-drain":
         return asyncio.run(_compliance_drain())
     if args.command == "migrate":
-        return _migrate(args.database_url, args.migrations_dir, args.seeds_dir)
+        return _migrate(
+            args.database_url,
+            args.migrations_dir,
+            args.seeds_dir,
+            preflight_only=bool(args.preflight_only),
+        )
+    if args.command == "support-bundle":
+        return _support_bundle(Path(args.out), Path(args.logs_dir) if args.logs_dir else None)
+    if args.command == "health":
+        return asyncio.run(_health_report())
+    if args.command == "catalog-workbook":
+        return asyncio.run(
+            _catalog_workbook(
+                args.file,
+                dry_run=args.dry_run,
+                limit=args.limit,
+                offset=args.offset,
+                report_path=args.report,
+                purge_demo=args.purge_demo,
+            )
+        )
     if args.command == "catalog-seed":
         return asyncio.run(_catalog_seed(args.file, args.source, args.update_prices))
     if args.command == "skeleton-sale":

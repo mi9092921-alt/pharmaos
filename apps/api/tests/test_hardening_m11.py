@@ -19,7 +19,11 @@ from pharmaos_api.models import (
     Role,
     User,
 )
-from pharmaos_api.printing.escpos import ReceiptData, ReceiptLine, build_receipt
+from pharmaos_api.printing.escpos import (
+    ReceiptData,
+    ReceiptLine,
+    render_receipt,
+)
 from pharmaos_api.services import inventory_service, receipt_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
 
@@ -174,13 +178,18 @@ def test_builder_renders_tendered_and_change_rows() -> None:
         "currency_symbol": "ج.م",
         "thank_you_message": "شكراً",
     }
-    plain = build_receipt(ReceiptData(**base))  # type: ignore[arg-type]
-    with_cash = build_receipt(
-        ReceiptData(**base, tendered=Decimal("50.00"), change_due=Decimal("20.00"))  # type: ignore[arg-type]
+    plain = "\n".join(
+        line.text for line in render_receipt(ReceiptData(**base)).lines  # type: ignore[arg-type]
     )
-    assert "المدفوع".encode() not in plain and "الباقي".encode() not in plain
-    assert "المدفوع".encode() in with_cash and "الباقي".encode() in with_cash
-    assert b"50.00" in with_cash and b"20.00" in with_cash
+    with_cash = "\n".join(
+        line.text
+        for line in render_receipt(
+            ReceiptData(**base, tendered=Decimal("50.00"), change_due=Decimal("20.00"))  # type: ignore[arg-type]
+        ).lines
+    )
+    assert "المدفوع" not in plain and "الباقي" not in plain
+    assert "المدفوع" in with_cash and "الباقي" in with_cash
+    assert "50.00" in with_cash and "20.00" in with_cash
 
 
 async def test_receipt_carries_invoice_cash_math(
@@ -206,8 +215,10 @@ async def test_receipt_carries_invoice_cash_math(
     )
     receipt = await receipt_service.load_invoice_receipt(db_session, invoice.id)
     assert receipt.tendered == Decimal("100.00") and receipt.change_due == Decimal("40.00")
-    payload = receipt_service.to_escpos(receipt, open_drawer=False)
-    assert "المدفوع".encode() in payload and "الباقي".encode() in payload
+    printed = "\n".join(
+        line.text for line in render_receipt(receipt_service.to_receipt_data(receipt)).lines
+    )
+    assert "المدفوع" in printed and "الباقي" in printed
 
     # And through the JSON endpoint (browser printing).
     await _login(client, await _seed_role_user(db_session, "cashier"))
@@ -328,6 +339,10 @@ async def test_printer_host_locked_on_configured_production_device(
         printer_host="10.77.0.9",
         printer_port=9100,
         printer_timeout_seconds=1.0,
+        # receipt_service resolves the renderer from the device's PRINTER_MODEL
+        # (slice A / arabic printing); the stub must carry the field that
+        # production Settings carries.
+        printer_model=None,
     )
     monkeypatch.setattr("pharmaos_api.routers.pos.get_app_settings", lambda: fake_cfg)
 

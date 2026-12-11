@@ -25,12 +25,14 @@ import logging
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pharmaos_api.licensing import chain as chain_mod
+from pharmaos_api.licensing import highwater, revocation
 from pharmaos_api.licensing.canonical import iso_z
 from pharmaos_api.licensing.errors import LicensingError
 from pharmaos_api.licensing.event import LicenseClockEventV1
@@ -74,6 +76,13 @@ class EvaluationOutcome:
     resynced: tuple[str, ...]
 
 
+def _highwater_dir() -> Path:
+    """The pgdata directory: outside the database, so a restore cannot replace it."""
+    from pharmaos_api.config import default_data_dir
+
+    return default_data_dir() / "pgdata"
+
+
 def decide_status(
     *,
     payload: LicensePayloadV1 | None,
@@ -82,16 +91,24 @@ def decide_status(
     tamper: bool,
     key_lost: bool,
     structure_error: bool,
+    revoked: bool = False,
 ) -> str:
     """Pure status decision (P4 §3 ladder) — heavy integration paths test this
     directly. effective_now = max(now, high_water): the high-water mark never
-    lets a rolled-back clock un-expire a license between reconciliations."""
+    lets a rolled-back clock un-expire a license between reconciliations.
+
+    `revoked` sits after the integrity states and before the expiry ladder: a
+    withdrawn licence is not "expired" and must not drift into `grace` or
+    `read_only` as the clock moves. It only ever applies to the licence actually
+    installed here, so it can never turn an unlicensed device into anything."""
     if tamper:
         return "tamper"
     if key_lost:
         return "key_lost"
     if structure_error:
         return "error"
+    if revoked and payload is not None:
+        return "revoked"
     if payload is None:
         return "unlicensed"
     effective = now_utc if high_water_utc is None else max(now_utc, high_water_utc)
@@ -171,6 +188,11 @@ async def _evaluate(
 
     async with session_factory() as session:
         row = (await session.execute(select(LicenseState).limit(1))).scalar_one_or_none()
+        # Read the status BEFORE the persist step below mutates the same ORM
+        # object: `fresh_row` is the identity-mapped `row`, so comparing
+        # row.status after the update always matched and the state_changed event
+        # never fired (found while making revocation leave a ledger trace).
+        previous_status = row.status if row is not None else None
         head_row = await chain_mod.current_head(session)
 
         # --- stored payload re-verification (DB-side edits detectable) -------
@@ -276,6 +298,16 @@ async def _evaluate(
         # new-file activation is its only cure)
         high_water = max([*highs, now])
 
+        # --- durable mirror: a RESTORE must not lower this ---------------------
+        # The high-water used to live only in the database, so restoring an older
+        # backup rolled it back and a restore could un-expire a lapsed licence.
+        # The file in pgdata survives the restore; a database value behind it is a
+        # restore rollback, not a legitimate lower value.
+        durable_high_water = highwater.read(_highwater_dir())
+        if durable_high_water is not None and durable_high_water > high_water:
+            incidents.append(("rollback_detected", "restore:high_water"))
+            high_water = durable_high_water
+
         # --- per-source regression vs its own last-synced snapshot ------------
         anomaly_count = row.anomaly_count if row is not None else 0
         for name, record in records.items():
@@ -297,6 +329,14 @@ async def _evaluate(
         hard_incidents = [i for i in incidents if i[0] == "rollback_detected"]
         tamper_flag = persisted_tamper or bool(hard_incidents)
 
+        # --- withdrawn licence (licensing/revocation.py) ----------------------
+        # Checked against the licence actually installed here, and read from the
+        # database OR the pgdata mirror so a restore of an older backup cannot
+        # bring a revoked licence back.
+        revoked = await revocation.is_revoked(
+            session, stored_payload.license_id if stored_payload is not None else None
+        )
+
         status = decide_status(
             payload=stored_payload,
             now_utc=now,
@@ -304,6 +344,7 @@ async def _evaluate(
             tamper=tamper_flag,
             key_lost=False,
             structure_error=False,
+            revoked=revoked,
         )
 
         # --- persist the evaluation (same transaction the reads auto-began) ---
@@ -325,7 +366,12 @@ async def _evaluate(
             fresh_row.license_id = stored_payload.license_id
             fresh_row.customer_name = stored_payload.customer
             fresh_row.hwid = stored_payload.hwid
+        persisted_high_water = fresh_row.high_water_utc
         await session.commit()
+        # Only after the commit: the durable file follows committed state, and it
+        # never moves backwards, so a restore that rolls the row back leaves the
+        # file where it was.
+        highwater.record(_highwater_dir(), persisted_high_water)
 
         # --- chain events (incidents always; boot_seen throttled; P4 §1) ------
         if verification.ok:
@@ -353,7 +399,7 @@ async def _evaluate(
                     ref,
                     anomaly_count,
                 )
-            if row is not None and row.status != status:
+            if previous_status is not None and previous_status != status:
                 await _append(
                     session_factory,
                     resolved_key,
