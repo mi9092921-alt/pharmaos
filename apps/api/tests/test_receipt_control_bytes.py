@@ -88,9 +88,7 @@ PROFILES = (RASTER_PROFILE, UTF8_PROFILE, CODEPAGE_PROFILE)
 
 def _strip_reference(value: str) -> str:
     """The rule, written out independently of the implementation under test."""
-    return "".join(
-        char for char in value if char in "\n\t" or (char >= " " and char != "\x7f")
-    )
+    return "".join(char for char in value if char in "\n\t" or (char >= " " and char != "\x7f"))
 
 
 def _receipt(pharmacy_name: str, branch_name: str, item_name: str, note: str) -> ReceiptData:
@@ -229,12 +227,8 @@ def test_raster_amount_row_drawn_from_hostile_text_matches_the_clean_row() -> No
 
 def test_printer_test_receipt_carries_no_control_bytes() -> None:
     """The setup test prints the pharmacy's own name; it must not print a command."""
-    hostile = printer_test_service.build_test_receipt(
-        pharmacy_name=HOSTILE, branch_name=HOSTILE
-    )
-    clean = printer_test_service.build_test_receipt(
-        pharmacy_name=RESIDUE, branch_name=RESIDUE
-    )
+    hostile = printer_test_service.build_test_receipt(pharmacy_name=HOSTILE, branch_name=HOSTILE)
+    clean = printer_test_service.build_test_receipt(pharmacy_name=RESIDUE, branch_name=RESIDUE)
 
     assert hostile.payload == clean.payload
     assert hostile.payload.count(b"\x1b@") == 1
