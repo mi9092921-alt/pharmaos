@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from pharmaos_api.printing import arabic
 from pharmaos_api.printing.glyphs import BASELINE_ROW, CELL_HEIGHT, WEIGHTS, Glyph
+from pharmaos_api.printing.sanitize import sanitize_text
 
 RASTER_IMAGE_PREFIX = b"\x1d\x76\x30"  # GS v 0 — raster bit-image
 
@@ -75,13 +76,18 @@ def _glyph_op(glyph: Glyph, dx: int) -> _Op:
 
 
 def _run(text: str, *, bold: bool) -> tuple[list[_Op], int, frozenset[int]]:
-    """Lay out one shaped+reordered run; returns ops, advance width, missing."""
+    """Lay out one shaped+reordered run; returns ops, advance width, missing.
+
+    Text is sanitized here, the one place raster drawing starts, so every raster
+    entry point (``render_line``, ``render_columns``) is covered and a control
+    character cannot reach the glyph shaper or the byte stream.
+    """
     table = WEIGHTS["bold" if bold else "regular"]
     ops: list[_Op] = []
     missing: set[int] = set()
     pen = 0
 
-    for cluster in arabic.reorder(arabic.shape(text)):
+    for cluster in arabic.reorder(arabic.shape(sanitize_text(text))):
         base = ord(cluster.text[0])
         glyph = table.get(base)
         start = pen

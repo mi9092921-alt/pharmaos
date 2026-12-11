@@ -34,6 +34,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from pharmaos_api.printing.sanitize import sanitize_text
+
 
 class TextMode(StrEnum):
     """How one line of receipt text reaches the printer."""
@@ -176,7 +178,12 @@ def encode_for_printer(text: str, mode: TextMode, *, page: int = 48) -> bytes | 
 
     Returning None is the fallback contract: the caller must draw the line as a
     bit image instead of sending bytes the printer cannot represent.
+
+    Text is sanitized here as well as in the renderer: this function is the last
+    place a string becomes printer bytes, so it is the last place a control
+    character could become a command.
     """
+    text = sanitize_text(text)
     if mode is TextMode.NATIVE_UTF8:
         return text.encode("utf-8")
     if mode is TextMode.CODEPAGE_1256:

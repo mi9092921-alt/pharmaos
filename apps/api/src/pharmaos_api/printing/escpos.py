@@ -44,6 +44,7 @@ from pharmaos_api.printing.capabilities import (
     mode_for_line,
 )
 from pharmaos_api.printing.raster import RASTER_IMAGE_PREFIX
+from pharmaos_api.printing.sanitize import sanitize_text
 
 # Core ESC/POS commands
 INIT = b"\x1b@"  # ESC @  — initialize
@@ -252,6 +253,9 @@ class _LineRenderer:
             self.modes.append(mode)
 
     def text(self, value: str, *, bold: bool = False, double: bool = False) -> bytes:
+        # A text field is data, never a command: strip anything the printer would
+        # read as one, since a name carrying ESC @ or GS V would reset it or cut paper.
+        value = sanitize_text(value)
         mode = mode_for_line(self.profile, value)
         if mode is TextMode.PLAIN:
             self._record(mode)
