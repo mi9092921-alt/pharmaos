@@ -145,7 +145,10 @@ async def test_return_on_discounted_invoice_refunds_what_was_paid(
         .one()
     )
     view = await return_service.get_returnable(db_session, second.id)
-    assert Decimal(str(view["paid_ratio"])) == Decimal("0.900000")
+    # 1.0, not 0.9: the sale now writes line totals NET of the discount, so the
+    # preview refunds the recorded line total directly. The ratio only scales an
+    # invoice from before that change (subtotal + tax != total).
+    assert Decimal(str(view["paid_ratio"])) == Decimal("1.000000")
 
     ret1 = await return_service.create_return(
         db_session,
@@ -359,9 +362,16 @@ async def test_customer_analytics_pagination_and_basis(
 async def test_pro_rata_refund_rounding_is_trimmed_to_the_amount_paid(
     db_session: AsyncSession, actor: User, branch: Branch
 ) -> None:
-    """3 strips at 30.00 = 90.00 gross, 10 pts redeemed (1.00) -> paid 89.00. Each
-    strip's pro-rata refund rounds to 29.67 (3 x 29.67 = 89.01): the LAST return is
-    trimmed to 29.66 so the refunds sum to exactly what the customer paid."""
+    """3 strips at 30.00 = 90.00 gross, 10 pts redeemed (1.00) -> paid 89.00.
+
+    The refund is the difference of the CUMULATIVE paid share, rounded once per
+    return: paid_before and paid_after are each rounded and the return refunds the
+    difference. That is what keeps a FEFO-split line from drifting a piaster
+    (return_service.py: each slice's credit comes from its own recorded total, not
+    from unit_price), and it sums to exactly what the customer paid. It moves the
+    odd piaster to the middle return: 29.67, 29.66, 29.67, not 29.67, 29.67, 29.66
+    as the per-slice rounding used to. The total is what matters and it is exact.
+    """
     barcode = await _make_strip_med(db_session, branch.id)
     customer = await customer_service.create_customer(db_session, actor=actor, name="تقريب")
     await _sale(db_session, actor, branch, barcode, 2, customer_id=customer.id)  # earns points
@@ -384,7 +394,7 @@ async def test_pro_rata_refund_rounding_is_trimmed_to_the_amount_paid(
             lines=[return_service.ReturnLine(invoice_item_id=items[0].id, quantity=Decimal(1))],
         )
         refunds.append(credit.total)
-    assert refunds == [Decimal("29.67"), Decimal("29.67"), Decimal("29.66")]
+    assert refunds == [Decimal("29.67"), Decimal("29.66"), Decimal("29.67")]
     assert sum(refunds, Decimal("0.00")) == invoice.total
     with pytest.raises(ApiError):  # nothing left to return
         await return_service.create_return(

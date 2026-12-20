@@ -432,7 +432,21 @@ function SubstitutesModal({
               {subs.map((s) => (
                 <tr key={s.medication_id} className="border-b border-border">
                   <td className="p-2">{s.name}</td>
-                  <td className="p-2 text-xs text-slate-500">{s.scientific_name}</td>
+                  <td className="p-2 text-xs text-slate-500">
+                    {s.scientific_name}
+                    {s.strength || s.dosage_form ? (
+                      <span className="ms-1">
+                        · {[s.strength, s.dosage_form].filter(Boolean).join(' ')}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="p-2">
+                    {s.match === 'needs_review' ? (
+                      <Badge tone="warning" title={s.reason_key ? t(s.reason_key) : undefined}>
+                        {t('shortages.substitute_needs_review')}
+                      </Badge>
+                    ) : null}
+                  </td>
                   <td className="p-2 text-end tabular-nums">{s.on_hand}</td>
                 </tr>
               ))}

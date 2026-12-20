@@ -451,3 +451,94 @@ async def test_pos_scan_and_stock_report_sellable_quantity(
     stock_data = stock_resp.json()["data"]
     assert Decimal(stock_data[in_stock["med_id"]]) == Decimal(45)
     assert Decimal(stock_data[empty["med_id"]]) == Decimal(0)
+
+
+async def test_a_four_decimal_sale_quantity_is_a_422_not_a_500(
+    client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch, cashier: User
+) -> None:
+    """The wire contract for a quantity finer than the ledger stores.
+
+    Before SaleLineIn carried decimal_places=3 this answered 500 E-SYS-001, which a
+    cashier reads as "the till is broken". It must be a validation refusal naming the
+    field, and it must leave no invoice behind.
+    """
+    csrf = await _login(client, await _seed_role_user(db_session, "cashier"))
+    ids = await _make_pos_med(db_session)
+    await inventory_service.receive_stock(
+        db_session,
+        actor=cashier,
+        branch_id=branch.id,
+        medication_id=uuid.UUID(ids["med_id"]),
+        batch_number=f"RCV-{uuid.uuid4().hex[:6]}",
+        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        quantity=Decimal(10),
+        purchase_price=Decimal("2.00"),
+    )
+
+    r = await client.post(
+        "/api/v1/pos/sale",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "branch_id": str(branch.id),
+            "lines": [{"barcode": ids["barcode"], "quantity": "0.0004"}],
+            "payment_method": "cash",
+        },
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] != "E-SYS-001"
+
+    count = (
+        await db_session.execute(
+            text("SELECT COUNT(*) FROM invoices WHERE branch_id = :b").bindparams(b=branch.id)
+        )
+    ).scalar_one()
+    assert count == 0
+
+
+async def test_a_total_that_moved_under_the_cart_is_refused(
+    db_session: AsyncSession, branch: Branch, cashier: User
+) -> None:
+    """The sale request carries no prices (the server prices at submit, which is
+    right), so a price that moved under a full cart used to post silently at the
+    new total while the cashier had already taken the old one: it surfaced only at
+    the drawer count. The client now sends the total it showed; a mismatch is a
+    409 with both numbers so the till can re-price and re-confirm."""
+    from pharmaos_api.errors import ApiError
+
+    ids = await _make_pos_med(db_session)
+    await _stock_tablets(db_session, branch.id, ids["med_id"], 500)
+    branch_id = branch.id
+    cashier_id = cashier.id
+
+    def line() -> SaleLine:
+        return SaleLine(
+            quantity=Decimal(1),
+            barcode=ids["barcode"],
+            packaging_id=uuid.UUID(ids["box_id"]),
+        )
+
+    with pytest.raises(ApiError) as raised:
+        await sales_service.create_sale(
+            db_session,
+            branch_id=branch_id,
+            lines=[line()],
+            cashier=cashier,
+            expected_total=Decimal("1.00"),
+        )
+    assert "total changed" in str(raised.value).lower()
+    await db_session.rollback()
+
+    fresh_cashier = await db_session.get(User, cashier_id)
+    assert fresh_cashier is not None
+    invoice = await sales_service.create_sale(
+        db_session, branch_id=branch_id, lines=[line()], cashier=fresh_cashier
+    )
+    assert invoice.total > Decimal("0.00")
+    confirmed = await sales_service.create_sale(
+        db_session,
+        branch_id=branch_id,
+        lines=[line()],
+        cashier=fresh_cashier,
+        expected_total=invoice.total,
+    )
+    assert confirmed.total == invoice.total

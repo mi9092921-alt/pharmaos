@@ -28,7 +28,8 @@ INSERT INTO ddi_override_reasons (code, label_ar, label_en, applies_to) VALUES
 ('benefit_outweighs_risk',         'الفائدة تتجاوز الخطر للمريض',      'Benefit outweighs risk for this patient',    'all'),
 ('monitoring_plan_in_place',       'خطة متابعة سريرية موضوعة',         'Clinical monitoring plan in place',          'all'),
 ('prescriber_aware_and_confirmed', 'الطبيب الواصف على علم وأكد',       'Prescriber is aware and has confirmed',      'major'),
-('emergency_no_alternative',       'حالة طارئة ولا بديل آخر',          'Emergency: no alternative available',        'contraindicated');
+('emergency_no_alternative',       'حالة طارئة ولا بديل آخر',          'Emergency: no alternative available',        'contraindicated')
+ON CONFLICT (code) DO NOTHING;
 
 -- إقرارات الصيدلاني (سجل القرارات)
 CREATE TABLE ddi_reviews (

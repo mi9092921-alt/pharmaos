@@ -20,6 +20,7 @@ from pharmaos_api.models import (
     MedicationPackaging,
     User,
 )
+from pharmaos_api.printing.escpos import render_receipt
 from pharmaos_api.services import inventory_service, sales_service, tax_service
 from pharmaos_api.services.sales_service import SaleLine
 
@@ -237,8 +238,10 @@ async def test_receipt_renders_vat_line_only_when_taxed(
     )
     receipt = await receipt_service.load_invoice_receipt(db_session, taxed.id)
     assert receipt.tax == Decimal("14.00")
-    payload = receipt_service.to_escpos(receipt, open_drawer=False)
-    assert "ض.ق.م".encode() in payload and b"14.00" in payload
+    printed = "\n".join(
+        line.text for line in render_receipt(receipt_service.to_receipt_data(receipt)).lines
+    )
+    assert "ض.ق.م" in printed and "14.00" in printed
 
     exempt = await sales_service.create_sale(
         db_session,
@@ -248,8 +251,10 @@ async def test_receipt_renders_vat_line_only_when_taxed(
     )
     exempt_receipt = await receipt_service.load_invoice_receipt(db_session, exempt.id)
     assert exempt_receipt.tax == Decimal("0.00")
-    exempt_payload = receipt_service.to_escpos(exempt_receipt, open_drawer=False)
-    assert "ض.ق.م".encode() not in exempt_payload
+    exempt_printed = "\n".join(
+        line.text for line in render_receipt(receipt_service.to_receipt_data(exempt_receipt)).lines
+    )
+    assert "ض.ق.م" not in exempt_printed
 
 
 # ------------------------------ catalog is_medicine flag (API) ------------------------------

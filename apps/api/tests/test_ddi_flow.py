@@ -407,6 +407,12 @@ async def test_import_backfill_and_manual_ingredient_linking_resolve_ddi(
     headers = {"X-CSRF-Token": csrf}
 
     # 1. Import bisoprolol + salbutamol via catalog import — must auto-link DDI ingredients.
+    # The two Arabic names carry a run-unique suffix: this test used to create rows with fixed
+    # names and then count every medication holding those names, so it passed on a fresh database
+    # and failed on the second run against the same one. Same assertion, scoped to this run.
+    suffix = uuid.uuid4().hex[:6]
+    ar_bisoprolol = f"بيسو تيست {suffix}"
+    ar_salbutamol = f"سالبو تيست {suffix}"
     import_report = await catalog_io_service.import_catalog(
         db_session,
         actor=admin,
@@ -415,13 +421,13 @@ async def test_import_backfill_and_manual_ingredient_linking_resolve_ddi(
         rows=[
             {
                 "trade_name_en": f"BisoproTest {uuid.uuid4().hex[:6]}",
-                "trade_name_ar": "بيسو تيست",
+                "trade_name_ar": ar_bisoprolol,
                 "scientific_name": "Bisoprolol Fumarate",
                 "price_egp": "50.00",
             },
             {
                 "trade_name_en": f"SalbuTest {uuid.uuid4().hex[:6]}",
-                "trade_name_ar": "سالبو تيست",
+                "trade_name_ar": ar_salbutamol,
                 "scientific_name": "Salbutamol",
                 "price_egp": "40.00",
             },
@@ -434,7 +440,7 @@ async def test_import_backfill_and_manual_ingredient_linking_resolve_ddi(
         (
             await db_session.execute(
                 select(Medication).where(
-                    Medication.trade_name_ar.in_(["بيسو تيست", "سالبو تيست"]),
+                    Medication.trade_name_ar.in_([ar_bisoprolol, ar_salbutamol]),
                     Medication.is_deleted.is_(False),
                 )
             )

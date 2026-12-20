@@ -5,7 +5,16 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Numeric, String, UniqueConstraint, text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -134,6 +143,11 @@ class DdiDatasetVersion(MandatoryColumnsMixin, Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("FALSE"))
+    # WAVE 1 (R-01): 'unverified' until a person records a real review with evidence.
+    review_attestation: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'unverified'")
+    )
+    review_evidence_ref: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class DdiAuditLog(Base):

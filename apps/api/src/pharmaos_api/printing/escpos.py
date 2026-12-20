@@ -6,10 +6,24 @@ owns the transport (USB/network); this module provides the byte stream and a
 network (port 9100) sender so the slice is testable end-to-end. Printing never
 depends on the internet.
 
-Arabic text: sent as UTF-8. Thermal printers vary in Arabic firmware support —
-the approved-hardware matrix test (real device, user-side) decides per model
-whether native UTF-8, a codepage, or bitmap rendering is used. The byte
-protocol below (init/feed/cut/drawer/QR) is model-independent.
+Arabic text: shaped and drawn by us, then sent as a bit image (``GS v 0``).
+Earlier revisions sent UTF-8 bytes and left Arabic to the printer's firmware,
+which on the 80mm printers sold in Egypt means a coin flip: some models print
+boxes, some print mojibake, some print disconnected letters. Nothing here
+depends on firmware for Arabic any more:
+
+* ASCII lines are still emitted as plain bytes, byte for byte what this module
+  emitted before, so Latin-only receipts (and every fixed-size command) are
+  unchanged.
+* A line with Arabic is shaped (``printing/arabic.py``), rasterised from the
+  committed glyph masks (``printing/raster.py``, ``printing/glyphs.py``) and
+  sent as a full-width raster image on the printer's own Font A grid.
+* A printer recorded as hardware-verified for Arabic firmware may take
+  codepage or UTF-8 bytes instead (``printing/capabilities.py``); no shipped
+  model qualifies yet, and an unverified one can never be selected.
+
+The byte protocol below (init/feed/cut/drawer/QR) is model-independent and
+unchanged.
 
 Receipt Arabic labels live here by design: the receipt is a printed artifact
 for the customer, not an API response (the bilingual-codes rule applies to API
@@ -20,6 +34,17 @@ import math
 import socket
 from dataclasses import dataclass, field
 from decimal import Decimal
+
+from pharmaos_api.printing import raster
+from pharmaos_api.printing.capabilities import (
+    UNKNOWN,
+    PrinterProfile,
+    TextMode,
+    encode_for_printer,
+    mode_for_line,
+)
+from pharmaos_api.printing.raster import RASTER_IMAGE_PREFIX
+from pharmaos_api.printing.sanitize import sanitize_text
 
 # Core ESC/POS commands
 INIT = b"\x1b@"  # ESC @  — initialize
@@ -34,7 +59,6 @@ FEED = b"\n"
 CUT = b"\x1dV\x42\x03"  # GS V B — partial cut with feed
 DRAWER_PULSE = b"\x1bp\x00\x19\xfa"  # ESC p — open cash drawer (pin 2)
 QR_PREFIX = b"\x1d\x28\x6b"  # GS ( k — QR model/size/EC/store/print family
-RASTER_IMAGE_PREFIX = b"\x1d\x76\x30"  # GS v 0 — raster bit-image
 
 _LINE_WIDTH = 42  # characters at font A on 80mm paper
 _QR_MAX_BYTES = 700  # stay well under model-2 symbol capacity
@@ -161,93 +185,252 @@ class ReceiptData:
     license_number: str | None = None
     tax_registration_no: str | None = None
     payment_method_display: str | None = None
+    # WAVE 2: per-method tender lines, printed only for a split payment.
+    payment_lines: list[tuple[str, Decimal]] = field(default_factory=list)
     tendered: Decimal | None = None  # cash received from the customer (M10/M11)
     change_due: Decimal | None = None
     qr_content: str | None = None
+    # Slice A: the ETA receipt's UUID once the authority accepted the document,
+    # and a plain line when it has not been sent yet (never a fake QR).
+    eta_uuid: str | None = None
+    ereceipt_note: str | None = None
     show_signature: bool = False
     extra_lines: list[str] = field(default_factory=list)
 
 
-def _text(value: str) -> bytes:
-    return value.encode("utf-8")
+@dataclass(frozen=True)
+class RenderedLine:
+    """One printed line: the text it carries and how it reached the printer."""
+
+    text: str
+    mode: TextMode
 
 
-def _amount_row(label: str, amount: Decimal, symbol: str) -> bytes:
-    amount_text = f"{amount:.2f} {symbol}"
-    padding = max(1, _LINE_WIDTH - len(label) - len(amount_text))
-    return _text(label + " " * padding + amount_text) + FEED
+@dataclass(frozen=True)
+class RenderedReceipt:
+    """The byte stream plus what the renderer could not represent."""
+
+    payload: bytes
+    #: Every line in print order — the receipt's content, independent of how
+    #: each line was encoded. Tests assert on this rather than on raw bytes,
+    #: because Arabic lines are pixels now.
+    lines: tuple[RenderedLine, ...] = ()
+    #: Codepoints that had no glyph mask and were printed as a visible box.
+    unsupported: frozenset[int] = frozenset()
+    #: Text modes used, in first-use order — handy for the printer matrix tests.
+    modes: tuple[TextMode, ...] = ()
 
 
-def build_receipt(receipt: ReceiptData, *, open_drawer: bool = True) -> bytes:
-    """Render the full ESC/POS byte stream for an 80mm receipt.
+class _LineRenderer:
+    """Turns one line of receipt text into printer bytes.
 
-    open_drawer appends the drawer pulse AFTER the cut — pass False for card
-    payments/reprints so the drawer only opens when cash actually changes hands.
+    ASCII stays plain bytes (identical to the pre-raster output). Anything else
+    is decided by the printer profile: raster unless the model is verified for
+    Arabic firmware.
     """
+
+    def __init__(self, profile: PrinterProfile) -> None:
+        self.profile = profile
+        self.unsupported: set[int] = set()
+        self.modes: list[TextMode] = []
+        self.lines: list[RenderedLine] = []
+        #: Current justification, tracked so raster lines land in the same
+        #: place the text line would have: the header block is centred, the
+        #: body is right-aligned, the footer is centred again.
+        self.align = raster.RIGHT
+
+    def set_align(self, command: bytes) -> bytes:
+        if command == ALIGN_CENTER:
+            self.align = raster.CENTER
+        elif command == ALIGN_LEFT:
+            self.align = raster.LEFT
+        else:
+            self.align = raster.RIGHT
+        return command
+
+    def _record(self, mode: TextMode) -> None:
+        if mode not in self.modes:
+            self.modes.append(mode)
+
+    def text(self, value: str, *, bold: bool = False, double: bool = False) -> bytes:
+        # A text field is data, never a command: strip anything the printer would
+        # read as one, since a name carrying ESC @ or GS V would reset it or cut paper.
+        value = sanitize_text(value)
+        mode = mode_for_line(self.profile, value)
+        if mode is TextMode.PLAIN:
+            self._record(mode)
+            self.lines.append(RenderedLine(value, mode))
+            return value.encode("utf-8")
+
+        encoded = encode_for_printer(value, mode, page=self.profile.codepage_page)
+        if encoded is not None:
+            self._record(mode)
+            self.lines.append(RenderedLine(value, mode))
+            return encoded
+
+        # Fallback that cannot fail: draw the line. Reached for every Arabic
+        # line on an unverified printer, and for any character the target code
+        # page cannot carry (Arabic-Indic digits, for instance).
+        self._record(TextMode.RASTER)
+        self.lines.append(RenderedLine(value, TextMode.RASTER))
+        payload, missing = raster.render_line(
+            value,
+            bold=bold,
+            scale=2 if double else 1,
+            align=self.align,
+        )
+        self.unsupported |= missing
+        return payload
+
+    def amount_row(
+        self,
+        label: str,
+        amount_text: str,
+        *,
+        bold: bool = False,
+        double: bool = False,
+    ) -> bytes:
+        padding = max(1, _LINE_WIDTH - len(label) - len(amount_text))
+        plain = label + " " * padding + amount_text
+        mode = mode_for_line(self.profile, plain)
+        if mode is TextMode.PLAIN:
+            return self.text(plain, bold=bold, double=double)
+
+        encoded = encode_for_printer(plain, mode, page=self.profile.codepage_page)
+        if encoded is not None:
+            self._record(mode)
+            self.lines.append(RenderedLine(plain, mode))
+            return encoded
+
+        self._record(TextMode.RASTER)
+        self.lines.append(RenderedLine(plain, TextMode.RASTER))
+        payload, missing = raster.render_columns(
+            amount_text, label, bold=bold, scale=2 if double else 1
+        )
+        self.unsupported |= missing
+        return payload
+
+
+def _amount_text(amount: Decimal, symbol: str) -> str:
+    return f"{amount:.2f} {symbol}"
+
+
+def render_receipt(
+    receipt: ReceiptData,
+    *,
+    open_drawer: bool = True,
+    printer: PrinterProfile | None = None,
+) -> RenderedReceipt:
+    """Render the full ESC/POS byte stream, reporting anything unprintable."""
+    renderer = _LineRenderer(printer or UNKNOWN)
     out = bytearray()
+
+    def line(value: str, *, bold: bool = False, double: bool = False) -> None:
+        out.extend(renderer.text(value, bold=bold, double=double))
+        out.extend(FEED)
+
+    def amount(label: str, value: Decimal, *, bold: bool = False, double: bool = False) -> None:
+        out.extend(
+            renderer.amount_row(
+                label, _amount_text(value, receipt.currency_symbol), bold=bold, double=double
+            )
+        )
+        out.extend(FEED)
+
     out += INIT
 
-    out += ALIGN_CENTER + pharmaos_logo_raster() + FEED
+    out += renderer.set_align(ALIGN_CENTER) + pharmaos_logo_raster() + FEED
     out += ALIGN_CENTER + DOUBLE_SIZE + BOLD_ON
-    out += _text(receipt.pharmacy_name) + FEED
+    line(receipt.pharmacy_name, bold=True, double=True)
     out += NORMAL_SIZE + BOLD_OFF
-    out += _text(receipt.branch_name) + FEED
+    line(receipt.branch_name)
     if receipt.address:
-        out += _text(receipt.address) + FEED
+        line(receipt.address)
     if receipt.phone:
-        out += _text(f"هاتف: {receipt.phone}") + FEED
+        line(f"هاتف: {receipt.phone}")
     if receipt.license_number:
-        out += _text(f"ترخيص: {receipt.license_number}") + FEED
+        line(f"ترخيص: {receipt.license_number}")
     if receipt.tax_registration_no:
-        out += _text(f"رقم التسجيل الضريبي: {receipt.tax_registration_no}") + FEED
-    out += _text("-" * _LINE_WIDTH) + FEED
+        line(f"رقم التسجيل الضريبي: {receipt.tax_registration_no}")
+    line("-" * _LINE_WIDTH)
 
-    out += ALIGN_RIGHT
-    out += _text(f"فاتورة: {receipt.invoice_number}") + FEED
-    out += _text(receipt.created_at_display) + FEED
-    out += _text("-" * _LINE_WIDTH) + FEED
+    out += renderer.set_align(ALIGN_RIGHT)
+    line(f"فاتورة: {receipt.invoice_number}")
+    line(receipt.created_at_display)
+    line("-" * _LINE_WIDTH)
 
-    out += ALIGN_RIGHT
-    for line in receipt.lines:
-        out += _text(line.name) + FEED
-        qty = f"{line.quantity.normalize()} × {line.unit_name}"
-        out += _amount_row(qty, line.line_total, receipt.currency_symbol)
-    out += _text("-" * _LINE_WIDTH) + FEED
+    out += renderer.set_align(ALIGN_RIGHT)
+    for item in receipt.lines:
+        line(item.name)
+        amount(f"{item.quantity.normalize()} × {item.unit_name}", item.line_total)
+    line("-" * _LINE_WIDTH)
 
-    out += _amount_row("الإجمالي الفرعي", receipt.subtotal, receipt.currency_symbol)
+    amount("الإجمالي الفرعي", receipt.subtotal)
     if receipt.discount:
-        out += _amount_row("الخصم", receipt.discount, receipt.currency_symbol)
+        amount("الخصم", receipt.discount)
     if receipt.tax:
-        out += _amount_row("ض.ق.م", receipt.tax, receipt.currency_symbol)
+        amount("ض.ق.م", receipt.tax)
     out += BOLD_ON + DOUBLE_SIZE
-    out += _amount_row("الإجمالي", receipt.total, receipt.currency_symbol)
+    amount("الإجمالي", receipt.total, bold=True, double=True)
     out += NORMAL_SIZE + BOLD_OFF
     if receipt.payment_method_display:
-        out += _text(f"طريقة الدفع: {receipt.payment_method_display}") + FEED
+        line(f"طريقة الدفع: {receipt.payment_method_display}")
+    for label, paid in receipt.payment_lines:
+        amount(f"  {label}", paid)
     if receipt.tendered is not None:
-        out += _amount_row("المدفوع", receipt.tendered, receipt.currency_symbol)
+        amount("المدفوع", receipt.tendered)
     if receipt.change_due is not None:
-        out += _amount_row("الباقي", receipt.change_due, receipt.currency_symbol)
+        amount("الباقي", receipt.change_due)
 
     if receipt.qr_content:
-        out += ALIGN_CENTER + FEED
+        out += renderer.set_align(ALIGN_CENTER) + FEED
         out += qr_code(receipt.qr_content)
         out += FEED
 
-    if receipt.show_signature:
-        out += ALIGN_CENTER + FEED * 2
-        out += _text("." * 24) + FEED
-        out += _text("توقيع الصيدلاني") + FEED
+    if receipt.eta_uuid:
+        out += renderer.set_align(ALIGN_CENTER)
+        line("الرقم الضريبي للإيصال (ETA)")
+        line(receipt.eta_uuid)
 
-    out += ALIGN_CENTER + FEED
-    out += _text(receipt.thank_you_message) + FEED
+    if receipt.ereceipt_note:
+        out += renderer.set_align(ALIGN_CENTER)
+        line(receipt.ereceipt_note)
+
+    if receipt.show_signature:
+        out += renderer.set_align(ALIGN_CENTER) + FEED * 2
+        line("." * 24)
+        line("توقيع الصيدلاني")
+
+    out += renderer.set_align(ALIGN_CENTER) + FEED
+    line(receipt.thank_you_message)
     for extra in receipt.extra_lines:
-        out += _text(extra) + FEED
+        line(extra)
     out += FEED * 3
     out += CUT
     if open_drawer:
         out += DRAWER_PULSE
-    return bytes(out)
+    return RenderedReceipt(
+        payload=bytes(out),
+        lines=tuple(renderer.lines),
+        unsupported=frozenset(renderer.unsupported),
+        modes=tuple(renderer.modes),
+    )
+
+
+def build_receipt(
+    receipt: ReceiptData,
+    *,
+    open_drawer: bool = True,
+    printer: PrinterProfile | None = None,
+) -> bytes:
+    """Render the full ESC/POS byte stream for an 80mm receipt.
+
+    open_drawer appends the drawer pulse AFTER the cut — pass False for card
+    payments/reprints so the drawer only opens when cash actually changes hands.
+    printer selects the Arabic strategy; None means "unknown model", which
+    always renders Arabic as a raster image.
+    """
+    return render_receipt(receipt, open_drawer=open_drawer, printer=printer).payload
 
 
 def send_raw(payload: bytes, *, host: str, port: int = 9100, timeout: float = 5.0) -> None:

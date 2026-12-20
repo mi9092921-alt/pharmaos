@@ -55,17 +55,20 @@ CSV_MAX_ROWS = 10_000
 
 
 def _paid_ratio(alias: str = "") -> str:
-    """SQL fraction of an invoice that was actually PAID after the loyalty discount.
+    """SQL fraction of an invoice that was actually PAID after its discount.
 
-    invoices.subtotal / tax_amount / line totals are recorded BEFORE the loyalty
-    redemption discount (sales_service: total = gross - discount_amount), so any
-    revenue figure built from them is scaled by total / (total + discount) — the
-    discount is spread pro rata over every line (and its VAT) instead of being
-    ignored. 1 when there is no discount."""
+    The line rows carry ``subtotal + tax_amount`` (the sale writes every line net
+    of the concession it took off the VAT-reducing base) and the customer paid
+    ``total``, so the ratio is ``total / (subtotal + tax_amount)`` in every era
+    and under both readings of the loyalty switch. The previous form inferred the
+    era from ``subtotal + tax == total``, which is false for an invoice carrying
+    BOTH a manual discount and a loyalty redemption once the switch is off, and
+    it refunded those invoices short. Clamped at 1: a credit note never pays back
+    more than the customer paid."""
     a = f"{alias}." if alias else ""
     return (
-        f"(CASE WHEN {a}total + {a}discount_amount > 0 "
-        f"THEN {a}total / ({a}total + {a}discount_amount) ELSE 1 END)"
+        f"(CASE WHEN {a}subtotal + {a}tax_amount > 0 "
+        f"THEN LEAST(1, {a}total / ({a}subtotal + {a}tax_amount)) ELSE 1 END)"
     )
 
 

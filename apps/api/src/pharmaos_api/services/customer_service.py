@@ -425,12 +425,21 @@ async def reverse_for_return(
     customer_id: uuid.UUID,
     refunded_total: Decimal,
     return_id: uuid.UUID,
+    already_refunded: Decimal = Decimal("0.00"),
 ) -> int:
     """Reverse loyalty points earned on a sale when part/all of it is returned —
     NO commit (runs inside the return transaction). Mirrors the accrual rate
     (points_for_amount) and is CLAMPED so it never drives the balance below zero
     (the customer may already have spent points). A missing/inactive customer is
-    a no-op. Returns the points reversed (>= 0)."""
+    a no-op. Returns the points reversed (>= 0).
+
+    The reversal is the DIFFERENCE of the floored accrual over the cumulative
+    refunded amount, not the floor of this slice: the sale floors once on the
+    whole total, so flooring each slice separately would hand back less than the
+    sale granted and the difference is farmable by buying and returning in
+    slices (4 x 30.00 with a 10.00 redemption earns 110, and four 27.50 slices
+    would reverse 27 each, leaving the customer 2 points per cycle).
+    """
     customer = (
         await session.execute(
             select(Customer)
@@ -440,7 +449,10 @@ async def reverse_for_return(
     ).scalar_one_or_none()
     if customer is None:
         return 0
-    reverse = min(points_for_amount(refunded_total), int(customer.loyalty_points))
+    reverse = min(
+        points_for_amount(already_refunded + refunded_total) - points_for_amount(already_refunded),
+        int(customer.loyalty_points),
+    )
     if reverse <= 0:
         return 0
     await _apply_loyalty(

@@ -185,3 +185,26 @@ async def test_update_prices_unknown_and_unpackaged(
         db_session, file_path=path, price_source="import", update_prices=True
     )
     assert report.created == 1 and report.updated == 0 and not report.errors
+
+
+async def test_seed_creates_new_medications_prescription_only_and_counts_them(
+    tmp_path: Path, db_session: AsyncSession
+) -> None:
+    marker = uuid.uuid4().hex[:6].upper()
+    name = f"SEEDFLAG {marker}"
+    path = _write_csv(tmp_path, [f"{name},دواء,PARACETAMOL,HIKMA,ANALGESIC,ORAL.SOLID,12"])
+    report = await seed_catalog(db_session, file_path=path, price_source="seed")
+    assert report.created == 1
+    # Fails closed: no flag in the file means prescription-only, counted for review.
+    assert report.flags_defaulted == 1
+    row = (
+        await db_session.execute(
+            text(
+                "SELECT m.requires_prescription, m.name_key FROM medications m "
+                "WHERE m.trade_name = :name"
+            ),
+            {"name": name},
+        )
+    ).one()
+    assert row[0] is True
+    assert row[1] == name.strip().casefold()

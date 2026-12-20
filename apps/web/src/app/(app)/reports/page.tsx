@@ -1,5 +1,6 @@
 'use client';
 
+import { canSeeFinancial } from '@pharmaos/shared';
 import { Badge, Card, CardContent, Label, Select, Spinner, Tabs } from '@pharmaos/ui';
 
 import { DateInput } from '@/components/date-input';
@@ -99,12 +100,12 @@ type ReportTab = 'sales' | 'inventory' | 'profit' | 'suppliers' | 'customers';
 export default function ReportsPage() {
   const canSales = useAuth((s) => s.hasPermission('reports.sales'));
   const canInventory = useAuth((s) => s.hasPermission('reports.inventory'));
-  const canFinancial = useAuth((s) => s.hasPermission('reports.financial'));
+  const canFinancial = useAuth((s) => canSeeFinancial(s.user?.role));
   const canExport = useAuth((s) => s.hasPermission('reports.export'));
 
   const [branchId, setBranchId] = useState('');
   // Tabs the viewer's permission set actually unlocks (sales/customers share
-  // reports.sales; profit/suppliers share reports.financial; inventory is the
+  // reports.sales; profit/suppliers share canSeeFinancial; inventory is the
   // widest tier the pharmacist holds).
   const availableTabs: ReportTab[] = [
     ...(canSales ? (['sales', 'customers'] as const) : []),
@@ -191,7 +192,7 @@ export default function ReportsPage() {
 
       {tab === 'sales' && canSales && <SalesTab branchId={branchId} canExport={canExport} />}
       {tab === 'inventory' && canInventory && (
-        <InventoryTab branchId={branchId} canExport={canExport} />
+        <InventoryTab branchId={branchId} canExport={canExport} canFinancial={canFinancial} />
       )}
       {tab === 'profit' && canFinancial && <ProfitTab branchId={branchId} canExport={canExport} />}
       {tab === 'suppliers' && canFinancial && (
@@ -972,7 +973,15 @@ function CustomersReportBody({ data }: { data: CustomerAnalyticsReport }) {
 
 // ------------------------------ inventory (P3-M2) ------------------------------
 
-function InventoryTab({ branchId, canExport }: { branchId: string; canExport: boolean }) {
+function InventoryTab({
+  branchId,
+  canExport,
+  canFinancial,
+}: {
+  branchId: string;
+  canExport: boolean;
+  canFinancial: boolean;
+}) {
   const [sub, setSub] = useState<'stock' | 'valuation' | 'movement' | 'expiry'>('stock');
   return (
     <div className="space-y-4">
@@ -981,15 +990,17 @@ function InventoryTab({ branchId, canExport }: { branchId: string; canExport: bo
         onChange={setSub}
         items={[
           { value: 'stock', label: t('reports.inv_tab_stock_level') },
-          { value: 'valuation', label: t('reports.inv_tab_valuation') },
+          // D53: the valuation report IS cost (quantity x purchase price), so its
+          // tab is not offered to a role the API would answer 403 to.
+          { value: 'valuation', label: t('reports.inv_tab_valuation'), hidden: !canFinancial },
           { value: 'movement', label: t('reports.inv_tab_movement') },
           { value: 'expiry', label: t('reports.tab_expiry_waste') },
         ]}
       />
       {sub === 'stock' && <StockLevelSubTab branchId={branchId} canExport={canExport} />}
-      {sub === 'valuation' && <ValuationSubTab branchId={branchId} />}
+      {sub === 'valuation' && canFinancial && <ValuationSubTab branchId={branchId} />}
       {sub === 'movement' && <MovementSubTab branchId={branchId} />}
-      {sub === 'expiry' && <ExpiryWasteSubTab branchId={branchId} />}
+      {sub === 'expiry' && <ExpiryWasteSubTab branchId={branchId} canFinancial={canFinancial} />}
     </div>
   );
 }
@@ -1248,7 +1259,13 @@ function MovementSubTab({ branchId }: { branchId: string }) {
   );
 }
 
-function ExpiryWasteSubTab({ branchId }: { branchId: string }) {
+function ExpiryWasteSubTab({
+  branchId,
+  canFinancial,
+}: {
+  branchId: string;
+  canFinancial: boolean;
+}) {
   const [dateFrom, setDateFrom] = useState(todayIso());
   const [dateTo, setDateTo] = useState(todayIso());
   const query = useQuery({
@@ -1309,7 +1326,8 @@ function ExpiryWasteSubTab({ branchId }: { branchId: string }) {
                       {bucket.count}
                     </div>
                     <div className="text-xs tabular-nums text-slate-500">
-                      {bucket.total_value} — {fmt(bucket.total_quantity)}
+                      {canFinancial ? `${bucket.total_value} — ` : ''}
+                      {fmt(bucket.total_quantity)}
                     </div>
                   </CardContent>
                 </Card>
@@ -1317,54 +1335,58 @@ function ExpiryWasteSubTab({ branchId }: { branchId: string }) {
             })}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <KpiCard
-              label={t('reports.expired_value')}
-              tone="danger"
-              value={query.data.expired_value}
-            />
-            <KpiCard
-              label={t('reports.locked_value')}
-              tone="danger"
-              value={query.data.locked_value}
-            />
-            <div className="space-y-1">
+          {canFinancial && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <KpiCard
-                label={t('reports.waste_value')}
+                label={t('reports.expired_value')}
                 tone="danger"
-                value={query.data.waste_swept.value}
+                value={query.data.expired_value}
               />
-              {query.data.waste_swept.count > 0 && (
-                <p className="text-xs text-slate-500">
-                  {t('reports.waste_count')}: {query.data.waste_swept.count}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <Card>
-            <CardContent className="pt-6">
-              <h2 className="mb-3 text-sm font-semibold text-slate-800">
-                {t('reports.expiry_trend')}
-              </h2>
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={query.data.trend.map((w) => ({
-                      label: `${t('reports.week')} ${w.week + 1}`,
-                      value: Number(w.value),
-                    }))}
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                    <XAxis dataKey="label" fontSize={11} stroke="#64748b" />
-                    <YAxis fontSize={12} stroke="#64748b" />
-                    <Tooltip />
-                    <Bar dataKey="value" fill="var(--warning)" />
-                  </BarChart>
-                </ResponsiveContainer>
+              <KpiCard
+                label={t('reports.locked_value')}
+                tone="danger"
+                value={query.data.locked_value}
+              />
+              <div className="space-y-1">
+                <KpiCard
+                  label={t('reports.waste_value')}
+                  tone="danger"
+                  value={query.data.waste_swept.value}
+                />
+                {query.data.waste_swept.count > 0 && (
+                  <p className="text-xs text-slate-500">
+                    {t('reports.waste_count')}: {query.data.waste_swept.count}
+                  </p>
+                )}
               </div>
-            </CardContent>
-          </Card>
+            </div>
+          )}
+
+          {canFinancial && (
+            <Card>
+              <CardContent className="pt-6">
+                <h2 className="mb-3 text-sm font-semibold text-slate-800">
+                  {t('reports.expiry_trend')}
+                </h2>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={query.data.trend.map((w) => ({
+                        label: `${t('reports.week')} ${w.week + 1}`,
+                        value: Number(w.value),
+                      }))}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis dataKey="label" fontSize={11} stroke="#64748b" />
+                      <YAxis fontSize={12} stroke="#64748b" />
+                      <Tooltip />
+                      <Bar dataKey="value" fill="var(--warning)" />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+          )}
 
           {ALERT_BUCKETS.map((key) => {
             const bucket = query.data.buckets[key];
@@ -1383,7 +1405,7 @@ function ExpiryWasteSubTab({ branchId }: { branchId: string }) {
                         <th className="p-2 text-start">{t('inventory.expiry')}</th>
                         <th className="p-2 text-start">{t('inventory.days_left')}</th>
                         <th className="p-2 text-start">{t('inventory.quantity')}</th>
-                        <th className="p-2 text-start">{t('inventory.value')}</th>
+                        {canFinancial && <th className="p-2 text-start">{t('inventory.value')}</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -1396,7 +1418,9 @@ function ExpiryWasteSubTab({ branchId }: { branchId: string }) {
                           <td className="p-2 tabular-nums text-slate-600">{row.expiry_date}</td>
                           <td className="p-2 tabular-nums text-slate-600">{row.days_left}</td>
                           <td className="p-2 tabular-nums text-slate-800">{fmt(row.quantity)}</td>
-                          <td className="p-2 tabular-nums text-slate-800">{row.value}</td>
+                          {canFinancial && (
+                            <td className="p-2 tabular-nums text-slate-800">{row.value}</td>
+                          )}
                         </tr>
                       ))}
                     </tbody>

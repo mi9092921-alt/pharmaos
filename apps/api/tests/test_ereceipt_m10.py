@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pharmaos_api.models import (
     Branch,
     EReceiptQueue,
+    InvoiceItem,
     Medication,
     MedicationBarcode,
     MedicationPackaging,
@@ -26,7 +27,7 @@ from pharmaos_api.models import (
     User,
 )
 from pharmaos_api.security.passwords import hash_password
-from pharmaos_api.services import inventory_service, sales_service
+from pharmaos_api.services import inventory_service, return_service, sales_service
 from pharmaos_api.services.compliance import ereceipt_service, eta_adapter
 from pharmaos_api.services.sales_service import SaleLine
 
@@ -253,3 +254,133 @@ async def test_ereceipt_api_permissions_and_csrf(
         json={"branch_id": str(branch.id)},
     )
     assert drained.status_code == 200 and drained.json()["data"]["accepted"] >= 1
+
+
+# --- slice A: a return is its own document (credit note) ---------------------
+
+
+async def _first_item(db_session: AsyncSession, invoice_id: uuid.UUID) -> InvoiceItem:
+    return (
+        (await db_session.execute(select(InvoiceItem).where(InvoiceItem.invoice_id == invoice_id)))
+        .scalars()
+        .first()
+    )
+
+
+async def test_return_enqueues_a_credit_note_row(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    """The return transaction enqueues a credit note, with no network call, and
+    the sale's receipt row is left exactly as it was."""
+    med_id, bc = await _make_med(db_session, price="114.00")
+    await _receive(db_session, actor, branch, med_id)
+    invoice = await _sell(db_session, actor, branch, bc, qty="3")
+    receipt = await _queue_row(db_session, invoice.id)
+    assert receipt is not None and receipt.document_type == "receipt"
+
+    item = await _first_item(db_session, invoice.id)
+    note = await return_service.create_return(
+        db_session,
+        actor=actor,
+        original_invoice_id=invoice.id,
+        lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal("1"))],
+    )
+
+    row = (
+        await db_session.execute(select(EReceiptQueue).where(EReceiptQueue.return_id == note.id))
+    ).scalar_one()
+    assert row.document_type == "credit_note"
+    assert row.status == "pending" and row.payload_version == 2
+    # The credit is against the SAME invoice; the row is keyed by the return.
+    assert row.invoice_id == invoice.id
+    # The original receipt was never accepted yet, so the note carries no UUID.
+    assert row.original_eta_uuid is None
+
+    await db_session.refresh(receipt)
+    assert receipt.document_type == "receipt" and receipt.status == "pending"
+    # get_for_invoice stays unambiguous now that a credit note shares invoice_id.
+    sale_row = await ereceipt_service.get_for_invoice(db_session, invoice.id)
+    assert sale_row is not None and sale_row["document_type"] == "receipt"
+
+
+async def test_credit_note_drains_with_the_original_uuid_and_item_codes(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    med_id, bc = await _make_med(db_session, price="114.00")
+    await _receive(db_session, actor, branch, med_id)
+    invoice = await _sell(db_session, actor, branch, bc, qty="3")
+    await ereceipt_service.drain(db_session, branch_id=branch.id, actor=actor)
+    receipt = await _queue_row(db_session, invoice.id)
+    assert receipt is not None and receipt.status == "accepted"
+
+    item = await _first_item(db_session, invoice.id)
+    note = await return_service.create_return(
+        db_session,
+        actor=actor,
+        original_invoice_id=invoice.id,
+        lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal("1"))],
+    )
+    await ereceipt_service.drain(db_session, branch_id=branch.id, actor=actor)
+
+    row = (
+        await db_session.execute(select(EReceiptQueue).where(EReceiptQueue.return_id == note.id))
+    ).scalar_one()
+    assert row.status == "accepted" and row.eta_uuid
+    assert row.original_eta_uuid == receipt.eta_uuid
+    assert row.payload is not None
+    assert row.payload["schema_version"] == 2
+    assert row.payload["document_type"] == "credit_note"
+    assert row.payload["original"]["eta_uuid"] == receipt.eta_uuid
+    line = row.payload["lines"][0]
+    # The pack has a barcode, so the line names a real code and its type.
+    assert line["item_code"] == bc
+    assert line["code_type"] in ("GS1", "EAN13", "CODE128", "INTERNAL")
+    assert line["unit"] == "علبة" and line["unit_level"] == 1
+
+
+async def test_each_partial_return_gets_its_own_credit_note(
+    db_session: AsyncSession, actor: User, branch: Branch
+) -> None:
+    med_id, bc = await _make_med(db_session, price="114.00")
+    await _receive(db_session, actor, branch, med_id)
+    invoice = await _sell(db_session, actor, branch, bc, qty="5")
+    item = await _first_item(db_session, invoice.id)
+
+    notes = []
+    for _ in range(2):
+        notes.append(
+            await return_service.create_return(
+                db_session,
+                actor=actor,
+                original_invoice_id=invoice.id,
+                lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal("1"))],
+            )
+        )
+
+    rows = (
+        (
+            await db_session.execute(
+                select(EReceiptQueue).where(
+                    EReceiptQueue.invoice_id == invoice.id,
+                    EReceiptQueue.document_type == "credit_note",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {row.return_id for row in rows} == {note.id for note in notes}
+    # ... and still exactly one receipt for the sale itself.
+    receipts = (
+        (
+            await db_session.execute(
+                select(EReceiptQueue).where(
+                    EReceiptQueue.invoice_id == invoice.id,
+                    EReceiptQueue.document_type == "receipt",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(receipts) == 1

@@ -291,6 +291,13 @@ async def test_expiry_alerts_and_batch_report_endpoints(
     rep = await client.get("/api/v1/inventory/batch-report", params={"branch_id": str(branch.id)})
     assert rep.status_code == 200, rep.text
     assert rep.json()["data"]["by_status"]["active"]["count"] == 1
+    # D53: the capital figures are cost, so a cashier reads the counts with the
+    # value blanked — the manager below still sees the number.
+    assert rep.json()["data"]["sellable_value"] is None
+
+    await _login(client, await _seed_user(db_session, "branch_manager"))
+    rep = await client.get("/api/v1/inventory/batch-report", params={"branch_id": str(branch.id)})
+    assert rep.status_code == 200, rep.text
     assert rep.json()["data"]["sellable_value"] == "50.00"
 
 

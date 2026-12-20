@@ -947,6 +947,8 @@ export interface PosSaleResult {
   total: string;
   points_redeemed: number;
   payment_method: string;
+  /** WAVE 2: the money-ledger tender lines (one per method; two for a split). */
+  payments?: Array<{ method: 'cash' | 'card' | 'credit' | 'store_credit'; amount: string }>;
   tendered_amount: string | null;
   change_amount: string | null;
   cash_session_id: string | null;
@@ -958,7 +960,10 @@ export interface PosSaleResult {
 export function createPosSale(input: {
   branch_id: string;
   lines: PosSaleLine[];
-  payment_method: 'cash' | 'card';
+  /** Single-method sale. Send either this or `payments`, never both. */
+  payment_method?: 'cash' | 'card';
+  /** WAVE 2 split tender: omit `amount` on at most one line = the rest of the total. */
+  payments?: Array<{ method: 'cash' | 'card' | 'credit' | 'store_credit'; amount?: string }>;
   tendered?: string;
   customer_id?: string;
   redeem_points?: number;
@@ -966,8 +971,36 @@ export function createPosSale(input: {
   serials?: string[];
   // DDI-M5: single-use acknowledgment token bound to check_hash.
   ddi_ack_token?: string;
+  // WAVE 1 (R-04): replaying the same key with the same sale returns the original
+  // invoice instead of creating a second one (see lib/sale-idempotency.ts).
+  idempotency_key?: string;
+  // WAVE 2 / D-05: manual % discount off the gross total. The SERVER decides whether
+  // the caller may do it alone; otherwise it answers E-DSC-001 and a manager's
+  // single-use token (requestDiscountApproval) goes in `discount_approval_token`.
+  discount_percent?: string;
+  discount_approval_token?: string;
 }) {
   return apiFetch<PosSaleResult>('/api/v1/pos/sale', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface DiscountApproval {
+  token: string;
+  discount_percent: string;
+  approved_by_name: string;
+  expires_at: string;
+}
+
+/** A manager types their own credentials; the password is never stored or logged. */
+export function requestDiscountApproval(input: {
+  branch_id: string;
+  discount_percent: string;
+  approver_username: string;
+  approver_password: string;
+}) {
+  return apiFetch<DiscountApproval>('/api/v1/pos/discount-approval', {
     method: 'POST',
     body: JSON.stringify(input),
   });
@@ -1091,8 +1124,16 @@ export interface CashSessionSummary {
   card_refund_count: number;
   card_refunded: string;
   store_credit_refunded: string;
+  /** WAVE 2 / D-03: debt collected this shift (already inside cash_total/card_total). */
+  cash_collections: string;
+  card_collections: string;
   cash_expense_count: number;
   cash_expenses: string;
+  /** WAVE 2 / B-16: cash paid in to / out of the drawer outside a sale. */
+  cash_in_count: number;
+  cash_in_total: string;
+  cash_out_count: number;
+  cash_out_total: string;
   tendered_total: string;
   change_total: string;
   expected_cash: string;
@@ -1124,12 +1165,19 @@ export interface DayZReport {
   refunds_cash: { count: number; total: string };
   refunds_card: { count: number; total: string };
   refunds_store_credit: { count: number; total: string };
+  refunds_debt_relief: { count: number; total: string };
+  credit_sales: { count: number; total: string };
+  store_credit_sales: { count: number; total: string };
+  collections_cash: { count: number; total: string };
+  collections_card: { count: number; total: string };
   total_refunds: string;
   net_total_sales: string;
   expenses_cash: { count: number; total: string };
   expenses_card: { count: number; total: string };
   expenses_bank_transfer: { count: number; total: string };
   total_expenses: string;
+  drawer_cash_in: { count: number; total: string };
+  drawer_cash_out: { count: number; total: string };
 }
 
 export function openCashSession(branchId: string, openingFloat: string) {
@@ -1150,6 +1198,26 @@ export function closeCashSession(sessionId: string, countedCash: string, notes?:
     method: 'POST',
     body: JSON.stringify({ counted_cash: countedCash, notes: notes || null }),
   });
+}
+
+export interface CashMovementInfo {
+  id: string;
+  direction: 'in' | 'out';
+  amount: string;
+  reason_code: string;
+  note: string | null;
+  created_at: string;
+}
+
+/** WAVE 2 / B-16: pay cash into / out of the open drawer (reason required). */
+export function recordCashMovement(
+  sessionId: string,
+  input: { direction: 'in' | 'out'; amount: string; reason_code: string; note?: string },
+) {
+  return apiFetch<{ movement: CashMovementInfo; summary: CashSessionSummary }>(
+    `/api/v1/cashier/sessions/${sessionId}/movements`,
+    { method: 'POST', body: JSON.stringify({ ...input, note: input.note || null }) },
+  );
 }
 
 export function getZReport(branchId: string, day?: string) {
@@ -1175,6 +1243,8 @@ export interface InvoiceReceipt {
   created_at_display: string;
   payment_method: string;
   payment_method_display: string;
+  /** WAVE 2: tender lines from the money ledger (shown when the sale was split). */
+  payments?: Array<{ method: string; display: string; amount: string }>;
   currency_code: string;
   currency_symbol: string;
   subtotal: string;
@@ -1267,6 +1337,9 @@ export interface PurchaseItem {
   id: string;
   medication_id: string;
   packaging_id: string;
+  /** Product name carried on the line by the order-detail response. */
+  medication_name_ar: string | null;
+  medication_name: string | null;
   packaging_name_ar: string | null;
   packaging_level: number | null;
   qty_ordered: string;
@@ -1434,6 +1507,172 @@ export function listReturns(branchId: string) {
 
 export function getReturn(id: string) {
   return apiFetch<ReturnDetail>(`/api/v1/returns/${id}`);
+}
+
+// ---- Exchanges (WAVE 2 / B19) — "الاستبدال" ----
+//
+// One movement: the returned lines become a credit note, the replacement is sold,
+// and the trade-in is applied to it — only the DIFFERENCE moves money. The trade-in
+// itself is never sent from here: it is the credit note the server creates.
+
+export interface NewExchangeLine {
+  quantity: string;
+  barcode?: string | null;
+  medication_id?: string | null;
+  packaging_id?: string | null;
+  prescription_item_id?: string | null;
+}
+
+/** How the difference was settled. `none` = equal value, `exchange` = the
+ * trade-in covered the replacement exactly, `mixed` = more than one tender. */
+export type ExchangeSettlement = 'cash' | 'card' | 'store_credit' | 'mixed' | 'none' | 'exchange';
+
+export interface ExchangeResult {
+  exchange_id: string;
+  original_invoice_id: string;
+  original_invoice_number: string;
+  return_id: string;
+  return_number: string;
+  return_total: string;
+  new_invoice_id: string;
+  new_invoice_number: string;
+  new_total: string;
+  exchange_credit: string;
+  difference: string;
+  settlement_method: ExchangeSettlement;
+  currency_code: string;
+  customer_id: string | null;
+  cash_session_id: string | null;
+}
+
+/**
+ * POST /exchanges. A payment line with `amount: null` takes whatever is left of
+ * the replacement total on the SERVER (the client's price is only a screen
+ * estimate), so the cashier never types the difference by hand.
+ */
+export function createExchange(input: {
+  branch_id: string;
+  original_invoice_id: string;
+  return_lines: Array<{ invoice_item_id: string; quantity: string }>;
+  new_lines: NewExchangeLine[];
+  payments: Array<{ method: 'cash' | 'card' | 'store_credit' | 'credit'; amount: string | null }>;
+  refund_method: RefundMethod;
+  reason?: string | null;
+}) {
+  return apiFetch<ExchangeResult>('/api/v1/exchanges', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+// ---- Parked sales (WAVE 2 / B18) — "تعليق البيع" ----
+//
+// A parked cart books nothing: no stock, no money, no invoice. The cart is stored
+// exactly as the POS built it, so resuming is "give me that cart back".
+
+export type ParkedSaleStatus = 'parked' | 'resumed' | 'cancelled';
+
+/** One stored POS line. The POS keeps its own richer line shape; only
+ * `quantity` is authoritative to the server, the rest rides along for resume. */
+export interface ParkedSaleCartLine {
+  medicationId: string;
+  packagingId: string;
+  quantity: string;
+  name?: string;
+  shelfLocation?: string | null;
+  levels?: Array<{
+    id: string;
+    level: number;
+    name_ar: string;
+    selling_price: string;
+    is_default_sale: boolean;
+    smallest_unit_factor?: string | null;
+  }>;
+  unitName?: string;
+  unitPrice?: string;
+  requiresPrescription?: boolean;
+  controlled?: boolean;
+  prescriptionItemId?: string | null;
+  prescriptionRemainingHint?: string | null;
+}
+
+/** Display snapshot of the attached customer, kept inside the cart so the list
+ * can name them without a second lookup; `customer_id` stays the real link. */
+export interface ParkedSaleCustomer {
+  id: string;
+  name: string;
+  phone: string | null;
+}
+
+export interface ParkedSaleCart {
+  lines: ParkedSaleCartLine[];
+  customer?: ParkedSaleCustomer | null;
+}
+
+export interface ParkedSale {
+  id: string;
+  branch_id: string;
+  status: ParkedSaleStatus;
+  label: string | null;
+  customer_id: string | null;
+  cart: ParkedSaleCart;
+  line_count: number;
+  expected_total: string | null;
+  currency_code: string | null;
+  parked_at: string;
+  resumed_at: string | null;
+  cancelled_at: string | null;
+  resumed_invoice_id: string | null;
+  /** Who claimed the cart at resume time (the cashier whose till holds it). */
+  resumed_by: string | null;
+  created_by: string | null;
+}
+
+export function listParkedSales(branchId: string, status: ParkedSaleStatus | 'all' = 'parked') {
+  const params = new URLSearchParams({ branch_id: branchId, status, limit: '100' });
+  return apiFetch<ParkedSale[]>(`/api/v1/pos/parked?${params.toString()}`);
+}
+
+export function parkSale(input: {
+  branch_id: string;
+  cart: ParkedSaleCart;
+  label?: string | null;
+  customer_id?: string | null;
+  expected_total?: string | null;
+  currency_code?: string | null;
+}) {
+  return apiFetch<ParkedSale>('/api/v1/pos/parked', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** Mark a parked cart resumed. Passing the invoice it became closes the loop
+ * (E-PRK-001 once it is no longer parked). */
+export function resumeParkedSale(parkedId: string, branchId: string, invoiceId?: string) {
+  const params = new URLSearchParams({ branch_id: branchId });
+  return apiFetch<ParkedSale>(`/api/v1/pos/parked/${parkedId}/resume?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ invoice_id: invoiceId ?? null }),
+  });
+}
+
+/** Put a cart this cashier resumed but did not sell back in the queue
+ * (E-PRK-001 / 403 when it is not theirs). */
+export function requeueParkedSale(parkedId: string, branchId: string, reason?: string) {
+  const params = new URLSearchParams({ branch_id: branchId });
+  return apiFetch<ParkedSale>(`/api/v1/pos/parked/${parkedId}/requeue?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason?.trim() || null }),
+  });
+}
+
+export function cancelParkedSale(parkedId: string, branchId: string, reason?: string) {
+  const params = new URLSearchParams({ branch_id: branchId });
+  return apiFetch<ParkedSale>(`/api/v1/pos/parked/${parkedId}/cancel?${params.toString()}`, {
+    method: 'POST',
+    body: JSON.stringify({ reason: reason?.trim() || null }),
+  });
 }
 
 // ---- Prescriptions + controlled-substance register (P2-M8) ----
@@ -2610,6 +2849,12 @@ export interface SubstituteItem {
   name: string;
   scientific_name: string | null;
   on_hand: string;
+  /** WAVE 1 (R-02): pack-printed strength / form (null = unknown in the catalog). */
+  strength?: string | null;
+  dosage_form?: string | null;
+  /** same_strength_and_form | needs_review — both are candidates, never auto-added. */
+  match?: 'same_strength_and_form' | 'needs_review';
+  reason_key?: string;
 }
 
 export function getShortageSubstitutes(branchId: string, shortageId: string) {
@@ -2630,7 +2875,10 @@ export function shortagesExportCsvUrl(branchId: string, kind?: string): string {
 export interface CatalogRejectedRow {
   row: number;
   trade_name: string | null;
+  /** the first reason — kept so older callers keep working */
   reason: string;
+  /** every reason the row carries: one row can fail several independent checks */
+  reasons?: string[];
   code?: string;
 }
 
@@ -2647,7 +2895,14 @@ export interface CatalogImportReport {
   created?: number;
   updated?: number;
   batches: number;
+  /** rows whose batch number+expiry already existed on the branch: not re-received */
+  batches_skipped?: number;
   quantity_total: string;
+  /** New medications created prescription-only because the file was silent. */
+  requires_prescription_defaulted?: number;
+  /** Rows asking to change a flag on an EXISTING medication (never applied). */
+  flag_mismatch_count?: number;
+  flag_mismatches?: { row: number; trade_name: string }[];
   valid?: { row: number; action: string; trade_name: string; quantity: string | null }[];
   rows?: { row: number; trade_name: string }[];
   rejected: CatalogRejectedRow[];
@@ -2672,5 +2927,738 @@ export function importCatalog(file: File, branchId: string, dryRun: boolean) {
   return apiFetch<CatalogImportReport>('/api/v1/catalog/import', {
     method: 'POST',
     body: form,
+  });
+}
+
+// ---- Mobile devices: pairing + administration (plan §5.2) ----
+
+export interface PairingQr {
+  base_url: string;
+  /** the pairing code, inside the QR so the phone needs nothing typed */
+  pair_code: string;
+  root_pem: string;
+  spki_sha256: string;
+}
+
+export interface PairingStart {
+  pair_code: string;
+  expires_at: string;
+  qr: PairingQr | null;
+  /** false when the LAN gateway/root is not provisioned yet (M0ب) */
+  qr_ready: boolean;
+}
+
+export interface PendingPairing {
+  pairing_id: string;
+  key_thumbprint: string;
+  platform: string | null;
+  model: string | null;
+  created_at: string;
+  expires_at: string;
+  /** the six digits the manager compares with the phone screen */
+  verification_code: string;
+}
+
+export interface MobileDevice {
+  device_id: string;
+  key_thumbprint: string;
+  state: 'pending' | 'approved' | 'revoked' | 'pending_reapproval';
+  label: string | null;
+  platform: string | null;
+  model: string | null;
+  approved_at: string | null;
+  approved_by: string | null;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+}
+
+export function startPairing() {
+  return apiFetch<PairingStart>('/api/v1/devices/pairing/start', { method: 'POST' });
+}
+
+export function listPendingPairings() {
+  return apiFetch<{ items: PendingPairing[] }>('/api/v1/devices/pairing/pending');
+}
+
+export function approvePairing(pairingId: string) {
+  return apiFetch<{ device_id: string; state: string }>(
+    `/api/v1/devices/pairing/${pairingId}/approve`,
+    { method: 'POST' },
+  );
+}
+
+export function rejectPairing(pairingId: string) {
+  return apiFetch<{ device_id: string | null; state: string }>(
+    `/api/v1/devices/pairing/${pairingId}/reject`,
+    { method: 'POST' },
+  );
+}
+
+export function listMobileDevices() {
+  return apiFetch<{ items: MobileDevice[] }>('/api/v1/devices');
+}
+
+export function revokeMobileDevice(deviceId: string) {
+  return apiFetch<{ revoked: number }>(`/api/v1/devices/${deviceId}/revoke`, { method: 'POST' });
+}
+
+export function revokeAllMobileDevices() {
+  return apiFetch<{ revoked: number }>('/api/v1/devices/revoke-all', { method: 'POST' });
+}
+
+export interface ReapprovalCode {
+  device_id: string;
+  code: string;
+  expires_at: string;
+}
+
+/** After a restore the device is parked; the manager reads these six digits out. */
+export function startDeviceReapproval(deviceId: string) {
+  return apiFetch<ReapprovalCode>(`/api/v1/devices/${deviceId}/reapprove/start`, {
+    method: 'POST',
+  });
+}
+export type HealthStatus = 'ok' | 'warning' | 'critical' | 'unknown';
+
+export interface HealthDisk {
+  path: string;
+  status: HealthStatus;
+  total_bytes?: number;
+  free_bytes?: number;
+  free_percent?: number;
+}
+
+export interface HealthDetails {
+  overall: HealthStatus;
+  app_version: string;
+  generated_at: string;
+  sections: {
+    database: {
+      status: HealthStatus;
+      latency_ms: number | null;
+      schema_version?: string | null;
+      schema_matches_app?: boolean;
+    };
+    backup: {
+      status: HealthStatus;
+      directory: string;
+      newest_verified_file: string | null;
+      newest_age_hours: number | null;
+      secondary_configured: boolean;
+      last_job: {
+        status: string | null;
+        completed_at: string | null;
+        backup_file: string | null;
+        error: string | null;
+      } | null;
+    };
+    disk: {
+      status: HealthStatus;
+      min_free_bytes: number;
+      min_free_percent: number;
+      volumes: HealthDisk[];
+    };
+    compliance: {
+      status: HealthStatus;
+      ereceipt?: { pending: number; failed: number; simulated: boolean };
+      tt?: { pending: number; failed: number; simulated: boolean };
+    };
+    alerts: { status: HealthStatus; active_by_severity?: Record<string, number> };
+    printer: { status: HealthStatus; configured: boolean; verified: boolean };
+  };
+}
+
+export function getHealthDetails(branchId: string) {
+  return apiFetch<HealthDetails>(
+    `/api/v1/system/health-details?branch_id=${encodeURIComponent(branchId)}`,
+  );
+}
+
+// ---- Receivables: credit sales, collections, credit limits (WAVE 2 / D-03) ----
+
+export interface Debtor {
+  customer_id: string;
+  name: string;
+  phone: string | null;
+  credit_limit: string | null;
+  balance: string;
+}
+
+export interface DebtorsResult {
+  total: number;
+  total_outstanding: string;
+  debtors: Debtor[];
+}
+
+export function listDebtors(branchId: string) {
+  return apiFetch<DebtorsResult>(
+    `/api/v1/receivables/debtors?branch_id=${encodeURIComponent(branchId)}&limit=100`,
+  );
+}
+
+export interface LedgerEntry {
+  id: string;
+  entry_type: 'credit_sale' | 'collection' | 'return_relief';
+  amount: string;
+  invoice_id: string | null;
+  return_id: string | null;
+  method: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+export interface CustomerStatement {
+  customer_id: string;
+  name: string;
+  credit_limit: string | null;
+  balance: string;
+  total: number;
+  entries: LedgerEntry[];
+}
+
+export function getCustomerLedger(customerId: string) {
+  return apiFetch<CustomerStatement>(`/api/v1/customers/${customerId}/ledger?limit=100`);
+}
+
+export interface StoreCreditStatement {
+  customer_id: string;
+  balance: string;
+  entries: Array<{
+    id: string;
+    entry_type: 'issue' | 'spend';
+    amount: string;
+    invoice_id: string | null;
+    return_id: string | null;
+    created_at: string;
+  }>;
+}
+
+/** Store credit (WAVE 2 / D-04): issued by returns refunded as store credit. */
+export function getStoreCredit(customerId: string) {
+  return apiFetch<StoreCreditStatement>(`/api/v1/customers/${customerId}/store-credit?limit=100`);
+}
+
+export function collectDebt(
+  customerId: string,
+  input: { branch_id: string; amount: string; method: 'cash' | 'card'; note?: string },
+) {
+  return apiFetch<{ entry_id: string; balance: string }>(
+    `/api/v1/customers/${customerId}/collections`,
+    { method: 'POST', body: JSON.stringify(input) },
+  );
+}
+
+export function setCreditLimit(customerId: string, creditLimit: string | null) {
+  return apiFetch<{ credit_limit: string | null; balance: string }>(
+    `/api/v1/customers/${customerId}/credit-limit`,
+    { method: 'PUT', body: JSON.stringify({ credit_limit: creditLimit }) },
+  );
+}
+
+// ---- Operational health (Wave 1 §5) -------------------------------------
+// One payload for the owner's health screen: database, backup (both
+// destinations), disk, pending external operations, ETA/EDA service state,
+// printer, version and the newest operational errors.
+
+export interface HealthIssue {
+  code: string;
+  detail?: string | null;
+  at?: string | null;
+  severity?: string;
+}
+
+export interface BackupDestination {
+  path: string;
+  exists: boolean;
+  writable: boolean;
+  backup_count: number;
+  newest_file: string | null;
+  newest_age_hours: number | null;
+  newest_checksum_ok: boolean | null;
+  newest_size_bytes: number | null;
+  free_bytes: number | null;
+  total_bytes: number | null;
+  free_percent: number | null;
+}
+
+export interface BackupHealth {
+  state: 'ok' | 'attention';
+  issues: HealthIssue[];
+  last_job: {
+    status?: string;
+    completed_at?: string;
+    backup_file?: string | null;
+    secondary_file?: string | null;
+    secondary_verified?: boolean | null;
+    error?: string | null;
+  } | null;
+  primary: BackupDestination;
+  secondary: BackupDestination | null;
+  policy: Record<string, unknown>;
+  max_age_hours: number;
+  min_free_bytes: number;
+}
+
+export interface DiskSpace {
+  path: string;
+  exists: boolean;
+  free_bytes: number | null;
+  total_bytes: number | null;
+  free_percent: number | null;
+  error?: string | null;
+}
+
+export interface ExternalOperationQueue {
+  pending: number;
+  failed: number;
+  accepted?: number;
+  reported?: number;
+  last_error?: string | null;
+}
+
+export interface ServiceStateEntry {
+  mode: string;
+  state: string;
+  fail_closed_active: boolean;
+  detail: string;
+}
+
+export interface OperationalHealth {
+  generated_at: string;
+  app: {
+    version: string;
+    environment: string;
+    is_production: boolean;
+    started_at: string;
+    uptime_seconds: number;
+  };
+  database: {
+    status: string;
+    reason: string | null;
+    detail?: string | null;
+    schema_version: string | null;
+    expected_schema: string | null;
+    latency_ms: number | null;
+  };
+  backup: BackupHealth;
+  disk: {
+    data: DiskSpace;
+    backups: DiskSpace;
+    secondary: DiskSpace | null;
+    min_free_bytes: number;
+  };
+  external_operations: {
+    ereceipt: ExternalOperationQueue;
+    tt_events: ExternalOperationQueue;
+    total_pending: number;
+    total_failed?: number;
+    available: boolean;
+  };
+  services: {
+    eta: ServiceStateEntry;
+    eda: ServiceStateEntry;
+  };
+  printer: {
+    configured: boolean;
+    host: string | null;
+    port: number | null;
+    reachable: boolean | null;
+    detail: string | null;
+  };
+  recent_errors: Array<{
+    at: string | null;
+    action: string;
+    entity_type: string | null;
+    message: string | null;
+  }>;
+  verdicts: HealthIssue[];
+  overall: 'ok' | 'critical';
+}
+
+export function getOperationalHealth() {
+  return apiFetch<OperationalHealth>('/api/v1/system/operational-health');
+}
+
+export interface ComplianceServiceState {
+  eta: ServiceStateEntry;
+  eda: ServiceStateEntry;
+  queues?: {
+    ereceipt: ExternalOperationQueue;
+    tt_events: ExternalOperationQueue;
+    total_pending: number;
+    total_failed?: number;
+    available: boolean;
+  };
+}
+
+export function getComplianceServices() {
+  return apiFetch<ComplianceServiceState>('/api/v1/compliance/services');
+}
+
+// ---- First-run setup: the counter, its printer, the catalog, the verdict ----
+//
+// One screen for a pharmacy owner with no developer: activate, name the
+// counter, prove Arabic prints, import the catalog, and read a verdict that is
+// green only when the device verified it. Every type here mirrors a field the
+// API actually returns — no optimistic defaults, so the screen cannot show a
+// state the device has not confirmed.
+
+export type ReadinessStatus = 'verified' | 'pending' | 'failed' | 'warning';
+
+export interface ReadinessCheck {
+  key: string;
+  status: ReadinessStatus;
+  blocking: boolean;
+  /** The one action that fixes this check, or null when nothing is left to do. */
+  action: string | null;
+  facts: Record<string, unknown>;
+}
+
+export interface SetupReadiness {
+  overall: 'ready' | 'ready_with_warnings' | 'not_ready';
+  ready: boolean;
+  setup_complete: boolean;
+  schema_version: string;
+  checks: ReadinessCheck[];
+  open_blocking: string[];
+  warnings: string[];
+  next_action: string | null;
+}
+
+export function getSetupReadiness() {
+  return apiFetch<SetupReadiness>('/api/v1/setup/readiness');
+}
+
+export function finishSetup() {
+  return apiFetch<{ status: string; already_complete?: boolean }>('/api/v1/setup/finish', {
+    method: 'POST',
+  });
+}
+
+export interface Till {
+  id: string;
+  branch_id: string;
+  code: string;
+  label: string;
+  client_address: string;
+  is_active: boolean;
+  created_at: string | null;
+}
+
+export function listTills() {
+  return apiFetch<{ client_address: string | null; items: Till[] }>('/api/v1/tills');
+}
+
+export function getCurrentTill() {
+  return apiFetch<{ till: Till | null; client_address: string | null }>('/api/v1/tills/current');
+}
+
+export function createTill(input: { label?: string; branch_id?: string }) {
+  return apiFetch<Till & { created: boolean }>('/api/v1/tills', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/** The gateway state the till screen shows — computed by the API per request. */
+export interface TillGatewayStatus {
+  gateway: {
+    enabled: boolean;
+    listen: string | null;
+    web_upstream: string | null;
+    lan_access: 'on' | 'off';
+    lan_access_updated_at: string | null;
+  };
+  helper: {
+    path: string;
+    installed: boolean;
+    executable: boolean;
+    timeout_seconds: number;
+  };
+  config: {
+    path: string;
+    exists: boolean;
+    written_at: string | null;
+    /** allowlist = admits some, serve_nobody = no matcher at all, missing = never
+     * written, unreadable = there but we cannot read it (unknown, not healthy). */
+    mode: 'allowlist' | 'serve_nobody' | 'missing' | 'unreadable';
+    admits: string[] | null;
+  };
+  registry: {
+    admits: string[];
+    invalid: { code: string; address: string }[];
+  };
+  /** Where the gateway secret lives: ok = not on disk, too_open = a literal in a
+   * file other accounts can read, unknown = this device cannot tell (not a pass). */
+  secret: {
+    state: 'ok' | 'too_open' | 'unknown';
+    detail: string;
+    path: string | null;
+  };
+  divergence: {
+    state: 'in_sync' | 'diverged' | 'unknown' | 'gateway_off' | 'lan_access_off';
+    reason?: string;
+    admitted_not_in_registry: string[];
+    in_registry_not_admitted: string[];
+  };
+  last_apply: {
+    action: string;
+    at: string;
+    actor: string | null;
+    addresses: string[];
+    reloaded: boolean | null;
+    lan_access: boolean | null;
+  } | null;
+  /** What the helper last observed about the process it owns (facts, no judgment). */
+  process: {
+    known: boolean;
+    problem: string | null;
+    phase: 'running' | 'stopped' | 'failed' | null;
+    pid: number | null;
+    started_at: string | null;
+    config_sha256: string | null;
+    observed_at: string | null;
+    last_validation: { at: string; ok: boolean; detail: string | null } | null;
+    last_apply: { at: string; outcome: string; detail: string | null } | null;
+  };
+  /** The one word the screen leads with, derived by the API on this request. */
+  state: { name: 'RUNNING' | 'DEGRADED' | 'STOPPED' | 'UNKNOWN'; reason: string | null };
+  /** Why a change that moves the allowlist would be refused right now. */
+  change_blocked: string | null;
+  tills: TillStatusRow[];
+  counts: { total: number; active: number };
+  /** The printer a counter with no row of its own falls back to. */
+  device_default: { printer_host: string | null; printer_port: number };
+}
+
+export interface TillStatusRow extends Till {
+  printer: {
+    label: string | null;
+    host: string;
+    port: number;
+    /** The address the printer row itself carries. When it differs from the
+     *  till's, the setting followed the counter through a renumbering. */
+    client_address: string;
+  } | null;
+  /** The newest audited activity from this address inside the window, or null. */
+  last_activity: { at: string; action: string } | null;
+}
+
+export function getTillStatus() {
+  return apiFetch<TillGatewayStatus>('/api/v1/tills/status');
+}
+
+export function updateTill(
+  id: string,
+  input: { label?: string; is_active?: boolean; client_address?: string },
+) {
+  return apiFetch<Till>(`/api/v1/tills/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+}
+
+// ---- Per-till printer (docs/multi-till-lan-design-ar.md §7.4) -------------
+// The setting belongs to the counter. `client_address` in the list is the
+// address the row carries, `till_id` is the counter it is linked to.
+
+export interface TillPrinterItem {
+  client_address: string;
+  till_id: string | null;
+  label: string | null;
+  printer_host: string;
+  printer_port: number;
+  updated_at: string | null;
+}
+
+export interface TillPrinterList {
+  client_address: string;
+  device_default: { printer_host: string | null; printer_port: number };
+  items: TillPrinterItem[];
+}
+
+export interface TillPrinterTestResult {
+  sent: boolean;
+  client_address: string;
+  host: string;
+  port: number;
+  bytes: number;
+  seconds: number;
+  /** How Arabic reached the paper: raster (we drew it), or a firmware codepage. */
+  arabic_mode: string;
+  /** Characters with no glyph print as boxes, so the paper is not right. */
+  unsupported_chars: number;
+}
+
+export function listTillPrinters() {
+  return apiFetch<TillPrinterList>('/api/v1/till-printers');
+}
+
+export function setTillPrinter(
+  address: string,
+  input: { printer_host: string; printer_port?: number; label?: string | null },
+) {
+  return apiFetch<TillPrinterItem>(`/api/v1/till-printers/${encodeURIComponent(address)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export function clearTillPrinter(address: string) {
+  return apiFetch<{ cleared: boolean }>(`/api/v1/till-printers/${encodeURIComponent(address)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Print a real receipt on that till's printer. Not a ping: it ejects paper. */
+export function testTillPrinter(address: string) {
+  return apiFetch<TillPrinterTestResult>(
+    `/api/v1/till-printers/${encodeURIComponent(address)}/test`,
+    { method: 'POST' },
+  );
+}
+
+export function setLanAccess(enabled: boolean) {
+  return apiFetch<{ enabled: boolean; addresses: string[]; reloaded: boolean }>(
+    '/api/v1/tills/lan-access',
+    { method: 'POST', body: JSON.stringify({ enabled }) },
+  );
+}
+
+export interface PrinterTarget {
+  configured: boolean;
+  host: string | null;
+  port: number;
+  source: 'this_till' | 'device_default' | null;
+  client_address: string | null;
+}
+
+export interface PrinterTestState {
+  verified: boolean;
+  verdict: 'verified' | 'unverified';
+  reason: 'never_tested' | 'not_confirmed' | 'owner_said_no' | 'send_failed' | null;
+  sent_at: string | null;
+  target: string | null;
+  bytes: number;
+  arabic_mode: string | null;
+  unsupported_chars: number;
+  confirmed: boolean | null;
+  confirmed_at: string | null;
+  last_error: string | null;
+}
+
+export interface PrinterState {
+  target: PrinterTarget;
+  test: PrinterTestState;
+}
+
+export function getPrinterState() {
+  return apiFetch<PrinterState>('/api/v1/printer');
+}
+
+export interface DiscoveredPrinter {
+  host: string;
+  name: string | null;
+  ports: number[];
+  raw_port: number | null;
+  /** ready = this app can print to it; needs_driver = found, but not printable here */
+  state: 'ready' | 'needs_driver';
+  is_configured: boolean;
+}
+
+export interface PrinterDiscovery {
+  printers: DiscoveredPrinter[];
+  subnets: string[];
+  scanned: number;
+  duration_ms: number;
+  truncated: boolean;
+  /** no_local_network = this till has no LAN address to look on */
+  reason: string | null;
+  notes: string[];
+}
+
+/**
+ * Ask the till to look for printers on its own network.
+ *
+ * Takes a few seconds: it opens a connection to every address on the machine's
+ * own network, on the three ports a receipt printer answers on, then reads the
+ * printer's own page for a name. It writes nothing to any printer and changes
+ * nothing, so it is safe to run again from the screen.
+ */
+export function discoverPrinters() {
+  return apiFetch<PrinterDiscovery>('/api/v1/printer/discover');
+}
+
+export function configurePrinter(input: { printer_host: string; printer_port?: number }) {
+  return apiFetch<{ printer_host: string; printer_port: number; label: string | null }>(
+    '/api/v1/printer/configure',
+    { method: 'POST', body: JSON.stringify(input) },
+  );
+}
+
+export function testPrinter() {
+  return apiFetch<{
+    sent: boolean;
+    bytes: number;
+    arabic_mode: string;
+    unsupported_chars: number;
+    test: PrinterTestState;
+  }>('/api/v1/printer/test', { method: 'POST' });
+}
+
+export function confirmPrinterTest(printedOk: boolean) {
+  return apiFetch<{ test: PrinterTestState }>('/api/v1/printer/test/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ printed_ok: printedOk }),
+  });
+}
+
+export interface WorkbookImportCounts {
+  rows_read?: number;
+  accepted?: number;
+  quarantined?: number;
+  deduped?: number;
+  gtin_nulled?: number;
+  demo_stock_rows?: number;
+  rows_duplicate?: number;
+  facts_conflicting?: number;
+  facts_ready?: number;
+  quarantine_by_reason?: Record<string, number>;
+  already_imported?: boolean;
+  batches?: string[];
+}
+
+export interface WorkbookImportJob {
+  id: string;
+  file_name: string;
+  status: 'queued' | 'running' | 'succeeded' | 'already_imported' | 'failed';
+  stage: string | null;
+  counts: WorkbookImportCounts;
+  batch_code: string | null;
+  error_code: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
+  retryable: boolean;
+  started?: boolean;
+}
+
+/** Upload the pharmacy's workbook. The import runs on the device, so the screen polls. */
+export function startWorkbookImport(file: File) {
+  const form = new FormData();
+  form.set('file', file);
+  return apiFetch<WorkbookImportJob>('/api/v1/catalog/workbook-imports', {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export function getWorkbookImport(jobId: string) {
+  return apiFetch<WorkbookImportJob>(`/api/v1/catalog/workbook-imports/${jobId}`);
+}
+
+export function retryWorkbookImport(jobId: string) {
+  return apiFetch<WorkbookImportJob>(`/api/v1/catalog/workbook-imports/${jobId}/retry`, {
+    method: 'POST',
   });
 }

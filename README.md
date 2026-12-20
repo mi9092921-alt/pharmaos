@@ -1,6 +1,6 @@
 # PharmaOS
 
-Hybrid (offline-first + cloud) pharmacy management system. Production-grade, multi-country / multi-currency, with **Egypt (EGP)** as the primary market. Built by a single developer.
+Offline-first pharmacy management system: one local branch, no cloud dependency. **Egypt (EGP)** is the primary market. Built by a single developer. (Cloud sync and multi-branch are deferred by owner decision, 2026-10-05 — see `docs/phase5-execution-plan-offline.md`.)
 
 > The authoritative project specifications are **`CLAUDE.md`** and **`pharmaos.md`**.
 > On any conflict, **`CLAUDE.md` wins**. This README is a convenience entry point, not a source of truth.
@@ -11,7 +11,7 @@ Hybrid (offline-first + cloud) pharmacy management system. Production-grade, mul
 PharmaOS/
 ├── apps/
 │   ├── desktop/   # Electron + Next.js (local device app)
-│   ├── web/       # Next.js web dashboard (cloud)
+│   ├── web/       # Next.js web dashboard (local)
 │   └── api/       # FastAPI backend (local + cloud)
 ├── packages/
 │   ├── ui/        # Shared UI components (shadcn/ui + Tailwind 4, RTL-first)
@@ -71,7 +71,7 @@ python3.12 -m pharmaos_api.cli skeleton-sale --barcode 6224000000017 --qty 2
 
 ```bash
 DATABASE_URL=... packages/db/scripts/verify-up-down.sh     # migrations up/down/re-up
-cd apps/api && python3.12 -m pytest tests -q               # 31 tests (needs TEST_DATABASE_URL)
+cd apps/api && python3.12 -m pytest tests -q               # full suite (needs TEST_DATABASE_URL; PostgreSQL 17)
 python3.12 -m ruff check src tests && python3.12 -m black --check src tests && python3.12 -m mypy src
 ```
 

@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Activity,
   Bell,
   BookOpen,
   CheckCircle2,
@@ -22,6 +23,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
+  Smartphone,
   TriangleAlert,
   UserRound,
   Users,
@@ -57,6 +59,10 @@ export const ICONS = {
   reports: FileText,
   users: UserRound,
   settings: Settings,
+  devices: Smartphone,
+  // Wave 1 §5: the operational health screen has its own glyph so the owner
+  // can find "is my system healthy?" without reading the menu twice.
+  health: Activity,
   about: ShieldCheck,
   logout: LogOut,
   bell: Bell,

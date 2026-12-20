@@ -19,11 +19,15 @@ import Image from 'next/image';
 import Link from 'next/link';
 
 import { DdiConfirmModal } from '@/components/ddi-confirm-modal';
+import { DiscountApprovalModal } from '@/components/discount-approval-modal';
+import { ParkSaleModal, ParkedSalesModal } from '@/components/parked-sales';
 
 import {
   ApiRequestError,
   checkPosDrugInteractions,
   createPosSale,
+  getCustomer,
+  getStoreCredit,
   type CustomerSummary,
   type DdiCheckResult,
   getCurrentCashSession,
@@ -34,10 +38,14 @@ import {
   type InvoiceReceipt,
   listCustomers,
   listInventoryBranches,
+  listParkedSales,
   listPrescriptions,
   type MedOption,
   parseGs1,
+  type ParkedSale,
+  type ParkedSaleCartLine,
   posScan,
+  resumeParkedSale,
   searchPosMedications,
   type PosLevel,
   type PosSaleResult,
@@ -47,6 +55,8 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { formatMoney } from '@/lib/format';
+import { fromParkedLines, toParkedLines } from '@/lib/parked-cart';
+import { clearSaleIdempotencyKey, saleIdempotencyKey } from '@/lib/sale-idempotency';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
@@ -92,7 +102,7 @@ interface DoneInfo {
   total: string;
   currency: string;
   change: string | null;
-  paymentMethod: 'cash' | 'card';
+  paymentMethod: 'cash' | 'card' | 'mixed' | 'credit' | 'store_credit';
   pointsEarned: number | null;
   pointsRedeemed: number;
   discountAmount: string;
@@ -189,10 +199,19 @@ export default function PosPage() {
   const [results, setResults] = useState<PosSearchHit[] | null>(null);
   const [resultIdx, setResultIdx] = useState(0);
   const [searching, setSearching] = useState(false);
+  const searchSeq = useRef(0);
   const [payOpen, setPayOpen] = useState(false);
   const [rxPickerFor, setRxPickerFor] = useState<number | null>(null);
   const [customer, setCustomer] = useState<CustomerSummary | null>(null);
   const [redeemPoints, setRedeemPoints] = useState(0);
+  // WAVE 2 / D-05: manual % discount. The approval token (if a manager approved) is
+  // bound to this exact percent, so editing the percent drops it.
+  const [discountPct, setDiscountPct] = useState('');
+  const [discountApproval, setDiscountApproval] = useState<{
+    token: string;
+    percent: string;
+    by: string;
+  } | null>(null);
   const [posSerials, setPosSerials] = useState<string[]>([]);
   const [serialScan, setSerialScan] = useState('');
   const [done, setDone] = useState<DoneInfo | null>(null);
@@ -204,6 +223,12 @@ export default function PosPage() {
   const [ddiAckToken, setDdiAckToken] = useState<string | null>(null);
   const [stockByMed, setStockByMed] = useState<Record<string, number>>({});
   const [checkingPay, setCheckingPay] = useState(false);
+  // WAVE 2 / B18 — parked (held) carts: park the current cart, and resume one.
+  const [parkOpen, setParkOpen] = useState(false);
+  const [parkedOpen, setParkedOpen] = useState(false);
+  // The parked cart this POS is currently working on. It stays `parked` on the
+  // server until the sale completes, so an abandoned cart never disappears.
+  const [resumedFrom, setResumedFrom] = useState<ParkedSale | null>(null);
 
   useEffect(() => {
     if (!branchId || cart.length === 0) return;
@@ -251,6 +276,16 @@ export default function PosPage() {
     enabled: !!branchId && canOpenSession,
   });
   const noOpenSession = canOpenSession && sessionQuery.data?.session === null;
+
+  // WAVE 2 / B18 — carts waiting in this branch (badge count only; the list
+  // modal runs its own query so opening it always shows fresh rows).
+  const canSell = useAuth((s) => s.hasPermission('sales.create'));
+  const parkedQuery = useQuery({
+    queryKey: ['parked-sales', branchId],
+    queryFn: () => listParkedSales(branchId),
+    enabled: !!branchId && canSell,
+  });
+  const parkedCount = parkedQuery.data?.length ?? 0;
 
   const focusScan = () => {
     scanRef.current?.focus();
@@ -361,6 +396,41 @@ export default function PosPage() {
     if (next) switchUnit(i, next.id);
   };
 
+  // ---------------- parked carts (WAVE 2 / B18) ----------------
+
+  /** The cart exactly as the POS holds it, so resuming restores it rather than
+   * asking the cashier to ring it again (see lib/parked-cart). */
+  const parkCartLines = (): ParkedSaleCartLine[] => toParkedLines(cart);
+
+  const resumeParked = (row: ParkedSale) => {
+    const restored: CartLine[] = fromParkedLines(row.cart.lines);
+    if (restored.length === 0) {
+      toast.error(t('errors.E-PRK-002'));
+      return;
+    }
+    setCart(restored);
+    setSel(0);
+    setRedeemPoints(0);
+    setDiscountPct('');
+    setDiscountApproval(null);
+    setPosSerials([]);
+    setScanVal('');
+    setResults(null);
+    setResumedFrom(row);
+    setParkedOpen(false);
+    // The parked cart carries only a display snapshot of the customer; the real
+    // link is customer_id, so the loyalty balance is read from the server.
+    if (row.customer_id) {
+      void getCustomer(row.customer_id)
+        .then((c) => setCustomer(c))
+        .catch(() => setCustomer(null));
+    } else {
+      setCustomer(null);
+    }
+    toast.success(t('parked.resumed_ok'));
+    focusScan();
+  };
+
   // ---------------- scan & name search ----------------
 
   const scanMut = useMutation({
@@ -373,14 +443,24 @@ export default function PosPage() {
     },
   });
 
-  const searchByName = async () => {
-    const term = scanVal.trim();
-    if (term.length < 2 || searching || !branchId) return;
+  // A barcode scanner types digits and ends with Enter; anything else is a
+  // name. Without this split the natural keystroke path (type a name, press
+  // Enter, exactly what the mouseless smoke test row 3 describes) went to the
+  // barcode endpoint and came back as E-VAL-001 "unknown code".
+  const BARCODE_SHAPE = /^\d{6,}$/;
+
+  const runSearch = async (raw: string, opts: { fallbackToScan?: boolean } = {}) => {
+    const term = raw.trim();
+    if (term.length < 2 || !branchId) return;
+    // Last write wins: a fast typist or an Enter pressed mid-flight must not
+    // have an older response overwrite the newer list.
+    const seq = ++searchSeq.current;
     setSearching(true);
     try {
       // Search the global catalog, then overlay branch shelf and on-hand stock
       // so an out-of-stock item can still be identified or requested.
       const rows = await searchPosMedications(branchId, term);
+      if (seq !== searchSeq.current) return;
       const found: PosSearchHit[] = rows.map((r) => ({
         id: r.medication_id,
         trade_name: r.trade_name,
@@ -390,12 +470,29 @@ export default function PosPage() {
       }));
       setResults(found);
       setResultIdx(0);
+      // Nothing matched the name. On an explicit Enter this may be a barcode the
+      // catalog does not index (an in-house code, or a Code128 label the import
+      // accepted), so try the scan endpoint. Live typing NEVER falls back: it
+      // would toast "unknown code" on every partial number the cashier types and
+      // pull the cursor back to the scan box each time.
+      if (found.length === 0 && opts.fallbackToScan) scanMut.mutate(term);
     } catch (e) {
       toast.error(t(`errors.${errCode(e)}`));
     } finally {
-      setSearching(false);
+      if (seq === searchSeq.current) setSearching(false);
     }
   };
+
+  // Live name search: results appear while typing, so a name sale is
+  // "type → Enter" instead of "type → F3 → Enter → ↓ → Enter". Barcode-shaped
+  // input is skipped: a scanner ends its burst with Enter and the scan path
+  // wins, so a scan never fires a wasted catalog request.
+  const debouncedScan = useDebouncedValue(scanVal, 250);
+  useEffect(() => {
+    const term = debouncedScan.trim();
+    if (term.length < 2 || BARCODE_SHAPE.test(term) || !branchId || results !== null) return;
+    void runSearch(term);
+  }, [debouncedScan, branchId]);
 
   const pickResult = async (med: MedOption) => {
     const hit = results?.find((r) => r.id === med.id);
@@ -489,12 +586,22 @@ export default function PosPage() {
   // customer's balance and the sale total. effectiveRedeem clamps stale input
   // (e.g. after the cart shrinks) without needing an effect.
   const POINTS_PER_CURRENCY = LOYALTY_POINTS_PER_CURRENCY; // shared with the API (parity test)
+  // WAVE 2 / D-05: manual discount in integer cents, ROUND_HALF_UP like the server
+  // (amount_for), taken off the gross total BEFORE loyalty; loyalty then fits what is left.
+  const pctNum = Number(discountPct);
+  const discountValid =
+    discountPct !== '' && Number.isFinite(pctNum) && pctNum > 0 && pctNum <= 100;
+  const discountPercentStr = discountValid ? pctNum.toFixed(2) : null;
+  const manualDiscount = discountValid
+    ? Math.floor((Math.round(clientTotal * 100) * Math.round(pctNum * 100) + 5000) / 10000) / 100
+    : 0;
+  const afterManual = clientTotal - manualDiscount;
   const maxRedeem = customer
-    ? Math.min(customer.loyalty_points, Math.floor(clientTotal * POINTS_PER_CURRENCY))
+    ? Math.min(customer.loyalty_points, Math.floor(afterManual * POINTS_PER_CURRENCY))
     : 0;
   const effectiveRedeem = Math.max(0, Math.min(redeemPoints, maxRedeem));
   const redeemDiscount = effectiveRedeem / POINTS_PER_CURRENCY;
-  const netTotal = clientTotal - redeemDiscount;
+  const netTotal = afterManual - redeemDiscount;
 
   const runDdiCheck = async (opts: { openModalIfAlerts?: boolean } = {}) => {
     if (cart.length === 0 || ddiChecking) return null;
@@ -570,6 +677,7 @@ export default function PosPage() {
     setCart([]);
     setSel(0);
     setDone(null);
+    setResumedFrom(null);
     setCustomer(null);
     setRedeemPoints(0);
     setPosSerials([]);
@@ -657,7 +765,7 @@ export default function PosPage() {
         }
         return;
       }
-      if (payOpen || ddiModalOpen || rxPickerFor !== null) return;
+      if (payOpen || ddiModalOpen || rxPickerFor !== null || parkOpen || parkedOpen) return;
 
       if (e.key === 'F2') {
         e.preventDefault();
@@ -666,7 +774,7 @@ export default function PosPage() {
       }
       if (e.key === 'F3') {
         e.preventDefault();
-        void searchByName();
+        void runSearch(scanVal, { fallbackToScan: true });
         return;
       }
       if (e.key === 'F4') {
@@ -682,6 +790,16 @@ export default function PosPage() {
       if (e.key === 'F8') {
         e.preventDefault();
         removeLine(sel);
+        return;
+      }
+      if (e.key === 'F9') {
+        e.preventDefault();
+        if (cart.length > 0 && !hasInvalidQty) setParkOpen(true);
+        return;
+      }
+      if (e.key === 'F7') {
+        e.preventDefault();
+        setParkedOpen(true);
         return;
       }
 
@@ -757,6 +875,19 @@ export default function PosPage() {
         </div>
       )}
 
+      {resumedFrom && (
+        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+          <span>
+            {resumedFrom.label
+              ? t('parked.banner', { label: resumedFrom.label })
+              : t('parked.banner_unlabeled')}
+          </span>
+          <span className="whitespace-nowrap text-xs font-semibold">
+            {t('parked.line_count', { count: resumedFrom.line_count })}
+          </span>
+        </div>
+      )}
+
       {/* Scan box + name-search results */}
       <div className="relative">
         <Input
@@ -789,7 +920,9 @@ export default function PosPage() {
             if (e.key === 'Enter') {
               e.preventDefault();
               const code = scanVal.trim();
-              if (code) scanMut.mutate(code);
+              if (!code) return;
+              if (BARCODE_SHAPE.test(code)) scanMut.mutate(code);
+              else void runSearch(code, { fallbackToScan: true });
             }
           }}
         />
@@ -835,6 +968,28 @@ export default function PosPage() {
           </div>
         )}
       </div>
+
+      {/* WAVE 2 / B18 — park the cart, or take a parked one back (F9 / F7). */}
+      {canSell && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={cart.length === 0 || hasInvalidQty}
+            onClick={() => setParkOpen(true)}
+          >
+            {t('parked.park')}
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setParkedOpen(true)}>
+            {t('parked.list')}
+            {parkedCount > 0 && (
+              <Badge tone="warning" className="ms-2">
+                {parkedCount}
+              </Badge>
+            )}
+          </Button>
+        </div>
+      )}
 
       {/* Cart */}
       <Card>
@@ -1026,6 +1181,31 @@ export default function PosPage() {
         </div>
       )}
 
+      {/* WAVE 2 / D-05 — manual discount (the server decides who may do it alone) */}
+      {cart.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
+          <Label className="text-sm text-slate-700">{t('pos.discount_label')}</Label>
+          <div className="flex items-center gap-2">
+            {discountApproval && discountApproval.percent === discountPercentStr && (
+              <Badge tone="success">
+                {t('pos.discount_approved_by')}: {discountApproval.by}
+              </Badge>
+            )}
+            <Input
+              className="h-9 w-24 text-center tabular-nums"
+              inputMode="decimal"
+              value={discountPct}
+              placeholder={t('pos.discount_percent')}
+              aria-label={t('pos.discount_percent')}
+              onChange={(e) => {
+                setDiscountPct(e.target.value.replace(/[^0-9.]/g, '').slice(0, 6));
+                setDiscountApproval(null);
+              }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* 2D pack-serial capture (optional; EDA track & trace) */}
       {cart.length > 0 && (
         <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3">
@@ -1079,6 +1259,11 @@ export default function PosPage() {
         </div>
         <div className="flex items-center gap-4">
           <div className="text-end">
+            {manualDiscount > 0 && (
+              <div className="text-xs text-emerald-700">
+                {t('pos.discount_amount')}: −{formatMoney(manualDiscount, currency)}
+              </div>
+            )}
             {effectiveRedeem > 0 && (
               <div className="text-xs text-emerald-700">
                 {t('pos.redeem_discount')}: −{formatMoney(redeemDiscount, currency)}
@@ -1194,6 +1379,13 @@ export default function PosPage() {
           cart={cart}
           clientTotal={netTotal}
           redeemPoints={effectiveRedeem}
+          discountPercent={discountPercentStr}
+          discountApproval={
+            discountApproval && discountApproval.percent === discountPercentStr
+              ? discountApproval
+              : null
+          }
+          onApproval={setDiscountApproval}
           serials={posSerials}
           currency={currency}
           customerId={customer?.id ?? null}
@@ -1207,6 +1399,28 @@ export default function PosPage() {
             setDone(info);
             setStockByMed({});
             qc.invalidateQueries({ queryKey: ['cash-current', branchId] }); // drawer summary moved
+            // WAVE 2 / B18 — this sale IS the parked cart: mark it resumed and
+            // link the invoice it became (the only way resumed_invoice_id is
+            // ever set). If the link fails the sale still stands, so say so
+            // instead of losing the parked row silently.
+            if (resumedFrom) {
+              const parked = resumedFrom;
+              setResumedFrom(null);
+              resumeParkedSale(parked.id, branchId, info.invoiceId)
+                .then(() => qc.invalidateQueries({ queryKey: ['parked-sales', branchId] }))
+                .catch((e) => {
+                  // The cart was claimed at resume time, so E-PRK-001 here means
+                  // another till closed the same held cart; the sale still stands.
+                  qc.invalidateQueries({ queryKey: ['parked-sales', branchId] });
+                  toast.error(
+                    t(
+                      e instanceof ApiRequestError && e.code === 'E-PRK-001'
+                        ? 'parked.resumed_elsewhere'
+                        : 'parked.link_failed',
+                    ),
+                  );
+                });
+            }
             void startPrintFlow(info);
           }}
           onStockError={() => {
@@ -1221,6 +1435,42 @@ export default function PosPage() {
             }
             focusScan();
           }}
+        />
+      )}
+
+      {parkOpen && (
+        <ParkSaleModal
+          branchId={branchId}
+          lines={parkCartLines()}
+          customer={
+            customer ? { id: customer.id, name: customer.name, phone: customer.phone } : null
+          }
+          expectedTotal={netTotal.toFixed(2)}
+          currency={currency}
+          onClose={() => {
+            setParkOpen(false);
+            focusScan();
+          }}
+          onParked={() => {
+            setParkOpen(false);
+            newSale();
+            qc.invalidateQueries({ queryKey: ['parked-sales', branchId] });
+          }}
+        />
+      )}
+
+      {parkedOpen && (
+        <ParkedSalesModal
+          branchId={branchId}
+          currency={currency}
+          activeId={resumedFrom?.id ?? null}
+          hasCart={cart.length > 0}
+          onClose={() => {
+            setParkedOpen(false);
+            focusScan();
+          }}
+          onResume={resumeParked}
+          onRequeued={(row) => setResumedFrom((cur) => (cur?.id === row.id ? null : cur))}
         />
       )}
 
@@ -1428,6 +1678,15 @@ function PrintableReceipt({ receipt }: { receipt: InvoiceReceipt }) {
           <span>{t('receipt.payment')}</span>
           <span>{receipt.payment_method_display}</span>
         </div>
+        {(receipt.payments ?? []).length > 1 &&
+          (receipt.payments ?? []).map((line) => (
+            <div key={line.method} className="flex justify-between ps-3 text-xs">
+              <span>{line.display}</span>
+              <span className="tabular-nums">
+                {line.amount} {receipt.currency_symbol}
+              </span>
+            </div>
+          ))}
         {receipt.tendered_amount !== null && (
           <div className="flex justify-between">
             <span>{t('receipt.tendered')}</span>
@@ -1567,6 +1826,9 @@ function PaymentModal({
   cart,
   clientTotal,
   redeemPoints,
+  discountPercent,
+  discountApproval,
+  onApproval,
   serials,
   currency,
   customerId,
@@ -1579,6 +1841,9 @@ function PaymentModal({
   cart: CartLine[];
   clientTotal: number;
   redeemPoints: number;
+  discountPercent: string | null;
+  discountApproval: { token: string; percent: string; by: string } | null;
+  onApproval: (a: { token: string; percent: string; by: string }) => void;
   serials: string[];
   currency: string;
   customerId: string | null;
@@ -1587,12 +1852,36 @@ function PaymentModal({
   onDone: (info: DoneInfo) => void;
   onStockError: () => void;
 }) {
-  const [method, setMethod] = useState<'cash' | 'card'>('cash');
+  const [method, setMethod] = useState<'cash' | 'card' | 'mixed' | 'credit' | 'store_credit'>(
+    'cash',
+  );
   const [tendered, setTendered] = useState('');
+  // WAVE 2 split tender: cash portion typed here; the card line is "the rest",
+  // computed by the server from ITS total (never by this client).
+  const [splitCash, setSplitCash] = useState('');
+  // WAVE 2 / D-03: what the rest of a split goes on — card, or (with a customer
+  // attached) the customer's account. The server enforces customer + credit limit.
+  const [splitRest, setSplitRest] = useState<'card' | 'credit'>('card');
+  // WAVE 2 / D-04: spend the customer's store credit first (up to the total); any
+  // remainder goes on this method. The server is the authority on the balance.
+  const [scRest, setScRest] = useState<'cash' | 'card' | 'credit'>('cash');
+  const storeCreditQuery = useQuery({
+    queryKey: ['store-credit', customerId],
+    queryFn: () => getStoreCredit(customerId ?? ''),
+    enabled: !!customerId,
+  });
+  const scBalance = Number(storeCreditQuery.data?.balance ?? 0);
+  const scUse = Math.min(scBalance, clientTotal);
+  const scRemainder = Math.round((clientTotal - scUse) * 100) / 100;
+
+  // WAVE 2 / D-05: the server answers E-DSC-001/002 when this discount needs (a
+  // fresh) manager approval -> ask for it, then re-send the sale with the token.
+  const [approvalOpen, setApprovalOpen] = useState(false);
 
   const saleMut = useMutation({
-    mutationFn: () =>
-      createPosSale({
+    mutationFn: (approvalToken?: string) => {
+      const token = approvalToken ?? discountApproval?.token;
+      const sale = {
         branch_id: branchId,
         lines: cart.map((l) => ({
           medication_id: l.medicationId,
@@ -1600,9 +1889,30 @@ function PaymentModal({
           quantity: formatQty(Number(l.qty)),
           ...(l.prescriptionItemId ? { prescription_item_id: l.prescriptionItemId } : {}),
         })),
-        payment_method: method,
-        // M10 — persist the customer cash math on the invoice (cash only).
-        ...(method === 'cash' && tendered ? { tendered: String(Number(tendered)) } : {}),
+        ...(method === 'mixed'
+          ? {
+              payments: [
+                { method: 'cash' as const, amount: String(splitCashNum) },
+                { method: splitRest },
+              ],
+            }
+          : method === 'credit'
+            ? { payments: [{ method: 'credit' as const }] }
+            : method === 'store_credit'
+              ? {
+                  payments: [
+                    { method: 'store_credit' as const, amount: String(scUse) },
+                    ...(scRemainder > 0 ? [{ method: scRest }] : []),
+                  ],
+                }
+              : { payment_method: method }),
+        // M10 — persist the customer cash math on the invoice (cash portion only).
+        ...((method === 'cash' ||
+          method === 'mixed' ||
+          (method === 'store_credit' && scRemainder > 0 && scRest === 'cash')) &&
+        tendered
+          ? { tendered: String(Number(tendered)) }
+          : {}),
         // M5 — attach the customer for loyalty accrual + purchase history.
         ...(customerId ? { customer_id: customerId } : {}),
         // M5 (C3) — redeem loyalty points as a discount (needs a customer).
@@ -1611,13 +1921,23 @@ function PaymentModal({
         ...(serials.length > 0 ? { serials } : {}),
         // DDI-M5 — single-use acknowledgment token bound to check_hash.
         ...(ddiAckToken ? { ddi_ack_token: ddiAckToken } : {}),
-      }),
+        // WAVE 2 / D-05 — manual discount (+ the manager's single-use token, if any).
+        ...(discountPercent ? { discount_percent: discountPercent } : {}),
+        ...(discountPercent && token ? { discount_approval_token: token } : {}),
+      };
+      // WAVE 1 (R-04): same sale re-submitted (timeout / double click) reuses the key,
+      // so the server returns the invoice it already created instead of a duplicate.
+      return createPosSale({ ...sale, idempotency_key: saleIdempotencyKey(sale) });
+    },
     onSuccess: (result: PosSaleResult) => {
+      clearSaleIdempotencyKey();
       // Server change_amount is authoritative (M10); fall back to local math.
       const change =
         method === 'cash'
           ? (result.change_amount ?? (Number(tendered) - Number(result.total)).toFixed(2))
-          : null;
+          : method === 'mixed' || method === 'store_credit'
+            ? result.change_amount
+            : null; // card / credit: exact, no change
       onDone({
         invoiceId: result.invoice_id,
         invoiceNumber: result.invoice_number,
@@ -1633,6 +1953,11 @@ function PaymentModal({
     },
     onError: (e) => {
       const code = errCode(e);
+      if ((code === 'E-DSC-001' || code === 'E-DSC-002') && discountPercent) {
+        if (code === 'E-DSC-002') toast.error(t(`errors.${code}`));
+        setApprovalOpen(true);
+        return;
+      }
       toast.error(t(`errors.${code}`));
       if (code === 'E-STK-001' || code === 'E-STK-002') {
         onStockError();
@@ -1641,75 +1966,258 @@ function PaymentModal({
   });
 
   const tenderedNum = Number(tendered);
+  const splitCashNum = Number(splitCash);
+  const splitInvalid =
+    method === 'mixed' &&
+    (!Number.isFinite(splitCashNum) || splitCashNum <= 0 || splitCashNum >= clientTotal);
+  // Cash tendered is checked against the cash portion only (a card tender is exact).
+  const scCashRest = method === 'store_credit' && scRemainder > 0 && scRest === 'cash';
+  const cashDue = method === 'mixed' ? splitCashNum : scCashRest ? scRemainder : clientTotal;
   const cashShort =
     method === 'cash' && (!Number.isFinite(tenderedNum) || tenderedNum < clientTotal);
-  const change = method === 'cash' && !cashShort ? tenderedNum - clientTotal : null;
+  const splitTenderedShort =
+    (method === 'mixed' || scCashRest) &&
+    tendered !== '' &&
+    (!Number.isFinite(tenderedNum) || tenderedNum < cashDue);
+  const change =
+    method === 'cash' && !cashShort
+      ? tenderedNum - clientTotal
+      : (method === 'mixed' || scCashRest) &&
+          tendered !== '' &&
+          !splitInvalid &&
+          !splitTenderedShort
+        ? tenderedNum - cashDue
+        : null;
+  const blocked = cashShort || splitInvalid || splitTenderedShort;
 
   return (
-    <Modal open onClose={onClose} title={t('pos.payment')}>
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!cashShort && !saleMut.isPending) saleMut.mutate();
-        }}
-      >
-        <p className="text-center text-2xl font-bold text-slate-900">
-          <span className="tabular-nums">{formatMoney(clientTotal, currency)}</span>
-        </p>
+    <>
+      <Modal open onClose={onClose} title={t('pos.payment')}>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!blocked && !saleMut.isPending) saleMut.mutate(undefined);
+          }}
+        >
+          <p className="text-center text-2xl font-bold text-slate-900">
+            <span className="tabular-nums">{formatMoney(clientTotal, currency)}</span>
+          </p>
 
-        <div className="space-y-1.5">
-          <Label>{t('pos.method')}</Label>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant={method === 'cash' ? 'primary' : 'outline'}
-              onClick={() => setMethod('cash')}
-            >
-              {t('pos.cash')}
-            </Button>
-            <Button
-              type="button"
-              variant={method === 'card' ? 'primary' : 'outline'}
-              onClick={() => setMethod('card')}
-            >
-              {t('pos.card')}
-            </Button>
-          </div>
-        </div>
-
-        {method === 'cash' && (
           <div className="space-y-1.5">
-            <Label>{t('pos.tendered')}</Label>
-            <Input
-              inputMode="decimal"
-              value={tendered}
-              onChange={(e) => setTendered(e.target.value)}
-              autoFocus
-              className="h-12 text-center text-lg tabular-nums"
-            />
-            {change !== null && (
-              <p className="text-sm text-primary-700">
-                {t('pos.change')}:{' '}
-                <span className="tabular-nums font-bold">{formatMoney(change, currency)}</span>
-              </p>
-            )}
-            {cashShort && tendered !== '' && (
-              <p className="text-sm text-danger">{t('pos.insufficient_cash')}</p>
-            )}
+            <Label>{t('pos.method')}</Label>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant={method === 'cash' ? 'primary' : 'outline'}
+                onClick={() => setMethod('cash')}
+              >
+                {t('pos.cash')}
+              </Button>
+              <Button
+                type="button"
+                variant={method === 'card' ? 'primary' : 'outline'}
+                onClick={() => setMethod('card')}
+              >
+                {t('pos.card')}
+              </Button>
+              <Button
+                type="button"
+                variant={method === 'mixed' ? 'primary' : 'outline'}
+                onClick={() => setMethod('mixed')}
+              >
+                {t('pos.split')}
+              </Button>
+              {customerId && scBalance > 0 && (
+                <Button
+                  type="button"
+                  variant={method === 'store_credit' ? 'primary' : 'outline'}
+                  onClick={() => setMethod('store_credit')}
+                >
+                  {t('pos.store_credit')}
+                </Button>
+              )}
+              {customerId && (
+                <Button
+                  type="button"
+                  variant={method === 'credit' ? 'primary' : 'outline'}
+                  onClick={() => setMethod('credit')}
+                >
+                  {t('pos.credit')}
+                </Button>
+              )}
+            </div>
           </div>
-        )}
 
-        <div className="flex justify-end gap-2 border-t border-border pt-4">
-          <Button type="button" variant="outline" onClick={onClose}>
-            {t('users.cancel')}
-          </Button>
-          <Button type="submit" disabled={cashShort || saleMut.isPending}>
-            {saleMut.isPending ? t('pos.completing') : t('pos.complete_sale')}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+          {method === 'mixed' && (
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label>{t('pos.split_cash_amount')}</Label>
+                <Input
+                  inputMode="decimal"
+                  value={splitCash}
+                  onChange={(e) => setSplitCash(e.target.value)}
+                  autoFocus
+                  className="h-12 text-center text-lg tabular-nums"
+                />
+                {splitCash !== '' && splitInvalid && (
+                  <p className="text-sm text-danger">{t('pos.split_invalid')}</p>
+                )}
+                {customerId && (
+                  <div className="flex items-center gap-2 text-sm text-slate-600">
+                    <span>{t('pos.split_rest_on')}</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={splitRest === 'card' ? 'primary' : 'outline'}
+                      onClick={() => setSplitRest('card')}
+                    >
+                      {t('pos.card')}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={splitRest === 'credit' ? 'primary' : 'outline'}
+                      onClick={() => setSplitRest('credit')}
+                    >
+                      {t('pos.credit')}
+                    </Button>
+                  </div>
+                )}
+                {!splitInvalid && splitCash !== '' && (
+                  <p className="text-sm text-slate-600">
+                    {splitRest === 'credit' ? t('pos.split_credit_rest') : t('pos.split_card_rest')}
+                    :{' '}
+                    <span className="tabular-nums font-bold">
+                      {formatMoney(clientTotal - splitCashNum, currency)}
+                    </span>
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t('pos.split_tendered')}</Label>
+                <Input
+                  inputMode="decimal"
+                  value={tendered}
+                  onChange={(e) => setTendered(e.target.value)}
+                  className="h-10 text-center tabular-nums"
+                />
+                {change !== null && (
+                  <p className="text-sm text-primary-700">
+                    {t('pos.change')}:{' '}
+                    <span className="tabular-nums font-bold">{formatMoney(change, currency)}</span>
+                  </p>
+                )}
+                {splitTenderedShort && (
+                  <p className="text-sm text-danger">{t('pos.insufficient_cash')}</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {method === 'store_credit' && (
+            <div className="space-y-3">
+              <p className="text-sm text-slate-700">
+                {t('pos.store_credit_use')}:{' '}
+                <span className="font-bold tabular-nums">{formatMoney(scUse, currency)}</span>
+                {' / '}
+                {t('pos.store_credit_balance')}:{' '}
+                <span className="tabular-nums">{formatMoney(scBalance, currency)}</span>
+              </p>
+              {scRemainder > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                    <span>
+                      {t('pos.split_rest_on')} ({formatMoney(scRemainder, currency)})
+                    </span>
+                    {(['cash', 'card', 'credit'] as const).map((m) => (
+                      <Button
+                        key={m}
+                        type="button"
+                        size="sm"
+                        variant={scRest === m ? 'primary' : 'outline'}
+                        onClick={() => setScRest(m)}
+                      >
+                        {t(`pos.${m}`)}
+                      </Button>
+                    ))}
+                  </div>
+                  {scRest === 'cash' && (
+                    <div className="space-y-1.5">
+                      <Label>{t('pos.split_tendered')}</Label>
+                      <Input
+                        inputMode="decimal"
+                        value={tendered}
+                        onChange={(e) => setTendered(e.target.value)}
+                        className="h-10 text-center tabular-nums"
+                      />
+                      {change !== null && (
+                        <p className="text-sm text-primary-700">
+                          {t('pos.change')}:{' '}
+                          <span className="tabular-nums font-bold">
+                            {formatMoney(change, currency)}
+                          </span>
+                        </p>
+                      )}
+                      {splitTenderedShort && (
+                        <p className="text-sm text-danger">{t('pos.insufficient_cash')}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {method === 'credit' && (
+            <p className="rounded bg-amber-50 p-3 text-sm text-amber-800">{t('pos.credit_note')}</p>
+          )}
+
+          {method === 'cash' && (
+            <div className="space-y-1.5">
+              <Label>{t('pos.tendered')}</Label>
+              <Input
+                inputMode="decimal"
+                value={tendered}
+                onChange={(e) => setTendered(e.target.value)}
+                autoFocus
+                className="h-12 text-center text-lg tabular-nums"
+              />
+              {change !== null && (
+                <p className="text-sm text-primary-700">
+                  {t('pos.change')}:{' '}
+                  <span className="tabular-nums font-bold">{formatMoney(change, currency)}</span>
+                </p>
+              )}
+              {cashShort && tendered !== '' && (
+                <p className="text-sm text-danger">{t('pos.insufficient_cash')}</p>
+              )}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 border-t border-border pt-4">
+            <Button type="button" variant="outline" onClick={onClose}>
+              {t('users.cancel')}
+            </Button>
+            <Button type="submit" disabled={blocked || saleMut.isPending}>
+              {saleMut.isPending ? t('pos.completing') : t('pos.complete_sale')}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+      {approvalOpen && discountPercent && (
+        <DiscountApprovalModal
+          branchId={branchId}
+          percent={discountPercent}
+          onCancel={() => setApprovalOpen(false)}
+          onApproved={(token, by) => {
+            setApprovalOpen(false);
+            onApproval({ token, percent: discountPercent, by });
+            saleMut.mutate(token); // the approval is for exactly this sale: send it now
+          }}
+        />
+      )}
+    </>
   );
 }
 

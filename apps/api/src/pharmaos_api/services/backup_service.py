@@ -24,6 +24,7 @@ device requires `backup import-key` FIRST (never as a command-line argument);
 restore never silently generates a key (decision 10).
 """
 
+import asyncio
 import datetime as dt
 import hashlib
 import io
@@ -36,7 +37,7 @@ import tarfile
 import tempfile
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
@@ -59,7 +60,7 @@ STATUS_FILENAME = "backup_status.json"
 BACKUP_FORMAT = "pharmaos.backup.v1"
 # Newest schema this runtime understands (keep in lockstep with migrations —
 # a backup from a NEWER device must be rejected, not half-restored).
-SUPPORTED_SCHEMA_VERSION = "20261207000100"
+SUPPORTED_SCHEMA_VERSION = "20261211001000"
 # PG 17 per docs/versions.md — pg_restore/dump are major-locked.
 EXPECTED_PG_MAJOR = 17
 LIVE_PORT = 5433
@@ -203,6 +204,12 @@ def create_backup(backup_dir: Path, *, database_url: str | None = None) -> Path:
 
     stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
     out_path = backup_dir / f"pharmaos_{stamp}{BACKUP_SUFFIX}"
+    # Two backups inside the same second (a retry after a failed upload, a
+    # manual backup right after the scheduled one) would otherwise share a name
+    # and silently REPLACE the first file — losing a restore point while the job
+    # still reports success. Suffix instead of overwrite.
+    if out_path.exists():
+        out_path = backup_dir / f"pharmaos_{stamp}-{uuid.uuid4().hex[:6]}{BACKUP_SUFFIX}"
     temporary = out_path.with_name(f".{out_path.name}.{uuid.uuid4().hex}.tmp")
     try:
         temporary.write_bytes(blob)
@@ -229,8 +236,19 @@ def _write_backup_status(backup_dir: Path, payload: dict[str, object]) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def record_backup_success(backup_dir: Path, backup_file: Path) -> None:
-    """Record a successful primary backup for operators and diagnostics."""
+def record_backup_success(
+    backup_dir: Path,
+    backup_file: Path,
+    *,
+    secondary_file: Path | None = None,
+    secondary_verified: bool | None = None,
+) -> None:
+    """Record a successful primary backup for operators and diagnostics.
+
+    The second destination is part of the record (Wave 1 §2): a job whose
+    USB/external-disk copy failed is not a success, and the health screen must
+    be able to say which of the two destinations holds the newest file.
+    """
     try:
         _write_backup_status(
             backup_dir,
@@ -238,6 +256,8 @@ def record_backup_success(backup_dir: Path, backup_file: Path) -> None:
                 "status": "success",
                 "completed_at": dt.datetime.now(dt.UTC).isoformat(),
                 "backup_file": backup_file.name,
+                "secondary_file": secondary_file.name if secondary_file else None,
+                "secondary_verified": secondary_verified,
                 "error": None,
             },
         )
@@ -275,25 +295,94 @@ def create_backup_job(backup_dir: Path, *, cloud: bool) -> dict[str, object]:
         backup_file = create_backup(backup_dir)
         if not verify_checksum(backup_file):
             raise BackupError("backup checksum verification failed")
-        record_backup_success(backup_dir, backup_file)
 
         settings = get_settings()
         secondary_file: Path | None = None
+        secondary_verified: bool | None = None
         if settings.backup_secondary_path:
+            # A second destination only counts once its copy has been read
+            # back and hashed: a USB stick that fills up mid-copy leaves a
+            # plausible-looking file, and only the hash catches that.
             secondary_file = copy_to_secondary(backup_file, settings.backup_secondary_path)
+            secondary_verified = verify_checksum(secondary_file)
+            if not secondary_verified:
+                raise BackupError(
+                    "secondary backup copy failed checksum verification " f"({secondary_file})"
+                )
         uploaded = upload_to_cloud(backup_file) if cloud else False
         deleted = prune_old_backups(backup_dir, keep=settings.backup_keep_count)
+        pruned_secondary: list[Path] = []
+        if settings.backup_secondary_path:
+            pruned_secondary = prune_old_backups(
+                settings.backup_secondary_path.expanduser(), keep=settings.backup_keep_count
+            )
+        record_backup_success(
+            backup_dir,
+            backup_file,
+            secondary_file=secondary_file,
+            secondary_verified=secondary_verified,
+        )
         return {
             "file_name": backup_file.name,
             "size_bytes": backup_file.stat().st_size,
             "sha256": hashlib.sha256(backup_file.read_bytes()).hexdigest(),
             "secondary_file_name": secondary_file.name if secondary_file else None,
+            "secondary_verified": secondary_verified,
             "cloud_uploaded": uploaded,
             "pruned_count": len(deleted),
+            "secondary_pruned_count": len(pruned_secondary),
         }
     except Exception as exc:
         record_backup_failure(backup_dir, exc)
         raise
+
+
+def pre_migration_backup_hook(
+    *, hold_maintenance_lock: bool
+) -> Callable[[list[str]], Awaitable[None]]:
+    """Build the ``before_pending`` hook for the migration runner (R-05).
+
+    Takes a full encrypted, checksum-verified backup before an upgrade touches
+    the schema. ``hold_maintenance_lock`` is True when the caller does NOT
+    already own the device-wide lock (API boot); the CLI ``migrate`` command
+    holds it itself, and the lock is not re-entrant.
+    """
+
+    def _job(pending: list[str]) -> None:
+        from pharmaos_api.config import get_settings
+
+        if not get_settings().pre_migration_backup:
+            logger.warning(
+                "pre-migration backup DISABLED by configuration; applying %d migration(s) "
+                "without a safety backup",
+                len(pending),
+            )
+            return
+        logger.info("taking pre-migration backup before applying %d migration(s)", len(pending))
+        backup_dir = default_backup_dir()
+        from pharmaos_api.services import upgrade_gate
+
+        try:
+            if hold_maintenance_lock:
+                from pharmaos_api.maintenance import maintenance_lock
+
+                with maintenance_lock():
+                    result = create_backup_job(backup_dir, cloud=False)
+            else:
+                result = create_backup_job(backup_dir, cloud=False)
+        except Exception as exc:
+            # Record it for readiness before the runner wraps it in MigrationError
+            # and the boot path deliberately carries on with the old schema: this
+            # is the only place the reason survives for the installer to read.
+            upgrade_gate.record_backup_failure(str(exc))
+            raise
+        logger.info("pre-migration backup ready: %s", result["file_name"])
+
+    async def _hook(pending: list[str]) -> None:
+        # create_backup shells out to pg_dump and blocks: keep the loop free.
+        await asyncio.to_thread(_job, pending)
+
+    return _hook
 
 
 def write_checksum(backup_file: Path) -> Path:
@@ -380,7 +469,7 @@ def decrypt_backup(backup_file: Path) -> dict[str, bytes]:
             else ""
         )
         raise BackupKeyMismatchError(
-            "backup decryption failed — the stored backup key does not match " "this backup." + hint
+            "backup decryption failed — the stored backup key does not match this backup." + hint
         ) from exc
     members: dict[str, bytes] = {}
     with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r") as tar:
@@ -421,17 +510,48 @@ def _check_compatibility(meta: dict[str, object], *, our_pg_major: int) -> None:
     faithfully restore (decision 9): unknown PG major, or a schema NEWER than
     the one this runtime ships."""
     backup_major = meta.get("postgres_major")
-    if backup_major is not None and int(str(backup_major)) != our_pg_major:
-        raise BackupIncompatibleError(
-            f"backup was taken on PostgreSQL {backup_major}; this runtime ships "
-            f"PostgreSQL {our_pg_major} — restore on matching binaries instead"
-        )
+    if backup_major is not None:
+        try:
+            major = int(str(backup_major).strip())
+        except (TypeError, ValueError):
+            # Unreadable is not "probably fine": the gate must refuse before the
+            # cluster is touched, with its own error rather than a raw ValueError.
+            raise BackupIncompatibleError(
+                f"backup metadata carries an unreadable PostgreSQL major "
+                f"({backup_major!r}) — refusing to restore"
+            ) from None
+        if major != our_pg_major:
+            raise BackupIncompatibleError(
+                f"backup was taken on PostgreSQL {backup_major}; this runtime ships "
+                f"PostgreSQL {our_pg_major} — restore on matching binaries instead"
+            )
     schema = str(meta.get("schema_version") or "").split("_", 1)[0]
-    if schema and schema > SUPPORTED_SCHEMA_VERSION:
+    if not schema:
+        # No version at all is not "probably fine": a backup of unknown vintage
+        # must be refused before the cluster is touched, exactly like garbage.
+        raise BackupIncompatibleError(
+            "backup metadata carries no schema version — refusing to restore"
+        )
+    if not any(ch.isdigit() for ch in schema):
+        # A version string with no digits parses as 0, which is never "newer" and
+        # would let a backup of unknown vintage through. Refuse instead.
+        raise BackupIncompatibleError(
+            f"backup schema version {schema!r} is unreadable — refusing to restore"
+        )
+    # Compare as numbers, not strings: a string compare only holds while both
+    # versions are the same width, so a 15-digit version would sort BELOW a
+    # 14-digit one and a newer backup would slip past this gate.
+    if schema and _schema_number(schema) > _schema_number(SUPPORTED_SCHEMA_VERSION):
         raise BackupIncompatibleError(
             f"backup schema {schema} is NEWER than this runtime supports "
             f"({SUPPORTED_SCHEMA_VERSION}) — upgrade PharmaOS first"
         )
+
+
+def _schema_number(version: str) -> int:
+    """The numeric value of a schema version, ignoring any suffix or punctuation."""
+    digits = "".join(ch for ch in version if ch.isdigit())
+    return int(digits) if digits else 0
 
 
 def parse_keys_bundle(
@@ -476,6 +596,9 @@ def _parse_keys(
 _STAGING_PREFIX = ".restore-staging-"
 _INPLACE_PREVIOUS_NAME = ".pgdata.previous"
 _PREPARING_MARKER_NAME = ".restore-preparing"
+# The post-restore mobile review marker (plan §5.4). It lives in pgdata, is
+# written before the swap and cleared by the API boot path once the review ran.
+_RESTORE_REVIEW_MARKER_NAME = ".restore-review-pending"
 _PROMOTING_MARKER_NAME = ".restore-promoting"
 _OBSOLETE_PREFIX = ".restore-obsolete-"
 
@@ -587,7 +710,7 @@ def _pg_ctl_start(pgdata: Path, logfile: Path) -> None:
             time.sleep(0.25)
             if process.poll() is None:
                 logger.warning(
-                    "pg_ctl start failed (rc=%s); started postgres.exe directly " "for cluster %s",
+                    "pg_ctl start failed (rc=%s); started postgres.exe directly for cluster %s",
                     result.returncode,
                     pgdata,
                 )
@@ -829,6 +952,18 @@ def _resolve_restore_log_dir(pgdata_dir: Path) -> Path:
     return Path(tempfile.gettempdir())
 
 
+def _mark_restore_review_pending(pgdata_dir: Path) -> None:
+    from pharmaos_api.services import restore_marker
+
+    restore_marker.mark_pending(pgdata_dir)
+
+
+def _clear_restore_review_marker(pgdata_dir: Path) -> None:
+    from pharmaos_api.services import restore_marker
+
+    restore_marker.clear(pgdata_dir)
+
+
 def _is_internal_restore_entry(name: str) -> bool:
     return (
         name
@@ -836,6 +971,7 @@ def _is_internal_restore_entry(name: str) -> bool:
             _INPLACE_PREVIOUS_NAME,
             _PREPARING_MARKER_NAME,
             _PROMOTING_MARKER_NAME,
+            _RESTORE_REVIEW_MARKER_NAME,
         }
         or name.startswith(_STAGING_PREFIX)
         or name.startswith(_OBSOLETE_PREFIX)
@@ -1002,6 +1138,10 @@ def restore_to_cluster(
         _stop_cluster(staging_dir, tolerate_not_running=True)
 
         # --- Phase 3: swap (the only moment the live cluster is down) -------
+        # From here on the database may be older than the mobile device rows the
+        # pharmacy approved, so the marker must survive any crash: the API boot
+        # path parks every device before it serves a single request.
+        _mark_restore_review_pending(pgdata_dir)
         if stop_api is not None:
             stop_api()
         _stop_cluster(pgdata_dir, tolerate_not_running=True)
@@ -1043,6 +1183,8 @@ def restore_to_cluster(
                 _pg_ctl_start(pgdata_dir, live_logfile)
                 _wait_ready(live_port)
             _restore_live_secrets(saved_secrets)
+            # The live data is back as it was, so no review is owed.
+            _clear_restore_review_marker(pgdata_dir)
             if start_api is not None:
                 start_api()
             raise
@@ -1058,6 +1200,7 @@ def restore_to_cluster(
         if not swapped:
             preparing_marker.unlink(missing_ok=True)
             promoting_marker.unlink(missing_ok=True)
+            _clear_restore_review_marker(pgdata_dir)
             logger.info("restore aborted before promotion — live cluster untouched")
 
 
@@ -1082,31 +1225,38 @@ def restore_drill(backup_file: Path, *, drill_database_url: str) -> dict[str, in
         input=members["db.dump"],
     )
 
+    # ONE statement returning five named rows, not five statements in one `-c`.
+    # psql 14 prints only the LAST result of a multi-statement `-c` while psql 15+
+    # prints them all, so on a machine whose PATH psql is older the drill read one
+    # line, failed the five-count check, and reported a healthy backup as broken.
+    # A UNION ALL is one result set on every version, and the counts stay named.
     out = _run(
         [
             str(pg_bin.resolve("psql")),
             drill_database_url,
             "-tA",
+            "-F",
+            "|",
             "-c",
-            "SELECT COUNT(*) FROM users; "
-            "SELECT COUNT(*) FROM permissions; "
-            "SELECT COUNT(*) FROM medications; "
-            "SELECT COUNT(*) FROM invoices; "
-            "SELECT COUNT(*) FROM audit_logs;",
+            "SELECT 'users', COUNT(*) FROM users "
+            "UNION ALL SELECT 'permissions', COUNT(*) FROM permissions "
+            "UNION ALL SELECT 'medications', COUNT(*) FROM medications "
+            "UNION ALL SELECT 'invoices', COUNT(*) FROM invoices "
+            "UNION ALL SELECT 'audit_logs', COUNT(*) FROM audit_logs",
         ]
     ).stdout
-    values = [int(line) for line in out.decode().strip().splitlines()]
-    if len(values) != 5:
-        raise BackupError("restore drill returned an unexpected count set")
-    users_count, permissions_count, medications_count, invoices_count, audit_logs_count = values
+    counts: dict[str, int] = {}
+    for line in out.decode().strip().splitlines():
+        if not line.strip():
+            continue
+        name, _, raw = line.partition("|")
+        counts[name.strip()] = int(raw.strip())
+    expected = ("users", "permissions", "medications", "invoices", "audit_logs")
+    missing = [name for name in expected if name not in counts]
+    if missing:
+        raise BackupError(f"restore drill returned an unexpected count set (missing {missing})")
     _parse_keys(members, require_db_password=False)  # keys bundle must parse
-    return {
-        "users": users_count,
-        "permissions": permissions_count,
-        "medications": medications_count,
-        "invoices": invoices_count,
-        "audit_logs": audit_logs_count,
-    }
+    return {name: counts[name] for name in expected}
 
 
 def upload_to_cloud(backup_file: Path) -> bool:
@@ -1140,3 +1290,228 @@ def upload_to_cloud(backup_file: Path) -> bool:
         raise BackupError(f"cloud upload failed: HTTP {response.status_code}")
     logger.info("Backup uploaded to cloud bucket '%s' as '%s'.", bucket, object_path)
     return True
+
+
+# ---------------------------------------------------------------------------
+# Wave 1 §2 — destination health, retention policy, free-space guard
+# ---------------------------------------------------------------------------
+
+#: The retention rule in one place so the operator docs, the health screen and
+#: the prune call cannot drift apart. Every configured destination keeps the
+#: newest N encrypted backups (N = settings.backup_keep_count, default 14 ≈ two
+#: weeks of daily backups); the newest file is never pruned, and a keep value
+#: below 1 is refused rather than treated as "delete everything".
+RETENTION_POLICY: dict[str, object] = {
+    "unit": "encrypted backup files per destination",
+    "default_keep": 14,
+    "minimum_keep": 1,
+    "destinations": "primary, secondary (USB/external disk), optional cloud copy",
+    "rule": (
+        "keep the newest N backups on EVERY configured destination; prune oldest first; "
+        "never prune the newest file; refuse keep < 1"
+    ),
+}
+
+
+def retention_keep() -> int:
+    """Effective keep count for this device (never below the policy minimum)."""
+    from pharmaos_api.config import get_settings
+
+    configured = int(get_settings().backup_keep_count)
+    minimum = RETENTION_POLICY["minimum_keep"]
+    return max(configured, minimum if isinstance(minimum, int) else 1)
+
+
+def read_backup_status(backup_dir: Path) -> dict[str, object] | None:
+    """The last recorded backup job outcome, or None when nothing was recorded.
+
+    Read-only and tolerant: a truncated status file (power loss during the
+    write is already prevented by the atomic replace) must never raise on the
+    health path.
+    """
+    target = backup_dir / STATUS_FILENAME
+    try:
+        raw = target.read_text(encoding="utf-8")
+    except OSError:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+def free_space_report(path: Path) -> dict[str, object]:
+    """Free/total bytes for the volume holding `path` (its nearest existing parent).
+
+    The dashboard and the pre-update gate both need this: a backup that cannot
+    be written because the disk is full is the same failure as no backup at
+    all, only later.
+    """
+    probe = path
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    try:
+        usage = shutil.disk_usage(probe)
+    except OSError as exc:
+        return {
+            "path": str(path),
+            "exists": probe.exists(),
+            "free_bytes": None,
+            "total_bytes": None,
+            "free_percent": None,
+            "error": str(exc)[:200],
+        }
+    free_percent = round(100.0 * usage.free / usage.total, 1) if usage.total else 0.0
+    return {
+        "path": str(path),
+        "exists": probe.exists(),
+        "free_bytes": usage.free,
+        "total_bytes": usage.total,
+        "free_percent": free_percent,
+        "error": None,
+    }
+
+
+def destination_snapshot(destination: Path, *, now: dt.datetime | None = None) -> dict[str, object]:
+    """State of ONE backup destination: newest file, its age, its integrity.
+
+    `newest_checksum_ok` is the honest answer to "is there a usable backup
+    here" — a file whose sidecar hash no longer matches is corruption, not a
+    backup, and the dashboard must say so instead of showing a green tick.
+    """
+    moment = now or dt.datetime.now(dt.UTC)
+    snapshot: dict[str, object] = {
+        "path": str(destination),
+        "exists": destination.is_dir(),
+        "writable": _is_dir_writable(destination),
+        "backup_count": 0,
+        "newest_file": None,
+        "newest_age_hours": None,
+        "newest_checksum_ok": None,
+        "newest_size_bytes": None,
+    }
+    snapshot.update(
+        {
+            key: value
+            for key, value in free_space_report(destination).items()
+            if key in ("free_bytes", "total_bytes", "free_percent")
+        }
+    )
+    if not destination.is_dir():
+        return snapshot
+    files: list[Path] = []
+    try:
+        files = sorted(
+            (p for p in destination.glob(f"*{BACKUP_SUFFIX}") if p.is_file()),
+            key=lambda p: p.stat().st_mtime,
+        )
+    except OSError as exc:
+        snapshot["error"] = str(exc)[:200]
+        return snapshot
+    snapshot["backup_count"] = len(files)
+    if not files:
+        return snapshot
+    newest = files[-1]
+    stat = newest.stat()
+    snapshot["newest_file"] = newest.name
+    snapshot["newest_size_bytes"] = stat.st_size
+    snapshot["newest_age_hours"] = round((moment.timestamp() - stat.st_mtime) / 3600, 1)
+    snapshot["newest_checksum_ok"] = verify_checksum(newest)
+    return snapshot
+
+
+def backup_health(
+    *,
+    backup_dir: Path,
+    secondary_dir: Path | None,
+    min_free_bytes: int,
+    max_age_hours: float,
+    now: dt.datetime | None = None,
+) -> dict[str, object]:
+    """One honest verdict over the whole backup subsystem (Wave 1 §2).
+
+    Every problem is listed with a stable code so the dashboard, the alert
+    rules and the support bundle can agree without re-deriving the state:
+      backup_never_run, backup_job_failed, backup_stale, backup_corrupt,
+      disk_space_low, secondary_missing, secondary_stale, secondary_corrupt
+    """
+    issues: list[dict[str, object]] = []
+    primary = destination_snapshot(backup_dir, now=now)
+    secondary = destination_snapshot(secondary_dir, now=now) if secondary_dir is not None else None
+    status = read_backup_status(backup_dir)
+
+    if status is not None and status.get("status") == "failure":
+        issues.append(
+            {
+                "code": "backup_job_failed",
+                "detail": str(status.get("error") or "")[:300],
+                "at": status.get("completed_at"),
+            }
+        )
+
+    if not primary["backup_count"]:
+        issues.append({"code": "backup_never_run", "detail": "no encrypted backup on the device"})
+    else:
+        if primary["newest_checksum_ok"] is False:
+            issues.append(
+                {"code": "backup_corrupt", "detail": f"checksum mismatch: {primary['newest_file']}"}
+            )
+        age = primary["newest_age_hours"]
+        if isinstance(age, (int, float)) and age > max_age_hours:
+            issues.append(
+                {
+                    "code": "backup_stale",
+                    "detail": f"newest backup is {age}h old (limit {max_age_hours}h)",
+                }
+            )
+
+    free_bytes = primary.get("free_bytes")
+    if isinstance(free_bytes, int) and free_bytes < min_free_bytes:
+        issues.append(
+            {
+                "code": "disk_space_low",
+                "detail": f"{free_bytes} bytes free on the backup volume "
+                f"(minimum {min_free_bytes})",
+            }
+        )
+
+    if secondary_dir is not None and secondary is not None:
+        if not secondary["exists"]:
+            issues.append(
+                {"code": "secondary_missing", "detail": f"{secondary_dir} is not reachable"}
+            )
+        elif not secondary["backup_count"]:
+            issues.append(
+                {
+                    "code": "secondary_stale",
+                    "detail": "second destination holds no backup yet",
+                }
+            )
+        else:
+            if secondary["newest_checksum_ok"] is False:
+                issues.append(
+                    {
+                        "code": "secondary_corrupt",
+                        "detail": f"checksum mismatch: {secondary['newest_file']}",
+                    }
+                )
+            sec_age = secondary["newest_age_hours"]
+            if isinstance(sec_age, (int, float)) and sec_age > max_age_hours:
+                issues.append(
+                    {
+                        "code": "secondary_stale",
+                        "detail": f"newest copy on the second destination is {sec_age}h old",
+                    }
+                )
+
+    return {
+        "state": "ok" if not issues else "attention",
+        "issues": issues,
+        "last_job": status,
+        "primary": primary,
+        "secondary": secondary,
+        "policy": dict(RETENTION_POLICY),
+        "max_age_hours": max_age_hours,
+        "min_free_bytes": min_free_bytes,
+    }

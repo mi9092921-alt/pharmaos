@@ -20,6 +20,10 @@ STATUS_UNLICENSED = "unlicensed"
 STATUS_ACTIVE = "active"
 STATUS_GRACE = "grace"
 STATUS_READ_ONLY = "read_only"
+#: The owner withdrew this licence (refund / abandoned install). Enforced like
+#: READ_ONLY: the pharmacy keeps reading and exporting its data, and only a NEW
+#: licence file (a different license_id) clears it. See licensing/revocation.py.
+STATUS_REVOKED = "revoked"
 STATUS_CLOCK_ERROR = "clock_error"
 STATUS_KEY_LOST = "key_lost"
 STATUS_ERROR = "error"
@@ -38,6 +42,7 @@ BLOCKING_STATUSES = frozenset(
     {
         STATUS_UNLICENSED,
         STATUS_READ_ONLY,
+        STATUS_REVOKED,
         STATUS_CLOCK_ERROR,
         STATUS_KEY_LOST,
         STATUS_ERROR,

@@ -17,6 +17,8 @@ from fastapi import Depends
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from tests.rbac_seed_support import code_permission_matrix, seeded_permission_codes
+
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _SEED_FILE = _REPO_ROOT / "packages" / "db" / "seeds" / "rbac_seed.sql"
 _PAIR_RE = re.compile(r"^\s*\('([a-z_]+)',\s*'([a-z_.]+)'\)[,;]?\s*$")
@@ -57,8 +59,18 @@ def sync_test_db_url() -> str:
 async def test_full_matrix_matches_code(db_session: AsyncSession, sync_test_db_url: str) -> None:
     _apply_seed(sync_test_db_url)
     expected = _expected_matrix()
-    assert len(expected) == 129  # 6 roles / 49 permissions / 129 grants
-    # (P3-M6 added alerts.view/manage x 3 roles; catalog.import/export x super_admin)
+    # The committed seed is GENERATED from packages/shared/src/permissions.ts, so
+    # the matrix it grants must be exactly the one the code declares — and the
+    # size of both is derived here instead of restated, so adding a permission
+    # never leaves a stale literal behind in this file (it did once: 50 vs 53).
+    from_code = code_permission_matrix()
+    codes_in_code = {code for _, code in from_code}
+    assert expected == from_code, (
+        "packages/db/seeds/rbac_seed.sql is stale: regenerate it with "
+        "node --experimental-strip-types packages/db/scripts/generate-rbac-seed.ts"
+    )
+    assert seeded_permission_codes() == codes_in_code
+    assert len(expected) == len(from_code)  # grants = one row per (role, permission)
 
     rows = (await db_session.execute(text("""
                 SELECT r.code, p.code
@@ -84,7 +96,9 @@ async def test_super_admin_has_every_permission(
     total = (
         await db_session.execute(text("SELECT COUNT(*) FROM permissions WHERE NOT is_deleted"))
     ).scalar_one()
-    assert count == total == 49
+    # Derived from the code, never a fresh literal (WAVE 2 added drawer_movement).
+    expected_permissions = len(seeded_permission_codes())
+    assert count == total == expected_permissions
 
 
 async def test_code_wins_over_manual_db_edit(

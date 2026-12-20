@@ -262,7 +262,10 @@ async def test_high_discount_fires_above_limit_and_inert_at_zero(
     invoice_id = (await db_session.execute(text("""
             INSERT INTO invoices (branch_id, invoice_number, currency_code, subtotal,
                                   discount_amount, tax_amount, total, status, created_at)
-            VALUES (:b, :num, 'EGP', 100.00, 30.00, 0, 100.00, 'completed', NOW())
+            -- no line items, so subtotal must be 0.00: the ledger-subtotal
+            -- constraint trigger refuses a summary that disagrees with its lines.
+            -- This fixture only exercises the discount-rate rule (total+discount).
+            VALUES (:b, :num, 'EGP', 0.00, 30.00, 0, 100.00, 'completed', NOW())
             RETURNING id
             """).bindparams(b=branch.id, num=f"INV-DISC-{uuid.uuid4().hex[:8]}"))).scalar_one()
     await db_session.commit()
@@ -329,7 +332,9 @@ async def test_ereceipt_backlog_and_tt_failed(
     await db_session.execute(text("""
         INSERT INTO invoices (branch_id, invoice_number, currency_code, subtotal,
                               tax_amount, total, status, created_at)
-        VALUES (:b, :num, 'EGP', 10.00, 0, 10.00, 'completed', NOW() - interval '25 hours')
+        -- itemless fixture: subtotal 0.00 keeps it consistent with its (absent)
+        -- lines; the ereceipt rule only reads status/created_at
+        VALUES (:b, :num, 'EGP', 0.00, 0, 10.00, 'completed', NOW() - interval '25 hours')
         """).bindparams(b=branch.id, num=f"INV-ETA-{uuid.uuid4().hex[:8]}"))
     await db_session.execute(text("""
         INSERT INTO ereceipt_queue (branch_id, invoice_id, status, created_at)

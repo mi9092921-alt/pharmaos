@@ -7,8 +7,9 @@ append-only loyalty_transactions ledger is the truth.
 """
 
 import uuid
+from decimal import Decimal
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, LargeBinary, String, text
+from sqlalchemy import BigInteger, Boolean, ForeignKey, LargeBinary, Numeric, String, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,6 +28,8 @@ class Customer(MandatoryColumnsMixin, Base):
     )
     notes: Mapped[str | None] = mapped_column(String, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("TRUE"))
+    # WAVE 2 / D-03: NULL = credit sales not allowed for this customer.
+    credit_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
 
 
 class CustomerBranch(MandatoryColumnsMixin, Base):
@@ -58,3 +61,53 @@ class LoyaltyTransaction(MandatoryColumnsMixin, Base):
     reference_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
     reference_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     reason: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class CustomerLedgerEntry(MandatoryColumnsMixin, Base):
+    """Append-only receivables sub-ledger (WAVE 2 / D-03). Signed amount:
+    + credit_sale (debt), - collection / return_relief. The DB trigger forbids
+    UPDATE/DELETE; a mistake is fixed by a compensating entry."""
+
+    __tablename__ = "customer_ledger_entries"
+
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("branches.id"), nullable=False
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False
+    )
+    entry_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True
+    )
+    return_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("returns.id"), nullable=True
+    )
+    cash_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cash_sessions.id"), nullable=True
+    )
+    method: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class CustomerStoreCreditEntry(MandatoryColumnsMixin, Base):
+    """Append-only store-credit sub-ledger (WAVE 2 / D-04). + issue (a return
+    refunded as store credit), - spend (a sale tendered with it)."""
+
+    __tablename__ = "customer_store_credit_entries"
+
+    branch_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("branches.id"), nullable=False
+    )
+    customer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("customers.id"), nullable=False
+    )
+    entry_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("invoices.id"), nullable=True
+    )
+    return_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("returns.id"), nullable=True
+    )

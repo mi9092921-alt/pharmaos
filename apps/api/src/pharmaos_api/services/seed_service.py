@@ -36,6 +36,7 @@ from typing import Any
 from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.medication_names import CATALOG_NAME_LOCK_KEY, medication_name_key
 from pharmaos_api.models import Medication, MedicationPackaging, MedicationPriceHistory
 from pharmaos_api.services import ddi_service
 
@@ -58,6 +59,10 @@ class SeedReport:
     updated: int = 0
     skipped_existing: int = 0
     skipped_duplicate_in_file: int = 0
+    # New medications seeded with no prescription flag in the file. They are
+    # created prescription-only (fail closed) and counted here so the operator
+    # sees how many need a pharmacist's review.
+    flags_defaulted: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict[str, Any]:
@@ -66,6 +71,7 @@ class SeedReport:
             "updated": self.updated,
             "skipped_existing": self.skipped_existing,
             "skipped_duplicate_in_file": self.skipped_duplicate_in_file,
+            "flags_defaulted": self.flags_defaulted,
             "errors": self.errors[:50],
             "error_count": len(self.errors),
         }
@@ -126,13 +132,23 @@ async def seed_catalog(
 ) -> SeedReport:
     """Load a CSV/XLSX catalog file. Returns a full report; commits in batches."""
     report = SeedReport()
+    # The same lock the catalog import takes: the name space is shared, so a seed
+    # and an import racing on one new trade name would otherwise both pass the
+    # duplicate check and the second would hit the index as a 500.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_key)"),
+        {"lock_key": CATALOG_NAME_LOCK_KEY},
+    )
     rows = (
         _rows_from_xlsx(file_path)
         if file_path.suffix.lower() in {".xlsx", ".xlsm"}
         else _rows_from_csv(file_path)
     )
 
-    existing: set[str] = set((await session.execute(select(Medication.trade_name))).scalars().all())
+    # The duplicate key, not the raw name: the partial unique index is on
+    # medications.name_key, so matching on the same key is what keeps a case
+    # variant from reaching the index and surfacing as a 500.
+    existing: set[str] = set((await session.execute(select(Medication.name_key))).scalars().all())
     # Level-1 packaging per existing name — the price-update target (release-
     # prep phase 5: the monthly price list refreshes via the same file format).
     existing_l1: dict[str, tuple[Any, Any, Decimal]] = {
@@ -140,7 +156,7 @@ async def seed_catalog(
         for r in (
             await session.execute(
                 select(
-                    Medication.trade_name,
+                    Medication.name_key,
                     Medication.id,
                     MedicationPackaging.id,
                     MedicationPackaging.selling_price,
@@ -245,7 +261,8 @@ async def seed_catalog(
         if not name:
             report.errors.append(f"row {lineno}: empty commercial_name_en")
             continue
-        if name in seen:
+        key = medication_name_key(name)
+        if key in seen:
             report.skipped_duplicate_in_file += 1
             continue
         try:
@@ -255,15 +272,15 @@ async def seed_catalog(
         except InvalidOperation:
             report.errors.append(f"row {lineno}: bad price {row.get('price_egp')!r}")
             continue
-        if name in existing:
+        if key in existing:
             if not update_prices:
                 report.skipped_existing += 1
                 continue
-            target = existing_l1.get(name)
+            target = existing_l1.get(key)
             if target is None:
                 report.errors.append(f"row {lineno}: {name} has no level-1 packaging to update")
                 continue
-            seen.add(name)
+            seen.add(key)
             updates.append(
                 {
                     "med_id": target[0],
@@ -275,11 +292,17 @@ async def seed_catalog(
             if len(updates) >= _BATCH:
                 await flush_updates()
             continue
-        seen.add(name)
+        seen.add(key)
+        report.flags_defaulted += 1
         pending.append(
             {
                 "med": {
                     "trade_name": name[:255],
+                    "name_key": key,
+                    # Fails closed: the dataset carries no prescription flag, so a
+                    # medication seeded from it is prescription-only until a person
+                    # says otherwise. Never derived from drug_class.
+                    "requires_prescription": True,
                     "trade_name_ar": (row.get("commercial_name_ar") or "").strip()[:255] or None,
                     "scientific_name": (row.get("scientific_name") or "").strip()[:255] or None,
                     "manufacturer": (row.get("manufacturer") or "").strip()[:255] or None,

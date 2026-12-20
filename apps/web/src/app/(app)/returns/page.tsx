@@ -14,8 +14,9 @@ import {
   Tabs,
 } from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
+import { ExchangePanel } from '@/components/exchange-panel';
 import {
   ApiRequestError,
   createReturn,
@@ -27,6 +28,7 @@ import {
   type ReturnableInvoice,
   type ReturnDetail,
 } from '@/lib/api';
+import { formatMoneyHalfEven } from '@/lib/format';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
@@ -37,7 +39,7 @@ const onErr = (e: unknown) => toast.error(t(`errors.${errCode(e)}`));
 const REFUND_METHODS: RefundMethod[] = ['cash', 'card', 'store_credit'];
 
 export default function ReturnsPage() {
-  const [tab, setTab] = useState<'create' | 'history'>('create');
+  const [tab, setTab] = useState<'create' | 'history' | 'exchange'>('create');
   const [branchId, setBranchId] = useState('');
 
   const branchesQuery = useQuery({ queryKey: ['inv-branches'], queryFn: listInventoryBranches });
@@ -79,12 +81,18 @@ export default function ReturnsPage() {
         onChange={setTab}
         items={[
           { value: 'create', label: t('returns.tab_create') },
+          { value: 'exchange', label: t('exchange.tab') },
           { value: 'history', label: t('returns.tab_history') },
         ]}
       />
 
       {tab === 'create' ? (
         <CreateReturnTab branchId={branchId} />
+      ) : tab === 'exchange' ? (
+        <ExchangePanel
+          branchId={branchId}
+          currency={branches.find((b) => b.id === branchId)?.currency_code ?? 'EGP'}
+        />
       ) : (
         <HistoryTab branchId={branchId} />
       )}
@@ -104,6 +112,11 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
   const [reason, setReason] = useState('');
   const [refundMethod, setRefundMethod] = useState<RefundMethod>('cash');
   const [created, setCreated] = useState<ReturnDetail | null>(null);
+
+  // Keyboard model for the counter: after a lookup the cursor lands on the
+  // first returnable line, Enter walks the lines and then opens the confirm.
+  // A one-line return is therefore lookup → Enter → qty → Enter → Enter.
+  const qtyRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const lookupMut = useMutation({
     mutationFn: () => lookupInvoiceForReturn(branchId, invoiceNumber.trim()),
@@ -142,6 +155,28 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
   });
 
   const totalQty = Object.values(quantities).reduce((sum, v) => sum + (Number(v) || 0), 0);
+
+  const returnableIds = (invoice?.lines ?? [])
+    .filter((l) => Number(l.returnable_qty) > 0)
+    .map((l) => l.invoice_item_id);
+  const firstReturnableId = returnableIds[0] ?? null;
+
+  // Focus the first line as soon as an invoice loads, so the cashier types the
+  // quantity without reaching for the mouse.
+  useEffect(() => {
+    if (!firstReturnableId) return;
+    qtyRefs.current[firstReturnableId]?.focus();
+  }, [firstReturnableId]);
+
+  const focusNextReturnable = (fromId: string) => {
+    const at = returnableIds.indexOf(fromId);
+    const next = returnableIds[at + 1];
+    if (next) {
+      qtyRefs.current[next]?.focus();
+      return;
+    }
+    if (totalQty > 0 && !createMut.isPending) setConfirmCreate(true);
+  };
   // Estimated credit-note total for the confirmation dialog (server total is
   // authoritative after creation — this is a display-only heads-up).
   const estTotal = Object.entries(quantities).reduce((sum, [itemId, q]) => {
@@ -247,6 +282,9 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
                           <td className="p-2 tabular-nums text-slate-800">{line.returnable_qty}</td>
                           <td className="p-2">
                             <Input
+                              ref={(el) => {
+                                qtyRefs.current[line.invoice_item_id] = el;
+                              }}
                               className="w-24"
                               inputMode="decimal"
                               disabled={!canReturn || max <= 0}
@@ -257,6 +295,12 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
                                   [line.invoice_item_id]: e.target.value,
                                 }))
                               }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  focusNextReturnable(line.invoice_item_id);
+                                }
+                              }}
                               placeholder="0"
                             />
                           </td>
@@ -317,7 +361,7 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
         }}
         pending={createMut.isPending}
         title={t('returns.create')}
-        message={t('confirm.create_return.body').replace('{total}', estTotal.toFixed(2))}
+        message={t('confirm.create_return.body').replace('{total}', formatMoneyHalfEven(estTotal))}
         confirmLabel={t('returns.create')}
         cancelLabel={t('users.cancel')}
       />

@@ -1,0 +1,82 @@
+{
+  "branch_manager": {
+    "/api/v1/mobile/alerts": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/alerts/summary": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/dashboard": {
+      "signals": [
+        "cards[].key=inventory_valuation"
+      ],
+      "status": 200
+    },
+    "/api/v1/mobile/expiry": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/inventory": {
+      "signals": [
+        "items[].valuation"
+      ],
+      "status": 200
+    },
+    "/api/v1/mobile/notifications": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/notifications/unread-count": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/overview": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/shortages": {
+      "signals": [],
+      "status": 200
+    }
+  },
+  "pharmacist": {
+    "/api/v1/mobile/alerts": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/alerts/summary": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/dashboard": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/expiry": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/inventory": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/notifications": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/notifications/unread-count": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/overview": {
+      "signals": [],
+      "status": 200
+    },
+    "/api/v1/mobile/shortages": {
+      "signals": [],
+      "status": 200
+    }
+  }
+}

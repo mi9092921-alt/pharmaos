@@ -77,7 +77,14 @@ function dateTimeFmt(): { date: Intl.DateTimeFormat; time: Intl.DateTimeFormat }
   let fmt = dateTimeFormatters.get(locale);
   if (!fmt) {
     fmt = {
-      date: new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }),
+      // Explicit long month, not dateStyle 'medium': ICU renders medium for
+      // Arabic as "09‏/12‏/2026", which a clerk reads as either 9 December or
+      // 12 September. "9 ديسمبر 2026" cannot be misread.
+      date: new Intl.DateTimeFormat(locale, {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
       time: new Intl.DateTimeFormat(locale, { timeStyle: 'short' }),
     };
     dateTimeFormatters.set(locale, fmt);
@@ -111,6 +118,17 @@ export function formatDateTime(value: string | Date): string {
 }
 
 /**
+ * A date with NO time part (an API DATE column such as expense_date) in the
+ * same long-month style as formatDateTime: "9 ديسمبر 2026". Accepts
+ * "YYYY-MM-DD" or a Date; an unparseable value renders as-is.
+ */
+export function formatDate(value: string | Date): string {
+  const d = value instanceof Date ? value : new Date(`${value}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return dateTimeFmt().date.format(d);
+}
+
+/**
  * Quantity-like DECIMAL strings rendered to humans: "240.000" → "240",
  * "12.500" → "12.5". Keeps integers tight in badges/alerts without touching
  * server money formatting.
@@ -120,4 +138,25 @@ export function formatQty(value: string | number | null | undefined): string {
   const raw = String(value).trim();
   if (raw === '' || !Number.isFinite(Number(raw))) return raw;
   return String(Number(raw));
+}
+
+/**
+ * Money formatted the way the SERVER rounds it.
+ *
+ * Python's `Decimal.quantize` defaults to ROUND_HALF_EVEN; JavaScript's
+ * `toFixed` rounds half AWAY from zero. They agree everywhere except an exact
+ * half piaster, where the screen quoted one piaster more than the refund the API
+ * actually computes (returns screen: half a box at 24.69 shows 12.35, the server
+ * refunds 12.34). Round in integer piasters, half to even, then format.
+ */
+export function formatMoneyHalfEven(value: number): string {
+  const piasters = value * 100;
+  const floor = Math.floor(piasters);
+  const rest = piasters - floor;
+  let rounded = floor;
+  if (rest > 0.5 + 1e-9) rounded = floor + 1;
+  else if (Math.abs(rest - 0.5) <= 1e-9) rounded = floor % 2 === 0 ? floor : floor + 1;
+  const sign = rounded < 0 ? '-' : '';
+  const abs = Math.abs(rounded);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }

@@ -217,7 +217,10 @@ async def test_redeem_points_discounts_sale(
     )
     assert invoice.discount_amount == Decimal("6.00")
     assert invoice.total == Decimal("54.00")
-    assert invoice.subtotal == Decimal("60.00")  # net stays gross-of-VAT (medicine exempt)
+    # The base is what the customer paid, not the pre-discount shelf price: the
+    # medicine is VAT-exempt here, so net == total and the invoice adds up.
+    assert invoice.subtotal == Decimal("54.00")
+    assert invoice.subtotal + invoice.tax_amount == invoice.total
 
     # Balance: 60 - 60 redeemed + 54 earned on the paid amount = 54.
     await db_session.refresh(customer)

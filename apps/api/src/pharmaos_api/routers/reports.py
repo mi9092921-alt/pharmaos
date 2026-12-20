@@ -14,10 +14,10 @@ P3-M4 — profit & loss: net revenue (invoices.subtotal net of VAT, minus
          credit notes), COGS from the unit cost frozen on each
          sale line, invoice_items.unit_cost (decision D3), gross margin per
          item/category/period, and operating net after expenses. Gated by
-         `reports.financial` (super_admin, branch_manager) — margins are
+         FINANCIAL_PERMISSION (super_admin, branch_manager) — margins are
          commercially sensitive pricing data, the same tier as reports.sales.
 P3-M5 — supplier performance (PO activity/value, approval→receipt lead time,
-         fill & full-supply rates) gated by `reports.financial` — purchasing
+         fill & full-supply rates) gated by FINANCIAL_PERMISSION — purchasing
          values are money data. Customer analytics (top spenders, simplified
          RFM, loyalty balances) gated by `reports.sales` — it derives entirely
          from the same invoices the sales reports already cover.
@@ -36,16 +36,19 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import require_permission
+from pharmaos_api.deps import get_current_user, require_permission
 from pharmaos_api.errors import success_envelope
+from pharmaos_api.models import User
+from pharmaos_api.routers.inventory import hide_cost_fields
 from pharmaos_api.services import inventory_service as inventory_svc
 from pharmaos_api.services import reporting_service as svc
+from pharmaos_api.services.financial_redaction import FINANCIAL_PERMISSION, can_see_financial
 
 router = APIRouter(prefix="/api/v1", tags=["reports"])
 
 _reports_sales = Depends(require_permission("reports.sales"))
 _reports_inventory = Depends(require_permission("reports.inventory"))
-_reports_financial = Depends(require_permission("reports.financial"))
+_reports_financial = Depends(require_permission(FINANCIAL_PERMISSION))
 _reports_export = Depends(require_permission("reports.export"))
 
 _GRANULARITY_PATTERN = "^(day|week|month|year)$"
@@ -259,8 +262,14 @@ async def inventory_valuation_report(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=inventory_svc.MAX_PAGE_SIZE),
     session: AsyncSession = Depends(get_session),
-    _: None = _reports_inventory,
+    _: None = _reports_financial,
 ) -> dict[str, object]:
+    """Per-SKU valuation (quantity x purchase price) — the whole report IS cost,
+    so the report itself requires the financial permission (decision D53).
+
+    Gated by FINANCIAL_PERMISSION rather than reports.inventory: a pharmacist
+    still reads stock levels, movement and expiry buckets, but not the capital
+    tied up in the shelves."""
     data = await inventory_svc.inventory_valuation_report(
         session, branch_id=branch_id, skip=skip, limit=limit
     )
@@ -292,9 +301,13 @@ async def inventory_expiry_waste_report(
     date_from: dt.date = Query(),
     date_to: dt.date = Query(),
     session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
     _: None = _reports_inventory,
 ) -> dict[str, object]:
+    """Expiry & waste analytics. Buckets and the forward trend are stock; the
+    waste/expired/locked figures are cost, so they are blanked for a caller
+    without the financial permission (decision D53)."""
     data = await inventory_svc.expiry_waste_report(
         session, branch_id=branch_id, date_from=date_from, date_to=date_to
     )
-    return success_envelope(data)
+    return success_envelope(hide_cost_fields(data, can_fin=await can_see_financial(session, actor)))

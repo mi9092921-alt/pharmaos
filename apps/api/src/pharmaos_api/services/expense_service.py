@@ -9,11 +9,10 @@ Notes:
   dedicated delete route (existing expenses keep a valid FK regardless).
 - currency_code is ALWAYS derived from the branch server-side (never trusted
   from client input) — same rule as sales_service/purchase_service.
-- No CLAUDE.md AUDITED_OPERATIONS entry exists for this domain (same
-  precedent as suppliers/customers/loyalty/purchase-orders), so expense
-  writes are NOT routed through audit_service — created_by/updated_by are
-  the accountability trail here, matching every other undocumented-audit
-  domain in this codebase.
+- Deleting an expense IS audited (`expense.deleted`): it is a money record, and
+  removing one lifts reported profit, so the trail cannot be a mutable
+  updated_by column alone. Creating and editing keep the created_by/updated_by
+  convention shared with suppliers/customers/purchase-orders.
 """
 
 import datetime as dt
@@ -24,9 +23,10 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Branch, Expense, ExpenseCategory, User
-from pharmaos_api.services import cashier_service
+from pharmaos_api.services import audit_service, cashier_service
 
 MAX_PAGE_SIZE = 100
 PAYMENT_METHODS = frozenset({"cash", "card", "bank_transfer"})
@@ -162,12 +162,22 @@ async def create_expense(
     # C5: a CASH expense taken from the drawer links to the actor's open session
     # (if any) so it reduces that session's expected cash. Card/bank-transfer
     # expenses never touch the drawer, so they carry no session link.
+    #
+    # Cash leaving the drawer is serialised through the same choke point as a
+    # pay-out (lock the session row, then check the live balance under it):
+    # without it a cash expense racing a refund or a movement could take the
+    # drawer below zero, and the shortage would surface as a phantom overage at
+    # close.
     cash_session_id: uuid.UUID | None = None
     if payment_method == "cash":
-        open_session = await cashier_service.get_open_session(
+        drawer = await cashier_service.lock_open_session(
             session, branch_id=branch_id, cashier_id=actor.id
         )
-        cash_session_id = open_session.id if open_session is not None else None
+        if drawer is not None:
+            await cashier_service.require_drawer_covers(
+                session, drawer=drawer, amount=amount, outflow="expense"
+            )
+            cash_session_id = drawer.id
 
     expense = Expense(
         branch_id=branch_id,
@@ -244,6 +254,20 @@ async def update_expense(
 async def delete_expense(session: AsyncSession, *, actor: User, expense: Expense) -> None:
     expense.is_deleted = True
     expense.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.EXPENSE_DELETED,
+        actor=actor,
+        branch_id=expense.branch_id,
+        entity_type="expense",
+        entity_id=expense.id,
+        metadata={
+            "amount": str(expense.amount),
+            "currency": expense.currency_code,
+            "expense_date": expense.expense_date.isoformat(),
+            "payment_method": expense.payment_method,
+        },
+    )
     await session.commit()
 
 

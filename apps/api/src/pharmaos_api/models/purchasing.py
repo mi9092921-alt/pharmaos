@@ -4,7 +4,17 @@ import datetime as dt
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Numeric, String, Text, text
+from sqlalchemy import (
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -94,3 +104,21 @@ class PurchaseItem(MandatoryColumnsMixin, Base):
     )
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+
+
+class PurchaseReceiptKey(MandatoryColumnsMixin, Base):
+    """One applied goods-in request, keyed by the client's idempotency key.
+
+    A double-click on Receive, or a retried request after a lost response, must
+    not receive the same goods twice: the key is written in the SAME transaction
+    as the receipt, and UNIQUE(purchase_order_id, key) turns the second attempt
+    into a no-op answer instead of a second batch and a second stock movement.
+    """
+
+    __tablename__ = "purchase_receipt_keys"
+    __table_args__ = (UniqueConstraint("purchase_order_id", "key", name="uq_purchase_receipt_key"),)
+
+    purchase_order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=False
+    )
+    key: Mapped[str] = mapped_column(String(80), nullable=False)

@@ -29,6 +29,8 @@ to fire from a source that does not exist):
                      evaluator wires in when the queue lands.
   backup_overdue   — evaluated from the filesystem: BACKUP_PATH in dev/test,
                      or the fixed production device backup directory.
+  disk_space_low   — free space on that backup volume (and the optional
+                     secondary destination) below health_service thresholds.
 """
 
 import dataclasses
@@ -45,7 +47,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Alert
-from pharmaos_api.services import backup_service, inventory_service, notification_service
+from pharmaos_api.services import (
+    backup_service,
+    health_service,
+    inventory_service,
+    notification_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +69,12 @@ _ALERT_RULES: dict[str, dict[str, str]] = {
     "tt_report_failed": {"severity": "critical", "entity_type": "branch"},
     "sync_failed": {"severity": "warning", "entity_type": "branch"},
     "backup_overdue": {"severity": "critical", "entity_type": "branch"},
+    # R-06: free space on the backup volume(s) below the health thresholds.
+    "disk_space_low": {"severity": "critical", "entity_type": "branch"},
+    # Wave 1 §2: a job that failed, a corrupt file or a missing second
+    # destination is a separate condition from "no backup in 36h" - each one
+    # needs its own message.
+    "backup_failed": {"severity": "critical", "entity_type": "branch"},
     "inventory_drift": {"severity": "critical", "entity_type": "medication"},
     # Shelf slots (M5): ONE aggregate per branch — a per-medication alert
     # would flood notifications on the first evaluation after rollout.
@@ -402,6 +415,102 @@ async def _eval_backup_overdue(session: AsyncSession, branch_id: uuid.UUID) -> l
     ]
 
 
+def _backup_health_snapshot() -> dict[str, object] | None:
+    """Backup subsystem verdict for the alert rules (None = not configured).
+
+    Shares backup_service.backup_health with the owner dashboard, so the alert
+    and the screen can never disagree about what is wrong.
+    """
+    if _configured_backup_dir() is None:
+        return None
+    from pharmaos_api.config import get_settings
+
+    settings = get_settings()
+    return backup_service.backup_health(
+        backup_dir=backup_service.default_backup_dir(),
+        secondary_dir=settings.backup_secondary_path,
+        min_free_bytes=int(settings.disk_free_min_bytes),
+        max_age_hours=float(settings.backup_max_age_hours),
+    )
+
+
+_BACKUP_FAILURE_CODES = frozenset(
+    {
+        "backup_job_failed",
+        "backup_never_run",
+        "backup_corrupt",
+        "secondary_missing",
+        "secondary_corrupt",
+        "secondary_stale",
+    }
+)
+
+
+async def _eval_backup_failed(session: AsyncSession, branch_id: uuid.UUID) -> list[Finding]:
+    """The backup job itself is unhealthy (failed, corrupt, or the second
+    destination is unreachable) — distinct from `backup_overdue`, which only
+    measures age."""
+    health = _backup_health_snapshot()
+    if health is None:
+        return []
+    raw_issues = health.get("issues")
+    issues = (
+        [i for i in raw_issues if isinstance(i, dict) and i.get("code") in _BACKUP_FAILURE_CODES]
+        if isinstance(raw_issues, list)
+        else []
+    )
+    if not issues:
+        return []
+    return [
+        Finding(
+            rule_key="backup_failed",
+            entity_type="branch",
+            entity_id=None,
+            params={
+                "codes": ",".join(str(i.get("code")) for i in issues),
+                "detail": "; ".join(str(i.get("detail") or "") for i in issues)[:400],
+            },
+            dedup_key="backup_failed",
+        )
+    ]
+
+
+async def _eval_disk_space_low(session: AsyncSession, branch_id: uuid.UUID) -> list[Finding]:
+    """Backup volume (and the optional secondary destination) nearly full.
+
+    Same inertness as backup_overdue: dev/test stays silent unless BACKUP_PATH
+    is explicit; production always measures the fixed device backup volume."""
+    primary = _configured_backup_dir()
+    if primary is None:
+        return []
+    from pharmaos_api.config import get_settings
+
+    findings: list[Finding] = []
+    seen: set[str] = set()
+    for role, path in (("primary", primary), ("secondary", get_settings().backup_secondary_path)):
+        if path is None:
+            continue
+        state = health_service.disk_state(Path(path))
+        if state is None or not state.is_low or state.path in seen:
+            continue
+        seen.add(state.path)
+        findings.append(
+            Finding(
+                rule_key="disk_space_low",
+                entity_type="branch",
+                entity_id=None,
+                params={
+                    "volume": role,
+                    "path": state.path,
+                    "free_gb": f"{state.free_bytes / 1024**3:.1f}",
+                    "free_percent": f"{state.free_percent:.1f}",
+                },
+                dedup_key=f"disk_space_low:{role}",
+            )
+        )
+    return findings
+
+
 async def _eval_inventory_drift(session: AsyncSession, branch_id: uuid.UUID) -> list[Finding]:
     """cached_quantity != SUM(active batches) — reuses the Phase-1 drift_check
     read model (boot_heal runs BEFORE alert evaluation, so a firing drift alert
@@ -498,6 +607,8 @@ _EVALUATORS = {
     "tt_report_failed": _eval_tt_report_failed,
     "sync_failed": _eval_sync_failed,
     "backup_overdue": _eval_backup_overdue,
+    "backup_failed": _eval_backup_failed,
+    "disk_space_low": _eval_disk_space_low,
     "inventory_drift": _eval_inventory_drift,
     "missing_location": _eval_missing_location,
     "stocktake_overdue": _eval_stocktake_overdue,

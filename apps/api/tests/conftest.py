@@ -91,6 +91,33 @@ def _isolated_keystore(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Non
         yield
 
 
+@pytest.fixture(autouse=True)
+def _reset_licence_high_water() -> None:
+    """The durable licence high-water mark lives in the data dir and NEVER
+    lowers (that is what stops a restore from un-expiring a licence), so one
+    test's future-dated licence would leave the next test looking at a rollback
+    and reporting tamper. Each test starts from a fresh device instead."""
+    from pharmaos_api.config import default_data_dir
+    from pharmaos_api.licensing import highwater
+
+    highwater.path(default_data_dir() / "pgdata").unlink(missing_ok=True)
+
+
+@pytest.fixture(autouse=True)
+def _reset_mobile_rate_limits() -> None:
+    """Every test starts with empty mobile rate-limit windows.
+
+    The limits are real per-IP windows (20 nonces/minute, ...) held in one process
+    for the whole session, so a suite that runs many mobile flows in one process
+    accumulates hits across files and starts answering 429 to a test that has done
+    nothing wrong. Resetting per test keeps the limits honest (the dedicated limit
+    tests still fill their own windows) and keeps the suite order-independent.
+    """
+    from pharmaos_api.services import mobile_limits
+
+    mobile_limits.limiter.clear()
+
+
 @pytest.fixture
 async def db_session() -> AsyncIterator[object]:
     from pharmaos_api.db import get_session_factory
