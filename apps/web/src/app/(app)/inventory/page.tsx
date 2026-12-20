@@ -6,6 +6,7 @@ import {
   Card,
   CardContent,
   ConfirmDialog,
+  DataTable,
   Input,
   Label,
   Modal,
@@ -261,47 +262,70 @@ function StockTab({
           ) : rows.length === 0 ? (
             <p className="py-6 text-center text-sm text-slate-500">{t('inventory.empty')}</p>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
-                  <th className="p-2 text-start">{t('inventory.medication')}</th>
-                  <th className="p-2 text-start">{t('inventory.on_hand')}</th>
-                  <th className="p-2 text-start">{t('inventory.reorder_point')}</th>
-                  <th className="p-2 text-start">{t('inventory.shelf')}</th>
-                  <th className="p-2 text-start">{t('inventory.price')}</th>
-                  <th className="p-2 text-start"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r: InventoryRow) => (
-                  <tr key={r.medication_id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">
-                      {r.trade_name_ar ?? r.trade_name}
-                      {r.low_stock && (
+            <DataTable
+              rows={rows}
+              getRowKey={(row) => row.medication_id}
+              empty={t('inventory.empty')}
+              columns={[
+                {
+                  key: 'medication',
+                  header: t('inventory.medication'),
+                  cell: (row) => (
+                    <span className="font-medium text-text">
+                      {row.trade_name_ar ?? row.trade_name}
+                      {row.low_stock && (
                         <Badge tone="warning" className="ms-2">
                           {t('inventory.low')}
                         </Badge>
                       )}
-                    </td>
-                    <td className="p-2 tabular-nums text-slate-800">{fmt(r.cached_quantity)}</td>
-                    <td className="p-2 tabular-nums text-slate-500">
-                      {r.reorder_point ? fmt(r.reorder_point) : '—'}
-                    </td>
-                    <td className="p-2 text-slate-500">
-                      {r.shelf_location ? (
-                        <Badge tone="neutral" className="tabular-nums">
-                          {r.shelf_location}
-                        </Badge>
-                      ) : (
-                        <span className="text-xs text-slate-400">{t('inventory.no_location')}</span>
-                      )}
-                    </td>
-                    <td className="p-2 tabular-nums text-slate-800">
-                      {r.selling_price !== null ? formatMoney(r.selling_price, currencyCode) : '—'}
-                    </td>
-                    <td className="flex flex-wrap justify-end gap-1 p-2">
+                    </span>
+                  ),
+                },
+                {
+                  key: 'on_hand',
+                  header: t('inventory.on_hand'),
+                  className: 'tabular-nums',
+                  cell: (row) => fmt(row.cached_quantity),
+                },
+                {
+                  key: 'reorder_point',
+                  header: t('inventory.reorder_point'),
+                  className: 'tabular-nums text-muted-text',
+                  cell: (row) => (row.reorder_point ? fmt(row.reorder_point) : '—'),
+                },
+                {
+                  key: 'shelf',
+                  header: t('inventory.shelf'),
+                  cell: (row) =>
+                    row.shelf_location ? (
+                      <Badge tone="neutral" className="tabular-nums">
+                        {row.shelf_location}
+                      </Badge>
+                    ) : (
+                      <span className="text-xs text-muted-text">{t('inventory.no_location')}</span>
+                    ),
+                },
+                ...(canSeeCost
+                  ? [
+                      {
+                        key: 'price',
+                        header: t('inventory.price'),
+                        className: 'tabular-nums',
+                        cell: (row: InventoryRow) =>
+                          row.selling_price !== null
+                            ? formatMoney(row.selling_price, currencyCode)
+                            : '—',
+                      },
+                    ]
+                  : []),
+                {
+                  key: 'actions',
+                  header: '',
+                  className: 'min-w-64',
+                  cell: (row) => (
+                    <div className="flex flex-wrap justify-end gap-1">
                       {canEdit && (
-                        <Button size="sm" variant="outline" onClick={() => setSettingsFor(r)}>
+                        <Button size="sm" variant="outline" onClick={() => setSettingsFor(row)}>
                           {t('inventory.stock_settings')}
                         </Button>
                       )}
@@ -315,7 +339,7 @@ function StockTab({
                                 branchId,
                                 kind: 'pharmacy',
                                 source: 'manual',
-                                medicationId: r.medication_id,
+                                medicationId: row.medication_id,
                               });
                               toast.success(t('shortages.added'));
                             } catch (e) {
@@ -331,18 +355,18 @@ function StockTab({
                         variant="ghost"
                         onClick={() =>
                           setBatchesFor({
-                            id: r.medication_id,
-                            name: r.trade_name_ar ?? r.trade_name,
+                            id: row.medication_id,
+                            name: row.trade_name_ar ?? row.trade_name,
                           })
                         }
                       >
                         {t('inventory.view_batches')}
                       </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  ),
+                },
+              ]}
+            />
           )}
         </CardContent>
       </Card>

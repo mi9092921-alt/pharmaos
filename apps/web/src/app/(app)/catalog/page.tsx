@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CardContent,
+  DataTable,
   Input,
   Label,
   PageHeader,
@@ -205,43 +206,59 @@ export default function CatalogPage() {
             isEmpty={meds.length === 0}
             emptyText={t('catalog.empty')}
           >
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
-                  <th className="p-2 text-start">{t('catalog.trade_name_ar')}</th>
-                  <th className="p-2 text-start">{t('catalog.trade_name')}</th>
-                  <th className="p-2 text-start">{t('catalog.scientific_name')}</th>
-                  <th className="p-2 text-start">{t('catalog.manufacturer')}</th>
-                  <th className="p-2 text-start"></th>
-                  <th className="p-2 text-start">{t('catalog.actions')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {meds.map((m) => (
-                  <tr key={m.id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">{m.trade_name_ar ?? '—'}</td>
-                    <td className="p-2 text-slate-700">{m.trade_name}</td>
-                    <td className="p-2 text-slate-600">{m.scientific_name ?? '—'}</td>
-                    <td className="p-2 text-slate-600">{m.manufacturer ?? '—'}</td>
-                    <td className="p-2">
-                      {m.controlled_substance && (
+            <DataTable
+              rows={meds}
+              getRowKey={(medication) => medication.id}
+              empty={t('catalog.empty')}
+              columns={[
+                {
+                  key: 'trade_name_ar',
+                  header: t('catalog.trade_name_ar'),
+                  cell: (medication) => (
+                    <span className="font-medium text-text">{medication.trade_name_ar ?? '—'}</span>
+                  ),
+                },
+                {
+                  key: 'trade_name',
+                  header: t('catalog.trade_name'),
+                  cell: (medication) => medication.trade_name,
+                },
+                {
+                  key: 'scientific_name',
+                  header: t('catalog.scientific_name'),
+                  cell: (medication) => medication.scientific_name ?? '—',
+                },
+                {
+                  key: 'manufacturer',
+                  header: t('catalog.manufacturer'),
+                  cell: (medication) => medication.manufacturer ?? '—',
+                },
+                {
+                  key: 'controls',
+                  header: '',
+                  cell: (medication) => (
+                    <div className="flex flex-wrap gap-1">
+                      {medication.controlled_substance && (
                         <Badge tone="danger">{t('catalog.controlled')}</Badge>
-                      )}{' '}
-                      {m.requires_prescription && (
+                      )}
+                      {medication.requires_prescription && (
                         <Badge tone="warning">{t('catalog.requires_prescription')}</Badge>
                       )}
-                    </td>
-                    <td className="p-2">
-                      {canEdit && (
-                        <Button size="sm" variant="outline" onClick={() => setEditId(m.id)}>
-                          {t('catalog.edit')}
-                        </Button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'actions',
+                  header: t('catalog.actions'),
+                  cell: (medication) =>
+                    canEdit ? (
+                      <Button size="sm" variant="outline" onClick={() => setEditId(medication.id)}>
+                        {t('catalog.edit')}
+                      </Button>
+                    ) : null,
+                },
+              ]}
+            />
           </QueryState>
           <div className="flex items-center justify-between pt-3 text-sm text-slate-600">
             <span>{t('catalog.showing_first').replace('{n}', String(PAGE_SIZE))}</span>

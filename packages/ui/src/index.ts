@@ -18,6 +18,7 @@ export { Stat, type StatProps } from './stat';
 export { EmptyState, type EmptyStateProps } from './empty-state';
 export { Ltr } from './ltr';
 export { OverflowFades } from './overflow-fade';
+export { DataTable, type DataTableColumn, type DataTableProps } from './data-table';
 export {
   DateFormatHint,
   DateInput,
