@@ -55,7 +55,12 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
   },
   {
     file: 'components/sidebar.tsx',
-    expr: 'title',
+    expr: 'group.labelKey',
+    namespace: 'nav.',
+  },
+  {
+    file: 'components/command-palette.tsx',
+    expr: 'item.labelKey',
     namespace: 'nav.',
   },
   {
