@@ -14,6 +14,8 @@ import {
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
 import { useOnline } from '@/lib/use-online';
+import { CommandPaletteMount } from './command-palette-mount';
+import { ThemeToggle } from './theme-toggle';
 
 /** Polls every branch's newest rows and fires an OS toast (Notification API —
  * native on the Electron desktop shell, permission-gated in browsers) for NEW
@@ -110,6 +112,23 @@ export function Topbar() {
         </Badge>
 
         <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }))
+            }
+            className="hidden h-9 min-w-44 items-center justify-between gap-3 rounded-[var(--radius-md)] border border-border bg-surface-elevated px-3 text-xs text-muted-text shadow-xs hover:border-primary-500 sm:flex"
+            aria-label={t('command.open')}
+          >
+            <span className="flex items-center gap-2">
+              <Icon name="search" size={15} />
+              {t('command.open')}
+            </span>
+            <kbd className="rounded border border-border px-1.5 py-0.5 font-mono text-[10px]">
+              Ctrl K
+            </kbd>
+          </button>
+          <ThemeToggle />
           {canNotifications && (
             <button
               type="button"
@@ -135,6 +154,7 @@ export function Topbar() {
           </Button>
         </div>
       </header>
+      <CommandPaletteMount />
       <ConfirmDialog
         open={confirmLogout}
         onClose={() => setConfirmLogout(false)}
