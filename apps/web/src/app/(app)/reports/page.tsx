@@ -1,7 +1,7 @@
 'use client';
 
 import { canSeeFinancial } from '@pharmaos/shared';
-import { Badge, Card, CardContent, Label, Select, Spinner, Tabs } from '@pharmaos/ui';
+import { Badge, Card, CardContent, Label, PageHeader, Select, Spinner, Tabs } from '@pharmaos/ui';
 
 import { DateInput } from '@/components/date-input';
 import { useQuery } from '@tanstack/react-query';
@@ -144,19 +144,21 @@ export default function ReportsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('reports.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('reports.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('reports.title')}
+        actions={
+          <div className="flex items-center gap-2">
+            <Label className="text-xs">{t('reports.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+      />
 
       <Tabs
         value={tab}

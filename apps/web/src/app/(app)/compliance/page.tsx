@@ -1,7 +1,7 @@
 'use client';
 
 import { Tabs } from '@pharmaos/ui';
-import { Badge, Button, Card, CardContent, Label, Select, Spinner } from '@pharmaos/ui';
+import { Badge, Button, Card, CardContent, Label, PageHeader, Select, Spinner } from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
@@ -62,19 +62,21 @@ export default function CompliancePage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('compliance.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('inventory.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('compliance.title')}
+        actions={
+          <div className="flex items-center gap-2">
+            <Label className="text-xs">{t('inventory.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+      />
 
       <p className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
         {t('compliance.simulator_note')}

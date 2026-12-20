@@ -11,6 +11,7 @@
 - Added guarded internal `/design` preview for tokens, themes, reusable components, state badges, and RTL/LTR numeric isolation.
 - Added a route-backed workspace tab strip with session persistence, a ten-tab cap, multiple independent POS URLs, close navigation, and a confirmation path for tabs marked dirty.
 - Made the root formatter gate Windows-safe by excluding generated/local directories from broad Prettier scans.
+- Migrated the primary operational screens to the shared `PageHeader`: POS, Catalog, Inventory, Reports, Returns, Cashier, Compliance, and Users. Existing branch selectors, permission checks, actions, and API calls were preserved.
 
 ## 2. New screens
 
@@ -22,6 +23,7 @@ No new operational screen was declared complete without a proven API contract.
 
 - Authenticated application shell, sidebar navigation, and topbar utility area.
 - Workspace tab strip is part of the shell; it tracks route identity only until a screen opts into dirty-state/state preservation.
+- Consistent page-header/action layout across the main operational screen family.
 - Existing pages consume the shared token layer through global semantic aliases while they migrate away from raw slate/white values.
 
 ## 4. Shared components
@@ -59,6 +61,13 @@ None. Existing `searchMedications` and `listCustomers` endpoints are reused; no 
 - `apps/web/src/lib/pos-workspace.ts`
 - `apps/web/src/lib/pos-workspace.test.ts`
 - `apps/web/src/app/(app)/pos/page.tsx`
+- `apps/web/src/app/(app)/catalog/page.tsx`
+- `apps/web/src/app/(app)/inventory/page.tsx`
+- `apps/web/src/app/(app)/reports/page.tsx`
+- `apps/web/src/app/(app)/returns/page.tsx`
+- `apps/web/src/app/(app)/cashier/page.tsx`
+- `apps/web/src/app/(app)/compliance/page.tsx`
+- `apps/web/src/app/(app)/users/page.tsx`
 - `apps/web/src/lib/i18n.ts`
 - `packages/ui/src/{field,search-field,page-header,stat,empty-state,ltr,overflow-fade,index,icon}.tsx`
 - `docs/design/feature-adoption-matrix.md`

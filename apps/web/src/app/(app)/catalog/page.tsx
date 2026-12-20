@@ -1,6 +1,17 @@
 'use client';
 
-import { Badge, Button, Card, CardContent, Input, Label, QueryState, Select } from '@pharmaos/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Label,
+  PageHeader,
+  QueryState,
+  SearchField,
+  Select,
+} from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -77,48 +88,50 @@ export default function CatalogPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('catalog.title')}</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          {/* استيراد/تصدير — تظهران لمالك النظام فقط عبر catalog.import/export */}
-          {canExport && (
-            <>
-              <Select
-                className="h-9 w-52"
-                value={exportBranch}
-                onChange={(e) => setExportBranch(e.target.value)}
-                aria-label={t('catalog.export_branch')}
-              >
-                <option value="">{t('catalog.export_all')}</option>
-                {exportBranches.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
-              <a
-                href={catalogExportUrl(exportBranch || undefined)}
-                className={
-                  'rounded-[var(--radius-md)] border border-border px-3 py-2 text-sm font-medium ' +
-                  'text-primary-600 hover:bg-primary-50'
-                }
-              >
-                {t('catalog.export')} ↓
-              </a>
-            </>
-          )}
-          {canImport && (
-            <Button variant="outline" onClick={() => setShowImport(true)}>
-              {t('catalog.import')}
-            </Button>
-          )}
-          {canAdd && (
-            <Button onClick={() => setShowForm((v) => !v)}>
-              {showForm ? t('users.cancel') : t('catalog.add')}
-            </Button>
-          )}
-        </div>
-      </div>
+      <PageHeader
+        title={t('catalog.title')}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {/* استيراد/تصدير — تظهران لمالك النظام فقط عبر catalog.import/export */}
+            {canExport && (
+              <>
+                <Select
+                  className="h-9 w-52"
+                  value={exportBranch}
+                  onChange={(e) => setExportBranch(e.target.value)}
+                  aria-label={t('catalog.export_branch')}
+                >
+                  <option value="">{t('catalog.export_all')}</option>
+                  {exportBranches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </Select>
+                <a
+                  href={catalogExportUrl(exportBranch || undefined)}
+                  className={
+                    'rounded-[var(--radius-md)] border border-border px-3 py-2 text-sm font-medium ' +
+                    'text-primary-600 hover:bg-primary-50'
+                  }
+                >
+                  {t('catalog.export')} ↓
+                </a>
+              </>
+            )}
+            {canImport && (
+              <Button variant="outline" onClick={() => setShowImport(true)}>
+                {t('catalog.import')}
+              </Button>
+            )}
+            {canAdd && (
+              <Button onClick={() => setShowForm((v) => !v)}>
+                {showForm ? t('users.cancel') : t('catalog.add')}
+              </Button>
+            )}
+          </div>
+        }
+      />
       {canExport && exportBranches.length === 0 && (
         <p className="text-xs text-slate-500">{t('catalog.export_no_branch')}</p>
       )}
@@ -131,10 +144,15 @@ export default function CatalogPage() {
           setPage(0);
         }}
       >
-        <Input
+        <SearchField
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('catalog.search')}
+          onClear={() => {
+            setSearch('');
+            setQuery('');
+            setPage(0);
+          }}
           autoFocus
         />
       </form>

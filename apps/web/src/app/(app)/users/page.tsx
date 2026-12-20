@@ -10,6 +10,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
 } from '@pharmaos/ui';
@@ -122,12 +123,14 @@ export default function UsersPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-900">{t('users.title')}</h1>
-        <Button onClick={() => setShowForm((v) => !v)}>
-          {showForm ? t('users.cancel') : t('users.add')}
-        </Button>
-      </div>
+      <PageHeader
+        title={t('users.title')}
+        actions={
+          <Button onClick={() => setShowForm((v) => !v)}>
+            {showForm ? t('users.cancel') : t('users.add')}
+          </Button>
+        }
+      />
 
       {showForm && (
         <Card>
