@@ -1,10 +1,11 @@
 'use client';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 
 import { setI18nLocale } from '@/lib/i18n';
 import { useLocaleStore } from '@/lib/locale-store';
+import { useThemeStore } from '@/lib/theme-store';
 
 export function Providers({
   initialLocale,
@@ -40,6 +41,10 @@ export function Providers({
   // t() call re-evaluates without touching its call site. Local state (open
   // forms, the POS cart) is lost by design; the [ع|EN] toggle confirms first.
   const locale = useLocaleStore((s) => s.locale);
+  const initTheme = useThemeStore((s) => s.init);
+  useEffect(() => {
+    initTheme();
+  }, [initTheme]);
   return (
     <QueryClientProvider client={queryClient}>
       <Fragment key={locale}>{children}</Fragment>

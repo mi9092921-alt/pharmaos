@@ -27,6 +27,11 @@ import {
   TriangleAlert,
   UserRound,
   Users,
+  Palette,
+  Menu,
+  Search,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import * as React from 'react';
 
@@ -64,6 +69,11 @@ export const ICONS = {
   // can find "is my system healthy?" without reading the menu twice.
   health: Activity,
   about: ShieldCheck,
+  palette: Palette,
+  menu: Menu,
+  search: Search,
+  sun: Sun,
+  moon: Moon,
   logout: LogOut,
   bell: Bell,
   tone_success: CheckCircle2,

@@ -23,6 +23,19 @@
 
   /* Danger — Out of Stock / Expired */
   --danger: #dc2626;
+  --info: #0284c7;
+  --focus: #2563eb;
+
+  /* Semantic surfaces — components consume these names, not raw colours. */
+  --background: #f1f5f9;
+  --surface-elevated: #ffffff;
+  --text: #0f172a;
+  --muted-text: #64748b;
+  --disabled: #94a3b8;
+  --success-soft: #f0fdf4;
+  --warning-soft: #fffbeb;
+  --danger-soft: #fef2f2;
+  --info-soft: #f0f9ff;
 
   /* Neutral */
   --surface: #f8fafc;
@@ -47,6 +60,31 @@
   --control-h-lg: 3rem;
 }
 
+/* Dark mode is opt-in on the document so the preference can persist locally
+   without changing the server/API contract. */
+html[data-theme='dark'] {
+  --primary-50: #172554;
+  --primary-500: #60a5fa;
+  --primary-600: #3b82f6;
+  --primary-700: #93c5fd;
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #38bdf8;
+  --focus: #60a5fa;
+  --background: #0f172a;
+  --surface: #111827;
+  --surface-elevated: #1e293b;
+  --border: #334155;
+  --text: #f8fafc;
+  --muted-text: #94a3b8;
+  --disabled: #64748b;
+  --success-soft: #052e16;
+  --warning-soft: #451a03;
+  --danger-soft: #450a0a;
+  --info-soft: #082f49;
+}
+
 @theme inline {
   --color-primary-50: var(--primary-50);
   --color-primary-500: var(--primary-500);
@@ -55,8 +93,19 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-focus: var(--focus);
+  --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
   --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted-text: var(--muted-text);
+  --color-disabled: var(--disabled);
+  --color-success-soft: var(--success-soft);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger-soft: var(--danger-soft);
+  --color-info-soft: var(--info-soft);
   --font-arabic: var(--font-arabic);
   --font-numbers: var(--font-numbers);
   --radius-sm: var(--radius-sm);
@@ -74,8 +123,27 @@ html[lang='en'] {
 }
 
 body {
-  background-color: var(--surface);
-  color: #0f172a;
+  background-color: var(--background);
+  color: var(--text);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+/* Explicit utility aliases keep legacy pages visually aligned with the new
+   semantic palette while they migrate away from slate/white literals. */
+.bg-white {
+  background-color: var(--surface-elevated) !important;
+}
+.text-slate-900,
+.text-slate-800 {
+  color: var(--text) !important;
+}
+.text-slate-700,
+.text-slate-600,
+.text-slate-500,
+.text-slate-400 {
+  color: var(--muted-text) !important;
 }
 
 /* Core action button styles & design token guarantees */
