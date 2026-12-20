@@ -16,6 +16,7 @@ import { t } from '@/lib/i18n';
 import { useOnline } from '@/lib/use-online';
 import { CommandPaletteMount } from './command-palette-mount';
 import { ThemeToggle } from './theme-toggle';
+import { TabBar } from './tab-bar';
 
 /** Polls every branch's newest rows and fires an OS toast (Notification API —
  * native on the Electron desktop shell, permission-gated in browsers) for NEW
@@ -154,6 +155,7 @@ export function Topbar() {
           </Button>
         </div>
       </header>
+      <TabBar />
       <CommandPaletteMount />
       <ConfirmDialog
         open={confirmLogout}

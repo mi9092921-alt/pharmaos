@@ -64,6 +64,11 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
     namespace: 'nav.',
   },
   {
+    file: 'components/tab-bar.tsx',
+    expr: 'labelKey',
+    namespace: 'nav.',
+  },
+  {
     file: 'app/(app)/shortages/page.tsx',
     expr: 's.reason_key',
     namespace: 'shortages.substitute_reason_',

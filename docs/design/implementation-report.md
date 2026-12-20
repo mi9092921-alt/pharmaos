@@ -9,6 +9,7 @@
 - Added responsive navigation: desktop sidebar plus a small-screen drawer with focusable controls and real routes only.
 - Added Ctrl/Cmd+K quick search with permission-filtered navigation and debounced catalog/customer sources backed by existing API functions.
 - Added guarded internal `/design` preview for tokens, themes, reusable components, state badges, and RTL/LTR numeric isolation.
+- Added a route-backed workspace tab strip with session persistence, an eight-tab cap, unique route tabs, close navigation, and a confirmation path for tabs marked dirty.
 
 ## 2. New screens
 
@@ -19,6 +20,7 @@ No new operational screen was declared complete without a proven API contract.
 ## 3. Redesigned screens
 
 - Authenticated application shell, sidebar navigation, and topbar utility area.
+- Workspace tab strip is part of the shell; it tracks route identity only until a screen opts into dirty-state/state preservation.
 - Existing pages consume the shared token layer through global semantic aliases while they migrate away from raw slate/white values.
 
 ## 4. Shared components
@@ -31,6 +33,7 @@ See `packages/ui/src/index.ts` and the added component files under `packages/ui/
 - Permission filtering is applied at navigation and route-preview UX boundaries only; backend authorization remains the source of truth.
 - Command search uses existing API functions and `Promise.allSettled` so partial source failures preserve usable results.
 - Theme preference is a local UI preference and does not affect offline/API contracts.
+- Workspace tabs are session UI state only; they do not claim independent per-tab screen state.
 - Domain workflows remain incremental because financial, inventory, branch-isolation, and audit features need contract-level verification before visual changes.
 
 ## 6. API/database changes
@@ -47,8 +50,11 @@ None. Existing `searchMedications` and `listCustomers` endpoints are reused; no 
 - `apps/web/src/components/command-palette.tsx`
 - `apps/web/src/components/command-palette-mount.tsx`
 - `apps/web/src/components/theme-toggle.tsx`
+- `apps/web/src/components/tab-bar.tsx`
 - `apps/web/src/lib/nav.ts`
 - `apps/web/src/lib/theme-store.ts`
+- `apps/web/src/lib/tabs-store.ts`
+- `apps/web/src/lib/tabs-store.test.ts`
 - `apps/web/src/lib/i18n.ts`
 - `packages/ui/src/{field,search-field,page-header,stat,empty-state,ltr,overflow-fade,index,icon}.tsx`
 - `docs/design/feature-adoption-matrix.md`
@@ -57,12 +63,16 @@ None. Existing `searchMedications` and `listCustomers` endpoints are reused; no 
 ## 8. Verification
 
 - `pnpm --filter @pharmaos/ui typecheck` — PASS.
-- `pnpm --filter @pharmaos/web typecheck` — NOT PASS because of pre-existing workspace issues: missing `qrcode` and `vitest` module/type declarations, plus an existing implicit-any error in `apps/web/src/app/(app)/devices/page.tsx`.
-- Full lint/build/test/visual regression — not run to completion in this slice; see below.
+- `pnpm --filter @pharmaos/ui test` — PASS (`11/11`).
+- `pnpm --filter @pharmaos/web typecheck` — PASS.
+- `pnpm --filter @pharmaos/web test` — PASS (`49/49` before the tab-store addition; focused tab-store suite `3/3`).
+- `pnpm --filter @pharmaos/web lint` — PASS.
+- `pnpm --filter @pharmaos/web check:i18n` — PASS.
+- `pnpm --filter @pharmaos/web build` — PASS; Next generated all 29 routes, including `/design`.
 
 ## 9. Not run / blocked
 
-- Full root gates (`format:check`, `lint`, `typecheck`, `check:i18n`, `test`, `build`) remain to be run after the workspace dependency/type baseline is repaired.
+- Full root gates remain to be run; the web and UI package gates now pass after restoring the lockfile-backed dependency tree.
 - Browser screenshots at 1440×900, 1024×768, 768×1024, and 390×844 were not captured in this environment.
 - Backend, database, Windows, Electron, LAN, and printer gates were not changed or rerun.
 
@@ -70,7 +80,7 @@ None. Existing `searchMedications` and `listCustomers` endpoints are reused; no 
 
 - Existing pages still contain legacy raw utility colors; semantic aliases keep them coherent, but a page-by-page migration is still needed for complete dark-mode fidelity.
 - The palette searches catalog medications and customers; POS search needs a verified active-branch selection contract before adding a branch-scoped query.
-- The responsive drawer is implemented, but visual capture and screen-reader regression checks remain pending.
+- The responsive drawer and tab strip are implemented, but visual capture and screen-reader regression checks remain pending.
 
 ## 11. Deferred features
 
