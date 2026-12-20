@@ -10,6 +10,7 @@
 - Added Ctrl/Cmd+K quick search with permission-filtered navigation and debounced catalog/customer sources backed by existing API functions.
 - Added guarded internal `/design` preview for tokens, themes, reusable components, state badges, and RTL/LTR numeric isolation.
 - Added a route-backed workspace tab strip with session persistence, an eight-tab cap, unique route tabs, close navigation, and a confirmation path for tabs marked dirty.
+- Made the root formatter gate Windows-safe by excluding generated/local directories from broad Prettier scans.
 
 ## 2. New screens
 
@@ -59,10 +60,17 @@ None. Existing `searchMedications` and `listCustomers` endpoints are reused; no 
 - `packages/ui/src/{field,search-field,page-header,stat,empty-state,ltr,overflow-fade,index,icon}.tsx`
 - `docs/design/feature-adoption-matrix.md`
 - `docs/design/implementation-report.md`
+- `.prettierignore`
+- `package.json`
 
 ## 8. Verification
 
 - `pnpm --filter @pharmaos/ui typecheck` — PASS.
+- `pnpm format:check` — PASS.
+- `pnpm lint` — PASS.
+- `pnpm typecheck` — PASS.
+- `pnpm check:i18n` — PASS.
+- `pnpm test` — PASS (`11` UI tests + `52` web tests).
 - `pnpm --filter @pharmaos/ui test` — PASS (`11/11`).
 - `pnpm --filter @pharmaos/web typecheck` — PASS.
 - `pnpm --filter @pharmaos/web test` — PASS (`49/49` before the tab-store addition; focused tab-store suite `3/3`).
@@ -72,7 +80,7 @@ None. Existing `searchMedications` and `listCustomers` endpoints are reused; no 
 
 ## 9. Not run / blocked
 
-- Full root gates remain to be run; the web and UI package gates now pass after restoring the lockfile-backed dependency tree.
+- Root build was not rerun after the final shell commit; the web production build passed immediately before the formatter-only commit and generated all 29 web routes.
 - Browser screenshots at 1440×900, 1024×768, 768×1024, and 390×844 were not captured in this environment.
 - Backend, database, Windows, Electron, LAN, and printer gates were not changed or rerun.
 
