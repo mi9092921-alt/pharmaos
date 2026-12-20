@@ -15,8 +15,8 @@
     "typecheck": "turbo run typecheck",
     "check:i18n": "turbo run check:i18n",
     "test": "turbo run test",
-    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\"",
-    "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\"",
+    "format": "prettier --write \"apps/web/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"apps/desktop/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"apps/mobile/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"packages/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"docs/design/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\"",
+    "format:check": "prettier --check \"apps/web/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"apps/desktop/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"apps/mobile/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"packages/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"docs/design/**/*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\" \"*.{ts,tsx,js,jsx,mjs,cjs,json,md,yml,yaml,css}\"",
     "prepare": "husky"
   },
   "devDependencies": {
