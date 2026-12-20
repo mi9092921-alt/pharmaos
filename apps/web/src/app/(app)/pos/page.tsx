@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import Image from 'next/image';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 
 import { DdiConfirmModal } from '@/components/ddi-confirm-modal';
 import { DiscountApprovalModal } from '@/components/discount-approval-modal';
@@ -60,6 +61,8 @@ import { clearSaleIdempotencyKey, saleIdempotencyKey } from '@/lib/sale-idempote
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
+import { posWorkspaceHref, readPosWorkspace, writePosWorkspace } from '@/lib/pos-workspace';
+import { useTabsStore } from '@/lib/tabs-store';
 
 const errCode = (e: unknown) => (e instanceof ApiRequestError ? e.code : 'E-SYS-001');
 
@@ -188,11 +191,21 @@ function computeStockIssues(
  * has a key: ↑↓ select · +/− quantity · F6 cycle unit · Delete remove · F4 pay.
  */
 export default function PosPage() {
+  const workspace = useSearchParams().get('workspace') ?? 'default';
+  return <PosWorkspace key={workspace} workspace={workspace} />;
+}
+
+/** Each workspace URL gets its own mounted POS instance. The shell owns tab
+ * identity; the POS page owns the operational state for that identity. */
+function PosWorkspace({ workspace }: { workspace: string }) {
+  const workspaceHref = posWorkspaceHref(workspace);
+  const ensureTab = useTabsStore((state) => state.ensure);
+  const setTabDirty = useTabsStore((state) => state.setDirty);
   const qc = useQueryClient();
   const scanRef = useRef<HTMLInputElement>(null);
 
   const [branchId, setBranchId] = useState('');
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [cart, setCart] = useState<CartLine[]>(() => readPosWorkspace<CartLine>(workspace));
   const [sel, setSel] = useState(0);
   const [scanVal, setScanVal] = useState('');
   const [askOpen, setAskOpen] = useState(false);
@@ -229,6 +242,12 @@ export default function PosPage() {
   // The parked cart this POS is currently working on. It stays `parked` on the
   // server until the sale completes, so an abandoned cart never disappears.
   const [resumedFrom, setResumedFrom] = useState<ParkedSale | null>(null);
+
+  useEffect(() => {
+    ensureTab(workspaceHref);
+    writePosWorkspace(workspace, cart);
+    setTabDirty(workspaceHref, cart.length > 0);
+  }, [cart, ensureTab, setTabDirty, workspace, workspaceHref]);
 
   useEffect(() => {
     if (!branchId || cart.length === 0) return;

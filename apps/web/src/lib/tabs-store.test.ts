@@ -2,8 +2,8 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { MAX_TABS, useTabsStore } from './tabs-store';
 import { NAV_ITEMS } from './nav';
+import { MAX_TABS, useTabsStore } from './tabs-store';
 
 describe('workspace tabs', () => {
   beforeEach(() => {
@@ -17,19 +17,29 @@ describe('workspace tabs', () => {
       JSON.stringify([{ href: '/pos', dirty: true }, { href: '/design' }, { href: '/missing' }]),
     );
     useTabsStore.getState().hydrate();
-    expect(useTabsStore.getState().tabs).toEqual([{ href: '/pos', dirty: true }]);
+    expect(useTabsStore.getState().tabs).toHaveLength(1);
+    expect(useTabsStore.getState().tabs[0]).toMatchObject({ href: '/pos', dirty: true });
   });
 
-  it('keeps one tab per route and trims the oldest tab at the cap', () => {
+  it('trims the oldest route at the ten-tab cap', () => {
     const routes = NAV_ITEMS.filter((item) => item.ready && !item.internalOnly).map(
       (item) => item.href,
     );
     routes.slice(0, MAX_TABS + 2).forEach((href) => useTabsStore.getState().ensure(href));
-    useTabsStore.getState().ensure('/pos');
-    useTabsStore.getState().ensure('/pos');
     const tabs = useTabsStore.getState().tabs;
     expect(tabs).toHaveLength(MAX_TABS);
-    expect(tabs.filter((tab) => tab.href === '/pos')).toHaveLength(1);
+  });
+
+  it('opens multiple independent POS route instances', () => {
+    useTabsStore.getState().ensure('/pos');
+    const first = useTabsStore.getState().openPos();
+    const second = useTabsStore.getState().openPos();
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
+    expect(first).not.toBe(second);
+    expect(
+      useTabsStore.getState().tabs.filter((tab) => tab.href.startsWith('/pos?workspace=')).length,
+    ).toBe(2);
   });
 
   it('removes a route without affecting the remaining workspace', () => {

@@ -5,18 +5,34 @@ import { create } from 'zustand';
 import { NAV_ITEMS } from './nav';
 
 export interface WorkspaceTab {
+  id: string;
   href: string;
   dirty: boolean;
 }
 
 const STORAGE_KEY = 'pharmaos_workspace_tabs';
-const MAX_TABS = 8;
+const MAX_TABS = 10;
 
 function validHref(href: unknown): href is string {
-  return (
-    typeof href === 'string' &&
-    NAV_ITEMS.some((item) => item.href === href && item.ready && !item.internalOnly)
-  );
+  if (typeof href !== 'string') return false;
+  let url: URL;
+  try {
+    url = new URL(href, 'http://pharmaos.local');
+  } catch {
+    return false;
+  }
+  const item = NAV_ITEMS.find((candidate) => candidate.href === url.pathname);
+  if (!item || !item.ready || item.internalOnly) return false;
+  if (url.pathname === '/pos') {
+    const workspace = url.searchParams.get('workspace');
+    return workspace === null || /^[a-z0-9-]{8,80}$/i.test(workspace);
+  }
+  return url.search.length === 0;
+}
+
+function createTabId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function readTabs(): WorkspaceTab[] {
@@ -25,10 +41,14 @@ function readTabs(): WorkspaceTab[] {
     const value: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? '[]');
     if (!Array.isArray(value)) return [];
     return value
-      .filter((tab): tab is WorkspaceTab => {
+      .filter((tab): tab is Partial<WorkspaceTab> => {
         return typeof tab === 'object' && tab !== null && validHref((tab as WorkspaceTab).href);
       })
-      .map((tab) => ({ href: tab.href, dirty: tab.dirty === true }))
+      .map((tab) => ({
+        id: typeof tab.id === 'string' && tab.id.length > 0 ? tab.id : createTabId(),
+        href: tab.href as string,
+        dirty: tab.dirty === true,
+      }))
       .slice(-MAX_TABS);
   } catch {
     return [];
@@ -45,6 +65,7 @@ interface TabsState {
   hydrated: boolean;
   hydrate: () => void;
   ensure: (href: string) => void;
+  openPos: () => string | null;
   close: (href: string) => void;
   setDirty: (href: string, dirty: boolean) => void;
 }
@@ -61,10 +82,18 @@ export const useTabsStore = create<TabsState>((set, get) => ({
     if (!validHref(href)) return;
     const current = get().tabs;
     if (current.some((tab) => tab.href === href)) return;
-    const next = [...current, { href, dirty: false }];
+    const next = [...current, { id: createTabId(), href, dirty: false }];
     const trimmed = next.length > MAX_TABS ? next.slice(next.length - MAX_TABS) : next;
     persist(trimmed);
     set({ tabs: trimmed });
+  },
+  openPos: () => {
+    if (get().tabs.length >= MAX_TABS) return null;
+    const href = `/pos?workspace=${createTabId()}`;
+    const next = [...get().tabs, { id: createTabId(), href, dirty: false }];
+    persist(next);
+    set({ tabs: next });
+    return href;
   },
   close: (href) => {
     const next = get().tabs.filter((tab) => tab.href !== href);

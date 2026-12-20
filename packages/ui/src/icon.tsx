@@ -33,6 +33,7 @@ import {
   Sun,
   Moon,
   X,
+  Plus,
 } from 'lucide-react';
 import * as React from 'react';
 
@@ -76,6 +77,7 @@ export const ICONS = {
   sun: Sun,
   moon: Moon,
   x: X,
+  plus: Plus,
   logout: LogOut,
   bell: Bell,
   tone_success: CheckCircle2,

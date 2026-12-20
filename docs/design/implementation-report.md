@@ -9,7 +9,7 @@
 - Added responsive navigation: desktop sidebar plus a small-screen drawer with focusable controls and real routes only.
 - Added Ctrl/Cmd+K quick search with permission-filtered navigation and debounced catalog/customer sources backed by existing API functions.
 - Added guarded internal `/design` preview for tokens, themes, reusable components, state badges, and RTL/LTR numeric isolation.
-- Added a route-backed workspace tab strip with session persistence, an eight-tab cap, unique route tabs, close navigation, and a confirmation path for tabs marked dirty.
+- Added a route-backed workspace tab strip with session persistence, a ten-tab cap, multiple independent POS URLs, close navigation, and a confirmation path for tabs marked dirty.
 - Made the root formatter gate Windows-safe by excluding generated/local directories from broad Prettier scans.
 
 ## 2. New screens
@@ -56,6 +56,9 @@ None. Existing `searchMedications` and `listCustomers` endpoints are reused; no 
 - `apps/web/src/lib/theme-store.ts`
 - `apps/web/src/lib/tabs-store.ts`
 - `apps/web/src/lib/tabs-store.test.ts`
+- `apps/web/src/lib/pos-workspace.ts`
+- `apps/web/src/lib/pos-workspace.test.ts`
+- `apps/web/src/app/(app)/pos/page.tsx`
 - `apps/web/src/lib/i18n.ts`
 - `packages/ui/src/{field,search-field,page-header,stat,empty-state,ltr,overflow-fade,index,icon}.tsx`
 - `docs/design/feature-adoption-matrix.md`
@@ -70,17 +73,17 @@ None. Existing `searchMedications` and `listCustomers` endpoints are reused; no 
 - `pnpm lint` — PASS.
 - `pnpm typecheck` — PASS.
 - `pnpm check:i18n` — PASS.
-- `pnpm test` — PASS (`11` UI tests + `52` web tests).
+- `pnpm test` — PASS before this follow-up (`11` UI tests + `52` web tests); the follow-up web suite is `55/55`.
 - `pnpm --filter @pharmaos/ui test` — PASS (`11/11`).
 - `pnpm --filter @pharmaos/web typecheck` — PASS.
-- `pnpm --filter @pharmaos/web test` — PASS (`49/49` before the tab-store addition; focused tab-store suite `3/3`).
+- `pnpm --filter @pharmaos/web test` — PASS before the POS workspace addition; focused tabs/POS workspace suite `6/6`.
 - `pnpm --filter @pharmaos/web lint` — PASS.
 - `pnpm --filter @pharmaos/web check:i18n` — PASS.
 - `pnpm --filter @pharmaos/web build` — PASS; Next generated all 29 routes, including `/design`.
 
 ## 9. Not run / blocked
 
-- Root build was not rerun after the final shell commit; the web production build passed immediately before the formatter-only commit and generated all 29 web routes.
+- Root build was not rerun; the web production build passed after the multiple-POS implementation and generated all 29 web routes.
 - Browser screenshots at 1440×900, 1024×768, 768×1024, and 390×844 were not captured in this environment.
 - Backend, database, Windows, Electron, LAN, and printer gates were not changed or rerun.
 

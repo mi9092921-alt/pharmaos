@@ -66,6 +66,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'tabs.unsaved_body':
       'تحتوي هذه الشاشة على تغييرات غير محفوظة. هل تريد إغلاقها وفقدان التغييرات؟',
     'tabs.close_anyway': 'إغلاق وفقدان التغييرات',
+    'tabs.new_pos': 'نقطة بيع جديدة',
+    'tabs.limit': 'تم الوصول إلى الحد الأقصى للتبويبات',
     'design.title': 'معاينة نظام التصميم',
     'design.description': 'مرجع داخلي للمكونات والحالات والثيمات — لا تظهر في التنقل التشغيلي.',
     'design.tokens': 'Semantic tokens',
@@ -2162,6 +2164,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'tabs.unsaved_title': 'Unsaved changes',
     'tabs.unsaved_body': 'This screen has unsaved changes. Close it and discard those changes?',
     'tabs.close_anyway': 'Close and discard',
+    'tabs.new_pos': 'New POS',
+    'tabs.limit': 'Maximum tab limit reached',
     'design.title': 'Design system preview',
     'design.description':
       'Internal reference for components, states, and themes — hidden from operational navigation.',
