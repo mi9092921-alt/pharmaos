@@ -69,9 +69,7 @@ async def test_allow_deny_inherit_and_audit_are_consistent(
     assert not await has_permission(db_session, target, "settings.edit")
 
     actions = (
-        await db_session.execute(
-            select(AuditLog.action).where(AuditLog.entity_id == target.id)
-        )
+        await db_session.execute(select(AuditLog.action).where(AuditLog.entity_id == target.id))
     ).scalars()
     assert {
         "user.permission_granted",

@@ -96,16 +96,12 @@ async def _active_overrides(
     return {code: override for override, code in rows}
 
 
-async def get_effective_permissions(
-    session: AsyncSession, user: User
-) -> list[PermissionAccess]:
+async def get_effective_permissions(session: AsyncSession, user: User) -> list[PermissionAccess]:
     """Return the complete catalog with the effective source for each code."""
     catalog = await _catalog(session)
     role_codes = await _role_codes(session, user)
     overrides = await _active_overrides(session, user.id)
-    account_active = (
-        user.is_active and user.account_status == "active" and not user.is_deleted
-    )
+    account_active = user.is_active and user.account_status == "active" and not user.is_deleted
     result: list[PermissionAccess] = []
     for code, permission in catalog.items():
         override = overrides.get(code)

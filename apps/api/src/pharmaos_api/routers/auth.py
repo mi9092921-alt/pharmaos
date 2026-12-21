@@ -149,9 +149,7 @@ async def me(
 
     allowed = await accessible_branch_ids(session, current_user)
     permissions = [
-        item.code
-        for item in await get_effective_permissions(session, current_user)
-        if item.granted
+        item.code for item in await get_effective_permissions(session, current_user) if item.granted
     ]
     payload = _user_payload(current_user, permissions)
     # F-001: null = every branch (super_admin); otherwise the member branch ids.

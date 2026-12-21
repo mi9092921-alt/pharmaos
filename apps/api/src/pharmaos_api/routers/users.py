@@ -178,9 +178,7 @@ async def update_user_permission_overrides(
         target=user,
         expected_version=body.expected_version,
         reason=body.reason,
-        changes=[
-            cast(access_svc.OverrideChange, change.model_dump()) for change in body.changes
-        ],
+        changes=[cast(access_svc.OverrideChange, change.model_dump()) for change in body.changes],
     )
     return success_envelope(result)
 

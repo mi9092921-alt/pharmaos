@@ -188,9 +188,11 @@ async def update_overrides(
         changed_codes.append(code)
         await audit_service.record(
             session,
-            AuditAction.USER_PERMISSION_GRANTED
-            if effect == "allow"
-            else AuditAction.USER_PERMISSION_DENIED,
+            (
+                AuditAction.USER_PERMISSION_GRANTED
+                if effect == "allow"
+                else AuditAction.USER_PERMISSION_DENIED
+            ),
             actor=actor,
             entity_type="user_permission_override",
             entity_id=locked_target.id,

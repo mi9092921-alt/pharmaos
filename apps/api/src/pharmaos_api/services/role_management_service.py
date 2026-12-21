@@ -74,9 +74,7 @@ async def create_role(
     name_ar = name_ar.strip()
     if not name_ar:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Role name is required.")
-    existing = (
-        await session.execute(select(Role).where(Role.code == code))
-    ).scalar_one_or_none()
+    existing = (await session.execute(select(Role).where(Role.code == code))).scalar_one_or_none()
     if existing is not None:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 409, message="Role code already exists.")
     role = Role(
@@ -278,10 +276,14 @@ async def compare_roles(session: AsyncSession, role_ids: list[uuid.UUID]) -> dic
             message="Choose between one and six roles.",
         )
     rows = (
-        await session.execute(
-            select(Role).where(Role.id.in_(unique_ids), Role.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(Role).where(Role.id.in_(unique_ids), Role.is_deleted.is_(False))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if len(rows) != len(unique_ids):
         raise ApiError(ErrorCode.NOT_FOUND, 404)
     grants = {role.id: await _permission_codes(session, role.id) for role in rows}
@@ -290,8 +292,7 @@ async def compare_roles(session: AsyncSession, role_ids: list[uuid.UUID]) -> dic
     )
     return {
         "roles": [
-            {"id": str(role.id), "code": role.code, "name_ar": role.name_ar}
-            for role in rows
+            {"id": str(role.id), "code": role.code, "name_ar": role.name_ar} for role in rows
         ],
         "permissions": [
             {

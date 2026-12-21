@@ -59,9 +59,9 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
     namespace: 'nav.',
   },
   {
-    file: 'components/sidebar.tsx',
-    expr: 'group.labelKey',
-    namespace: 'nav.',
+    file: 'app/(app)/settings/page.tsx',
+    expr: 'ACCENTS[item].label',
+    namespace: 'app_settings.color_',
   },
   {
     file: 'components/command-palette.tsx',
