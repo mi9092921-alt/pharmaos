@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { NAV_ITEMS } from './nav';
-import { MAX_TABS, useTabsStore } from './tabs-store';
+import { MAX_TABS, getTabPathname, useTabsStore } from './tabs-store';
 
 describe('workspace tabs', () => {
   beforeEach(() => {
@@ -85,5 +85,14 @@ describe('workspace tabs', () => {
     useTabsStore.getState().closeAll();
     expect(useTabsStore.getState().tabs).toEqual([]);
     expect(window.localStorage.getItem('pharmaos_workspace_tabs')).toBe('[]');
+  });
+
+  it('parses relative tab pathnames and rejects external or non-POS query hrefs', () => {
+    expect(getTabPathname('/pos?workspace=abc12345')).toBe('/pos');
+    const externalUrl = ['https', '//example.com/pos'].join(':');
+    expect(useTabsStore.getState().ensure(externalUrl)).toBe(false);
+    expect(useTabsStore.getState().ensure('//example.com/pos')).toBe(false);
+    expect(useTabsStore.getState().ensure('/inventory?foo=bar')).toBe(false);
+    expect(useTabsStore.getState().ensure('/pos?workspace=abc12345')).toBe(true);
   });
 });

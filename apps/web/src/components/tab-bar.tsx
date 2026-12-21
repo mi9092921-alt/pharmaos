@@ -12,7 +12,7 @@ import {
 
 import { t } from '@/lib/i18n';
 import { NAV_ITEMS } from '@/lib/nav';
-import { MAX_TABS, useTabsStore } from '@/lib/tabs-store';
+import { MAX_TABS, getTabPathname, useTabsStore } from '@/lib/tabs-store';
 import { toast } from '@/lib/toast-store';
 
 type TabMenuState = { kind: 'context'; href: string; x: number; y: number } | null;
@@ -114,7 +114,7 @@ export function TabBar() {
     if (action.kind === 'all') closeAllAndNavigate();
     else closeOthersAndNavigate(action.href);
   };
-  const isPosHref = (href: string) => new URL(href, 'http://pharmaos.local').pathname === '/pos';
+  const isPosHref = (href: string) => getTabPathname(href) === '/pos';
   const openNewPos = () => {
     const href = openPos();
     if (href) router.push(href);
@@ -170,8 +170,8 @@ export function TabBar() {
           >
             {tabList.map((tab) => {
               const active = tab.href === currentHref;
-              const labelKey =
-                labels.get(new URL(tab.href, 'http://pharmaos.local').pathname) ?? 'nav.dashboard';
+              const tabPathname = getTabPathname(tab.href);
+              const labelKey = labels.get(tabPathname) ?? 'nav.dashboard';
               const posNumber = isPosHref(tab.href)
                 ? tabList
                     .filter((candidate) => isPosHref(candidate.href))
@@ -214,10 +214,7 @@ export function TabBar() {
                   <span className="pharma-tab-favicon" aria-hidden="true">
                     <Icon
                       name={
-                        NAV_ITEMS.find(
-                          (item) =>
-                            item.href === new URL(tab.href, 'http://pharmaos.local').pathname,
-                        )?.icon ?? 'dashboard'
+                        NAV_ITEMS.find((item) => item.href === tabPathname)?.icon ?? 'dashboard'
                       }
                       size={12}
                     />

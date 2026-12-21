@@ -13,21 +13,33 @@ export interface WorkspaceTab {
 const STORAGE_KEY = 'pharmaos_workspace_tabs';
 const MAX_TABS = 10;
 
+function splitRelativeHref(href: string): { pathname: string; search: string } | null {
+  if (!href.startsWith('/') || href.startsWith('//')) return null;
+  const hashIndex = href.indexOf('#');
+  const withoutHash = hashIndex >= 0 ? href.slice(0, hashIndex) : href;
+  const queryIndex = withoutHash.indexOf('?');
+  if (queryIndex < 0) return { pathname: withoutHash, search: '' };
+  return {
+    pathname: withoutHash.slice(0, queryIndex),
+    search: withoutHash.slice(queryIndex + 1),
+  };
+}
+
+export function getTabPathname(href: string): string {
+  return splitRelativeHref(href)?.pathname ?? href.split(/[?#]/, 1)[0] ?? '/';
+}
+
 function validHref(href: unknown): href is string {
   if (typeof href !== 'string') return false;
-  let url: URL;
-  try {
-    url = new URL(href, 'http://pharmaos.local');
-  } catch {
-    return false;
-  }
-  const item = NAV_ITEMS.find((candidate) => candidate.href === url.pathname);
+  const parsed = splitRelativeHref(href);
+  if (!parsed) return false;
+  const item = NAV_ITEMS.find((candidate) => candidate.href === parsed.pathname);
   if (!item || !item.ready || item.internalOnly) return false;
-  if (url.pathname === '/pos') {
-    const workspace = url.searchParams.get('workspace');
+  if (parsed.pathname === '/pos') {
+    const workspace = new URLSearchParams(parsed.search).get('workspace');
     return workspace === null || /^[a-z0-9-]{8,80}$/i.test(workspace);
   }
-  return url.search.length === 0;
+  return parsed.search.length === 0;
 }
 
 function createTabId(): string {
