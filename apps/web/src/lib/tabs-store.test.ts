@@ -7,12 +7,12 @@ import { MAX_TABS, useTabsStore } from './tabs-store';
 
 describe('workspace tabs', () => {
   beforeEach(() => {
-    window.sessionStorage.clear();
+    window.localStorage.clear();
     useTabsStore.setState({ tabs: [], hydrated: false });
   });
 
   it('hydrates valid routes and ignores internal or unknown routes', () => {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       'pharmaos_workspace_tabs',
       JSON.stringify([{ href: '/pos', dirty: true }, { href: '/design' }, { href: '/missing' }]),
     );
@@ -21,13 +21,25 @@ describe('workspace tabs', () => {
     expect(useTabsStore.getState().tabs[0]).toMatchObject({ href: '/pos', dirty: true });
   });
 
-  it('trims the oldest route at the ten-tab cap', () => {
+  it('keeps the workspace tab list at the ten-tab cap', () => {
     const routes = NAV_ITEMS.filter((item) => item.ready && !item.internalOnly).map(
       (item) => item.href,
     );
     routes.slice(0, MAX_TABS + 2).forEach((href) => useTabsStore.getState().ensure(href));
     const tabs = useTabsStore.getState().tabs;
     expect(tabs).toHaveLength(MAX_TABS);
+  });
+
+  it('does not evict the oldest tab when the tab limit is reached', () => {
+    const routes = NAV_ITEMS.filter((item) => item.ready && !item.internalOnly).map(
+      (item) => item.href,
+    );
+    routes.slice(0, MAX_TABS).forEach((href) => useTabsStore.getState().ensure(href));
+    const before = useTabsStore.getState().tabs.map((tab) => tab.href);
+    const nextRoute = routes[MAX_TABS];
+    expect(nextRoute).toBeTruthy();
+    expect(useTabsStore.getState().ensure(nextRoute as string)).toBe(false);
+    expect(useTabsStore.getState().tabs.map((tab) => tab.href)).toEqual(before);
   });
 
   it('opens multiple independent POS route instances', () => {
@@ -47,5 +59,31 @@ describe('workspace tabs', () => {
     useTabsStore.getState().ensure('/pos');
     useTabsStore.getState().close('/');
     expect(useTabsStore.getState().tabs.map((tab) => tab.href)).toEqual(['/pos']);
+  });
+
+  it('reorders tabs and persists the browser-like order', () => {
+    useTabsStore.getState().ensure('/');
+    useTabsStore.getState().ensure('/pos');
+    useTabsStore.getState().ensure('/inventory');
+    useTabsStore.getState().move('/inventory', '/');
+    expect(useTabsStore.getState().tabs.map((tab) => tab.href)).toEqual([
+      '/inventory',
+      '/',
+      '/pos',
+    ]);
+    expect(
+      JSON.parse(window.localStorage.getItem('pharmaos_workspace_tabs') ?? '[]'),
+    ).toMatchObject([{ href: '/inventory' }, { href: '/' }, { href: '/pos' }]);
+  });
+
+  it('closes other tabs or all tabs on request', () => {
+    useTabsStore.getState().ensure('/');
+    useTabsStore.getState().ensure('/pos');
+    useTabsStore.getState().ensure('/inventory');
+    useTabsStore.getState().closeOthers('/pos');
+    expect(useTabsStore.getState().tabs.map((tab) => tab.href)).toEqual(['/pos']);
+    useTabsStore.getState().closeAll();
+    expect(useTabsStore.getState().tabs).toEqual([]);
+    expect(window.localStorage.getItem('pharmaos_workspace_tabs')).toBe('[]');
   });
 });

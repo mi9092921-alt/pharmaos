@@ -88,7 +88,7 @@ export default function CatalogPage() {
   });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-[1600px] space-y-6">
       <PageHeader
         title={t('catalog.title')}
         actions={
@@ -207,6 +207,7 @@ export default function CatalogPage() {
             emptyText={t('catalog.empty')}
           >
             <DataTable
+              dense
               rows={meds}
               getRowKey={(medication) => medication.id}
               empty={t('catalog.empty')}

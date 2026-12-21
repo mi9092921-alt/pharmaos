@@ -9,13 +9,12 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 from fastapi import Depends, Request
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.config import get_settings
 from pharmaos_api.db import get_session
 from pharmaos_api.errors import ApiError, ErrorCode
-from pharmaos_api.models import Permission, RolePermission, User
+from pharmaos_api.models import User
 from pharmaos_api.security.jwt import decode_token
 from pharmaos_api.services.auth_service import get_active_user_by_id
 
@@ -123,27 +122,15 @@ async def get_current_user(request: Request, session: AsyncSession = Depends(get
 async def user_has_permission(session: AsyncSession, user: User, permission_code: str) -> bool:
     """Programmatic twin of require_permission — for CONDITIONAL behavior the
     guard pattern can't express (e.g. the shortage list redacts customer PII
-    for roles below inventory.edit). Same DB source of truth: the role's
-    grants seeded from packages/shared/permissions.ts."""
-    if user.role_id is None:
-        return False
-    stmt = (
-        select(RolePermission.id)
-        .join(Permission, Permission.id == RolePermission.permission_id)
-        .where(
-            RolePermission.role_id == user.role_id,
-            RolePermission.is_deleted.is_(False),
-            Permission.code == permission_code,
-            Permission.is_deleted.is_(False),
-        )
-        .limit(1)
-    )
-    return (await session.execute(stmt)).scalar_one_or_none() is not None
+    for roles below inventory.edit). The central authorization service is the
+    source of truth for role grants and individual overrides."""
+    from pharmaos_api.services.authorization_service import AuthorizationService
+
+    return await AuthorizationService(session).has_permission(user, permission_code)
 
 
 def require_permission(permission_code: str) -> Callable[..., Awaitable[None]]:
-    """Endpoint guard: the current user's role must hold the permission (from the DB,
-    which is seeded from packages/shared/permissions.ts — code is the source)."""
+    """Endpoint guard backed by the central authorization service."""
 
     async def _check(
         current_user: User = Depends(get_current_user),
@@ -181,20 +168,28 @@ def require_any_permission(*permission_codes: str) -> Callable[..., Awaitable[No
         current_user: User = Depends(get_current_user),
         session: AsyncSession = Depends(get_session),
     ) -> None:
-        if current_user.role_id is None:
+        from pharmaos_api.services.authorization_service import AuthorizationService
+
+        if not await AuthorizationService(session).has_any_permission(
+            current_user, permission_codes
+        ):
             raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
-        stmt = (
-            select(RolePermission.id)
-            .join(Permission, Permission.id == RolePermission.permission_id)
-            .where(
-                RolePermission.role_id == current_user.role_id,
-                RolePermission.is_deleted.is_(False),
-                Permission.code.in_(permission_codes),
-                Permission.is_deleted.is_(False),
-            )
-            .limit(1)
-        )
-        if (await session.execute(stmt)).scalar_one_or_none() is None:
+
+    return _check
+
+
+def require_all_permissions(*permission_codes: str) -> Callable[..., Awaitable[None]]:
+    """Endpoint guard requiring every permission in the supplied set."""
+
+    async def _check(
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ) -> None:
+        from pharmaos_api.services.authorization_service import AuthorizationService
+
+        if not await AuthorizationService(session).has_all_permissions(
+            current_user, permission_codes
+        ):
             raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
 
     return _check

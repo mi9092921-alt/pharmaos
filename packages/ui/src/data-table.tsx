@@ -14,6 +14,9 @@ export interface DataTableProps<T> extends React.TableHTMLAttributes<HTMLTableEl
   rows: readonly T[];
   getRowKey: (row: T, index: number) => React.Key;
   empty?: React.ReactNode;
+  /** Compact spreadsheet mode for operational tables with many columns. */
+  dense?: boolean;
+  containerClassName?: string;
 }
 
 export function DataTable<T>({
@@ -21,19 +24,34 @@ export function DataTable<T>({
   rows,
   getRowKey,
   empty,
+  dense = false,
+  containerClassName,
   className,
   ...props
 }: DataTableProps<T>) {
   return (
-    <div className="overflow-x-auto rounded-[var(--radius-md)] border border-border">
-      <table className={cn('w-full text-sm', className)} {...props}>
+    <div
+      className={cn(
+        'overflow-x-auto rounded-[var(--radius-md)] border border-border',
+        dense && 'data-grid-container',
+        containerClassName,
+      )}
+    >
+      <table
+        className={cn('w-full text-sm', dense && 'data-grid-spreadsheet', className)}
+        {...props}
+      >
         <thead>
           <tr className="border-b border-border bg-surface text-xs text-muted-text">
             {columns.map((column) => (
               <th
                 key={column.key}
                 scope="col"
-                className={cn('whitespace-nowrap p-3 text-start font-semibold', column.className)}
+                className={cn(
+                  'whitespace-nowrap text-start font-semibold',
+                  dense ? 'px-2 py-1.5' : 'p-3',
+                  column.className,
+                )}
               >
                 {column.header}
               </th>
@@ -54,7 +72,10 @@ export function DataTable<T>({
                 className="border-b border-border/60 last:border-0 hover:bg-surface/60"
               >
                 {columns.map((column) => (
-                  <td key={column.key} className={cn('p-3 align-middle', column.className)}>
+                  <td
+                    key={column.key}
+                    className={cn(dense ? 'px-2 py-1.5' : 'p-3', 'align-middle', column.className)}
+                  >
                     {column.cell(row)}
                   </td>
                 ))}

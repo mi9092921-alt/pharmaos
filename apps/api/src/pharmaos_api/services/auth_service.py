@@ -18,11 +18,7 @@ from pharmaos_api.security.passwords import verify_password
 
 
 async def _get_active_user_by_username(session: AsyncSession, username: str) -> User | None:
-    stmt = select(User).where(
-        User.username == username,
-        User.is_deleted.is_(False),
-        User.is_active.is_(True),
-    )
+    stmt = select(User).where(User.username == username, User.is_deleted.is_(False))
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
@@ -31,6 +27,7 @@ async def get_active_user_by_id(session: AsyncSession, user_id: uuid.UUID) -> Us
         User.id == user_id,
         User.is_deleted.is_(False),
         User.is_active.is_(True),
+        User.account_status == "active",
     )
     return (await session.execute(stmt)).scalar_one_or_none()
 
@@ -41,7 +38,7 @@ async def authenticate(session: AsyncSession, username: str, password: str) -> U
     now = datetime.now(UTC)
     user = await _get_active_user_by_username(session, username)
 
-    if user is None:
+    if user is None or not user.is_active or user.account_status != "active":
         # Same error as a wrong password — never reveal whether the account exists.
         raise ApiError(ErrorCode.UNAUTHORIZED, 401)
 
@@ -61,6 +58,7 @@ async def authenticate(session: AsyncSession, username: str, password: str) -> U
     # Success — reset counters.
     user.failed_login_attempts = 0
     user.locked_until = None
+    user.last_login_at = now
     await session.commit()
     return user
 

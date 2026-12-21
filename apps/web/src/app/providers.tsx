@@ -3,6 +3,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Fragment, useEffect, useRef, useState } from 'react';
 
+import { initAccent } from '@/lib/accent-store';
 import { setI18nLocale } from '@/lib/i18n';
 import { useLocaleStore } from '@/lib/locale-store';
 import { useThemeStore } from '@/lib/theme-store';
@@ -44,6 +45,7 @@ export function Providers({
   const initTheme = useThemeStore((s) => s.init);
   useEffect(() => {
     initTheme();
+    initAccent();
   }, [initTheme]);
   return (
     <QueryClientProvider client={queryClient}>

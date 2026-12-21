@@ -44,6 +44,11 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
     namespace: 'alerts.rule_',
   },
   {
+    file: 'components/topbar.tsx',
+    expr: 'item.labelKey',
+    namespace: 'nav.',
+  },
+  {
     file: 'app/(app)/page.tsx',
     expr: 'item.labelKey',
     namespace: 'nav.',

@@ -8,6 +8,7 @@ import { useEffect } from 'react';
 import { Sidebar } from '@/components/sidebar';
 import { Toaster } from '@/components/toaster';
 import { Topbar } from '@/components/topbar';
+import { TabBar } from '@/components/tab-bar';
 import { LicenseUploadButton } from '@/components/license-upload';
 import { ApiRequestError, fetchMe, getLicenseStatus, getSetupStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
@@ -117,24 +118,25 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     // scrolled and the sidebar/topbar slid out of view, leaving the sidebar's
     // stretched white background as an empty strip (it looked "disappeared").
     // print: variants unpin the shell so full-length receipts still paginate.
-    <div className="flex h-screen overflow-hidden print:h-auto print:overflow-visible">
-      <Sidebar />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <Topbar />
-        {setupQuery.data && !setupQuery.data.backup_key_exported && (
-          <div
-            role="alert"
-            className="mx-6 mt-4 rounded-[var(--radius-md)] border border-warning/50 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
-          >
-            {t('shell.backup_key_warning')}
-          </div>
-        )}
-        {/* min-h-0 is the linchpin: a flex item defaults to min-height:auto,
-            so without it <main> grows to its content height instead of
-            scrolling, and overflow-y-auto never engages. */}
-        <main className="min-h-0 flex-1 overflow-y-auto p-6 print:overflow-visible">
-          {children}
-        </main>
+    <div className="pharma-shell flex h-screen flex-col overflow-hidden print:h-auto print:overflow-visible">
+      <Topbar />
+      <div className="pharma-shell-workspace flex min-h-0 flex-1">
+        <Sidebar />
+        <div className="pharma-shell-content flex min-h-0 min-w-0 flex-1 flex-col">
+          <TabBar />
+          {setupQuery.data && !setupQuery.data.backup_key_exported && (
+            <div
+              role="alert"
+              className="pharma-setup-warning mx-6 mt-4 rounded-[var(--radius-md)] border border-warning/50 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
+            >
+              {t('shell.backup_key_warning')}
+            </div>
+          )}
+          {/* min-h-0 keeps the content area as the only scrolling surface. */}
+          <main className="pharma-main min-h-0 flex-1 overflow-y-auto p-6 print:overflow-visible">
+            {children}
+          </main>
+        </div>
       </div>
       <Toaster />
     </div>

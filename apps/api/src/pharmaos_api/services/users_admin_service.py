@@ -56,6 +56,7 @@ async def _assert_super_admin_survives(
                 .where(
                     Role.code == SUPER_ADMIN_ROLE,
                     User.is_active.is_(True),
+                    User.account_status == "active",
                     User.is_deleted.is_(False),
                 )
                 .with_for_update(of=User)
@@ -321,6 +322,7 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
     )
 
     user.is_active = active
+    user.account_status = "active" if active else "deactivated"
     user.updated_by = actor.id
     if not active:
         # Log the user out everywhere; user.deactivated is an audited operation.
@@ -338,8 +340,80 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
     return user
 
 
+async def set_user_status(
+    session: AsyncSession,
+    *,
+    actor: User,
+    user: User,
+    status: str,
+    reason: str,
+) -> User:
+    """Apply an administrative lifecycle state and invalidate active sessions."""
+    allowed = {"pending", "active", "suspended", "deactivated"}
+    reason = reason.strip()
+    if status not in allowed or not reason:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="A valid status and reason are required.",
+        )
+    if user.id == actor.id and status != "active":
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="You cannot suspend your own account.",
+        )
+    if user.account_status == status:
+        return user
+    removing_access = status != "active" and user.account_status == "active"
+    await _assert_super_admin_survives(
+        session, user=user, removes_super_admin=removing_access and _is_super_admin(user)
+    )
+    previous = user.account_status
+    user.account_status = status
+    user.is_active = status == "active"
+    user.status_reason = reason
+    user.updated_by = actor.id
+    user.token_version += 1
+    await audit_service.record(
+        session,
+        AuditAction.USER_STATUS_CHANGED,
+        actor=actor,
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"from": previous, "to": status, "reason": reason},
+    )
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def revoke_user_sessions(
+    session: AsyncSession, *, actor: User, user: User, reason: str
+) -> None:
+    reason = reason.strip()
+    if not reason:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="A reason is required.")
+    user.token_version += 1
+    user.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.USER_SESSIONS_REVOKED,
+        actor=actor,
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"reason": reason},
+    )
+    await session.commit()
+
+
 async def reset_user_password(
-    session: AsyncSession, *, actor: User, user: User, new_password: str
+    session: AsyncSession,
+    *,
+    actor: User,
+    user: User,
+    new_password: str,
+    force_change: bool = True,
 ) -> None:
     violations = validate_password_policy(new_password)
     if violations:
@@ -347,6 +421,7 @@ async def reset_user_password(
             ErrorCode.VALIDATION_FAILED, 422, message="Password policy.", details=violations
         )
     user.password_hash = hash_password(new_password)
+    user.password_change_required = force_change
     user.updated_by = actor.id
     # An admin reset is an account-takeover capability: it belongs in the
     # append-only trail, not only in the mobile device audit table.
@@ -358,6 +433,15 @@ async def reset_user_password(
         entity_id=user.id,
         metadata={"target_username": user.username, "channel": "admin_reset"},
     )
+    if force_change:
+        await audit_service.record(
+            session,
+            AuditAction.USER_PASSWORD_CHANGE_REQUIRED,
+            actor=actor,
+            entity_type="user",
+            entity_id=user.id,
+            metadata={"target_username": user.username},
+        )
     user.token_version = user.token_version + 1  # invalidate web sessions (CLAUDE.md)
     # G5: a password change cuts the phone too. `mobile_token_version` is the only
     # counter mobile tokens compare against, so leaving it alone would keep every
@@ -384,6 +468,7 @@ async def delete_user(session: AsyncSession, *, actor: User, user: User) -> None
     )
     user.is_deleted = True
     user.is_active = False
+    user.account_status = "deactivated"
     user.updated_by = actor.id
     user.token_version = user.token_version + 1
     await audit_service.record(

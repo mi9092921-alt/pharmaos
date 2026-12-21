@@ -5,7 +5,6 @@
  * localStorage (forbidden action #10).
  */
 
-import { hasPermission } from '@pharmaos/shared';
 import { create } from 'zustand';
 
 import type { SessionUser } from './api';
@@ -19,5 +18,5 @@ interface AuthState {
 export const useAuth = create<AuthState>((set, get) => ({
   user: null,
   setUser: (user) => set({ user }),
-  hasPermission: (permission) => hasPermission(get().user?.role, permission),
+  hasPermission: (permission) => Boolean(get().user?.permissions?.includes(permission)),
 }));

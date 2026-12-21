@@ -1,148 +1,389 @@
 'use client';
 
-import { hasPermission } from '@pharmaos/shared';
-import { Button, Icon, cn } from '@pharmaos/ui';
-import Image from 'next/image';
+import { ConfirmDialog, Icon, cn } from '@pharmaos/ui';
+import { useQuery, useQueries } from '@tanstack/react-query';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useMemo, useState } from 'react';
 
+import {
+  getUnreadCount,
+  listInventoryBranches,
+  listShortages,
+  logout as apiLogout,
+} from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
-import { NAV_GROUPS, NAV_ITEMS, type NavItem } from '@/lib/nav';
+import { NAV_ITEMS, type NavItem } from '@/lib/nav';
 
-function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+const DEFAULT_RAIL_HREFS = ['/', '/pos', '/inventory', '/notifications', '/reports'];
+const FIXED_RAIL_HREFS = ['/', '/notifications'];
+const ROLE_RAIL_DEFAULTS: Record<string, string[]> = {
+  cashier: ['/', '/pos', '/notifications', '/returns'],
+  pharmacist: ['/', '/pos', '/prescriptions', '/inventory', '/shortages', '/notifications'],
+  data_entry: ['/', '/catalog', '/inventory', '/purchases', '/shortages'],
+  branch_manager: ['/', '/pos', '/inventory', '/shortages', '/reports', '/notifications'],
+  super_admin: ['/', '/pos', '/inventory', '/reports', '/notifications', '/settings'],
+  viewer: ['/', '/inventory', '/reports', '/notifications'],
+};
+const RAIL_STORAGE_KEY = 'pharmaos.rail-items.v2';
+const MAX_RAIL_ITEMS = 7;
+
+function isFixedRailHref(href: string) {
+  return FIXED_RAIL_HREFS.includes(href);
+}
+
+function normalizeRailHrefs(hrefs: string[], fallbackHrefs: string[], availableHrefs: Set<string>) {
+  const source = hrefs.length > 0 ? hrefs : fallbackHrefs;
+  const fixed = FIXED_RAIL_HREFS.filter((href) => availableHrefs.has(href));
+  const custom = source.filter(
+    (href, index, all) =>
+      availableHrefs.has(href) && !isFixedRailHref(href) && all.indexOf(href) === index,
+  );
+  return [...fixed, ...custom].slice(0, MAX_RAIL_ITEMS);
+}
+
+function Rail() {
   const pathname = usePathname();
-  const role = useAuth((state) => state.user?.role);
-  const visible = NAV_ITEMS.filter(
-    (item) => !item.internalOnly && hasPermission(role, item.permission),
+  const router = useRouter();
+  const hasPermission = useAuth((state) => state.hasPermission);
+  const user = useAuth((state) => state.user);
+  const setUser = useAuth((state) => state.setUser);
+  const [selectedHrefs, setSelectedHrefs] = useState(DEFAULT_RAIL_HREFS);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [storageReady, setStorageReady] = useState(false);
+  const [draggedHref, setDraggedHref] = useState<string | null>(null);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const defaultHrefs = ROLE_RAIL_DEFAULTS[user?.role ?? ''] ?? DEFAULT_RAIL_HREFS;
+  const storageKey = `${RAIL_STORAGE_KEY}:${user?.id ?? 'guest'}`;
+  const availableItems = useMemo(
+    () =>
+      NAV_ITEMS.filter(
+        (item) => !item.internalOnly && item.ready && hasPermission(item.permission),
+      ),
+    [hasPermission, user?.id, user?.role, user?.permissions],
   );
-
-  return (
-    <nav className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3" aria-label={t('app.name')}>
-      {NAV_GROUPS.map((group) => {
-        const items = visible.filter((item) => item.section === group.id);
-        if (items.length === 0) return null;
-        return (
-          <div key={group.id}>
-            {group.labelKey && (
-              <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-text">
-                {t(group.labelKey)}
-              </p>
-            )}
-            <div className="space-y-1">
-              {items.map((item) => (
-                <NavLink
-                  key={item.href}
-                  item={item}
-                  active={pathname === item.href}
-                  onNavigate={onNavigate}
-                />
-              ))}
-            </div>
-          </div>
-        );
-      })}
-    </nav>
+  const availableHrefs = useMemo(
+    () => new Set(availableItems.map((item) => item.href)),
+    [availableItems],
   );
-}
+  const canNotifications = hasPermission('notifications.view');
+  const canShortages = hasPermission('inventory.view');
+  const unreadQuery = useQuery({
+    queryKey: ['notifications-unread'],
+    queryFn: () => getUnreadCount(),
+    enabled: canNotifications,
+    refetchInterval: 30_000,
+  });
+  const branchesQuery = useQuery({
+    queryKey: ['inv-branches'],
+    queryFn: listInventoryBranches,
+    enabled: canShortages,
+  });
+  const shortageQueries = useQueries({
+    queries: (branchesQuery.data ?? []).map((branch) => ({
+      queryKey: ['shortages-open-count', branch.id],
+      queryFn: () => listShortages(branch.id, { status: 'open', limit: 1 }),
+      enabled: canShortages,
+      refetchInterval: 30_000,
+    })),
+  });
+  const openShortages = shortageQueries.reduce(
+    (total, query) => total + (query.data?.total ?? 0),
+    0,
+  );
+  const items = selectedHrefs
+    .map((href) => availableItems.find((item) => item.href === href))
+    .filter((item): item is NavItem => Boolean(item));
 
-function NavLink({
-  item,
-  active,
-  onNavigate,
-}: {
-  item: NavItem;
-  active: boolean;
-  onNavigate?: () => void;
-}) {
-  const label = t(item.labelKey);
-  if (!item.ready) {
-    return (
-      <span
-        aria-disabled
-        className="flex cursor-not-allowed items-center gap-2 rounded-[var(--radius-md)] px-3 py-2 text-sm text-disabled"
-      >
-        <Icon name={item.icon} size={15} />
-        {label}
-      </span>
+  useEffect(() => {
+    if (!storageReady || availableItems.length === 0) return;
+    setSelectedHrefs((current) => {
+      const valid = current.filter((href) => availableHrefs.has(href));
+      if (valid.length > 0) {
+        const next = valid.slice(0, MAX_RAIL_ITEMS);
+        return next.length === current.length &&
+          next.every((href, index) => href === current[index])
+          ? current
+          : next;
+      }
+      const fallback = defaultHrefs.filter((href) => availableHrefs.has(href));
+      return (fallback.length > 0 ? fallback : availableItems.map((item) => item.href)).slice(
+        0,
+        MAX_RAIL_ITEMS,
+      );
+    });
+  }, [availableHrefs, availableItems, defaultHrefs, storageReady]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) ?? 'null') as unknown;
+      const savedHrefs = Array.isArray(saved)
+        ? saved.filter(
+            (href): href is string => typeof href === 'string' && availableHrefs.has(href),
+          )
+        : [];
+      const roleDefaults = defaultHrefs.filter((href) => availableHrefs.has(href));
+      const fallbackHrefs =
+        roleDefaults.length > 0
+          ? roleDefaults
+          : availableItems.slice(0, MAX_RAIL_ITEMS).map((item) => item.href);
+      setSelectedHrefs(normalizeRailHrefs(savedHrefs, fallbackHrefs, availableHrefs));
+    } catch {
+      setSelectedHrefs(
+        normalizeRailHrefs(
+          defaultHrefs,
+          availableItems.map((item) => item.href),
+          availableHrefs,
+        ),
+      );
+    } finally {
+      setStorageReady(true);
+    }
+  }, [availableHrefs, availableItems, defaultHrefs, storageKey]);
+
+  useEffect(() => {
+    if (storageReady) localStorage.setItem(storageKey, JSON.stringify(selectedHrefs));
+  }, [selectedHrefs, storageKey, storageReady]);
+
+  useEffect(() => {
+    if (!customizeOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCustomizeOpen(false);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Element)) return;
+      if (
+        !event.target.closest('.pharma-rail') &&
+        !event.target.closest('.pharma-rail-customizer')
+      ) {
+        setCustomizeOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [customizeOpen]);
+
+  const toggleItem = (href: string) => {
+    if (isFixedRailHref(href)) return;
+    setSelectedHrefs((current) =>
+      current.includes(href)
+        ? current.filter((item) => item !== href)
+        : current.length < MAX_RAIL_ITEMS
+          ? [...current, href]
+          : current,
     );
-  }
-  return (
-    <Link
-      href={item.href}
-      onClick={onNavigate}
-      aria-current={active ? 'page' : undefined}
-      className={cn(
-        'flex items-center gap-2 rounded-[var(--radius-md)] px-3 py-2.5 text-sm font-semibold transition-colors',
-        active
-          ? 'bg-primary-50 text-primary-700'
-          : 'text-text hover:bg-primary-50 hover:text-primary-700',
-      )}
-    >
-      <Icon name={item.icon} size={16} />
-      <span className="truncate">{label}</span>
-    </Link>
-  );
-}
+  };
 
-function Brand() {
+  const resetItems = () =>
+    setSelectedHrefs(
+      normalizeRailHrefs(
+        defaultHrefs,
+        availableItems.map((item) => item.href),
+        availableHrefs,
+      ),
+    );
+
+  const onLogout = async () => {
+    try {
+      await apiLogout();
+    } finally {
+      setUser(null);
+      router.replace('/login');
+    }
+  };
+
+  const moveItem = (href: string, direction: -1 | 1) => {
+    if (isFixedRailHref(href)) return;
+    setSelectedHrefs((current) => {
+      const index = current.indexOf(href);
+      const nextIndex = index + direction;
+      const fixedCount = current.filter(isFixedRailHref).length;
+      if (index < fixedCount || index < 0 || nextIndex < fixedCount || nextIndex >= current.length)
+        return current;
+      const next = [...current];
+      const currentItem = next[index];
+      const nextItem = next[nextIndex];
+      if (!currentItem || !nextItem) return current;
+      next[index] = nextItem;
+      next[nextIndex] = currentItem;
+      return next;
+    });
+  };
+
+  const dropItem = (targetHref: string) => {
+    if (
+      !draggedHref ||
+      draggedHref === targetHref ||
+      isFixedRailHref(draggedHref) ||
+      isFixedRailHref(targetHref)
+    )
+      return;
+    setSelectedHrefs((current) => {
+      const from = current.indexOf(draggedHref);
+      const to = current.indexOf(targetHref);
+      const fixedCount = current.filter(isFixedRailHref).length;
+      if (from < fixedCount || to < fixedCount || from < 0 || to < 0) return current;
+      const next = [...current];
+      next.splice(from, 1);
+      next.splice(to, 0, draggedHref);
+      return next;
+    });
+    setDraggedHref(null);
+  };
+
+  const labelFor = (item: NavItem) => t(item.labelKey);
+  const badgeFor = (href: string) => {
+    if (href === '/notifications') return unreadQuery.data?.unread ?? 0;
+    if (href === '/shortages') return openShortages;
+    return 0;
+  };
+
   return (
-    <div className="flex h-16 items-center border-b border-border px-5">
-      <Link href="/" aria-label={t('app.name')} className="flex items-center">
-        <Image
-          src="/brand/pharmaos-lockup.svg"
-          alt={t('app.name')}
-          width={150}
-          height={35}
-          priority
-        />
-      </Link>
-    </div>
+    <>
+      <aside className="pharma-rail" aria-label="اختصارات PharmaOS">
+        <div className="pharma-rail-actions">
+          {items.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-label={labelFor(item)}
+              title={labelFor(item)}
+              data-tooltip={labelFor(item)}
+              aria-current={pathname === item.href ? 'page' : undefined}
+              className={cn('pharma-rail-button', pathname === item.href && 'is-active')}
+            >
+              <Icon name={item.icon} size={17} />
+              {badgeFor(item.href) > 0 && (
+                <span className="pharma-rail-badge" aria-label={`${badgeFor(item.href)} تنبيه`}>
+                  {badgeFor(item.href) > 99 ? '99+' : badgeFor(item.href)}
+                </span>
+              )}
+            </Link>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          className="pharma-rail-button pharma-rail-customize"
+          aria-label="تخصيص الاختصارات"
+          aria-expanded={customizeOpen}
+          title="تخصيص الاختصارات"
+          data-tooltip="تخصيص الاختصارات"
+          onClick={() => setCustomizeOpen((open) => !open)}
+        >
+          <Icon name="plus" size={17} />
+        </button>
+        <button
+          type="button"
+          className="pharma-rail-button pharma-rail-logout"
+          aria-label={t('shell.logout')}
+          title={t('shell.logout')}
+          data-tooltip={t('shell.logout')}
+          onClick={() => setConfirmLogout(true)}
+        >
+          <Icon name="logout" size={17} />
+        </button>
+      </aside>
+
+      {customizeOpen && (
+        <div className="pharma-rail-customizer" role="dialog" aria-label="تخصيص الاختصارات">
+          <div className="pharma-rail-customizer-heading">
+            <strong>تخصيص الاختصارات</strong>
+            <button
+              type="button"
+              onClick={() => setCustomizeOpen(false)}
+              aria-label={t('command.close')}
+            >
+              <Icon name="x" size={15} />
+            </button>
+          </div>
+          <p>اختر حتى {MAX_RAIL_ITEMS} اختصارات، ثم اسحبها لترتيبها أو استخدم الأسهم.</p>
+          <div className="pharma-rail-options" role="group" aria-label="الاختصارات المختارة">
+            {items.map((item, index) => (
+              <div
+                key={item.href}
+                className="pharma-rail-option is-selected"
+                draggable={!isFixedRailHref(item.href)}
+                onDragStart={() => setDraggedHref(item.href)}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={() => dropItem(item.href)}
+                onDragEnd={() => setDraggedHref(null)}
+              >
+                <input
+                  type="checkbox"
+                  checked={selectedHrefs.includes(item.href)}
+                  disabled={isFixedRailHref(item.href)}
+                  onChange={() => toggleItem(item.href)}
+                />
+                <Icon name={item.icon} size={15} />
+                <span>{labelFor(item)}</span>
+                {isFixedRailHref(item.href) && (
+                  <small className="pharma-rail-fixed-label">ثابت</small>
+                )}
+                <span className="pharma-rail-option-actions">
+                  <button
+                    type="button"
+                    aria-label={`نقل ${labelFor(item)} للأعلى`}
+                    disabled={isFixedRailHref(item.href) || index === 0}
+                    onClick={() => moveItem(item.href, -1)}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`نقل ${labelFor(item)} للأسفل`}
+                    disabled={isFixedRailHref(item.href) || index === items.length - 1}
+                    onClick={() => moveItem(item.href, 1)}
+                  >
+                    ↓
+                  </button>
+                </span>
+              </div>
+            ))}
+            {availableItems
+              .filter((item) => !selectedHrefs.includes(item.href))
+              .map((item) => (
+                <label key={item.href} className="pharma-rail-option">
+                  <input
+                    type="checkbox"
+                    checked={false}
+                    disabled={selectedHrefs.length >= MAX_RAIL_ITEMS}
+                    onChange={() => toggleItem(item.href)}
+                  />
+                  <Icon name={item.icon} size={15} />
+                  <span>{labelFor(item)}</span>
+                </label>
+              ))}
+            {items.length === 0 && availableItems.length === 0 && (
+              <p className="pharma-rail-empty">لا توجد اختصارات متاحة لهذا المستخدم.</p>
+            )}
+          </div>
+          <button type="button" className="pharma-rail-reset" onClick={resetItems}>
+            إعادة الأزرار الافتراضية
+          </button>
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirmLogout}
+        onClose={() => setConfirmLogout(false)}
+        onConfirm={() => {
+          setConfirmLogout(false);
+          void onLogout();
+        }}
+        title={t('confirm.sign_out.title')}
+        message={t('confirm.sign_out.body')}
+        confirmLabel={t('shell.logout')}
+        cancelLabel={t('users.cancel')}
+      />
+    </>
   );
 }
 
 export function Sidebar() {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <aside className="hidden h-screen w-64 shrink-0 flex-col border-e border-border bg-surface-elevated lg:flex">
-        <Brand />
-        <Navigation />
-      </aside>
-
-      <div className="fixed bottom-4 start-4 z-40 lg:hidden">
-        <Button
-          variant="outline"
-          size="sm"
-          aria-expanded={open}
-          aria-controls="mobile-navigation"
-          onClick={() => setOpen(true)}
-          className="rounded-full bg-surface-elevated shadow-lg"
-        >
-          <Icon name="menu" size={17} />
-          <span className="sr-only">{t('command.navigation')}</span>
-        </Button>
-      </div>
-
-      {open && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="presentation">
-          <button
-            type="button"
-            aria-label={t('command.close')}
-            className="absolute inset-0 bg-slate-950/45"
-            onClick={() => setOpen(false)}
-          />
-          <aside
-            id="mobile-navigation"
-            className="absolute inset-y-0 start-0 flex w-[min(84vw,20rem)] flex-col border-e border-border bg-surface-elevated shadow-2xl"
-            aria-label={t('app.name')}
-          >
-            <Brand />
-            <Navigation onNavigate={() => setOpen(false)} />
-          </aside>
-        </div>
-      )}
-    </>
-  );
+  return <Rail />;
 }

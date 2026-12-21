@@ -38,7 +38,7 @@ function createTabId(): string {
 function readTabs(): WorkspaceTab[] {
   if (typeof window === 'undefined') return [];
   try {
-    const value: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? '[]');
+    const value: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '[]');
     if (!Array.isArray(value)) return [];
     return value
       .filter((tab): tab is Partial<WorkspaceTab> => {
@@ -56,17 +56,19 @@ function readTabs(): WorkspaceTab[] {
 }
 
 function persist(tabs: WorkspaceTab[]) {
-  if (typeof window !== 'undefined')
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(tabs));
+  if (typeof window !== 'undefined') window.localStorage.setItem(STORAGE_KEY, JSON.stringify(tabs));
 }
 
 interface TabsState {
   tabs: WorkspaceTab[];
   hydrated: boolean;
   hydrate: () => void;
-  ensure: (href: string) => void;
+  ensure: (href: string) => boolean;
   openPos: () => string | null;
   close: (href: string) => void;
+  closeOthers: (href: string) => void;
+  closeAll: () => void;
+  move: (fromHref: string, toHref: string) => void;
   setDirty: (href: string, dirty: boolean) => void;
 }
 
@@ -79,13 +81,14 @@ export const useTabsStore = create<TabsState>((set, get) => ({
     set({ tabs, hydrated: true });
   },
   ensure: (href) => {
-    if (!validHref(href)) return;
+    if (!validHref(href)) return false;
     const current = get().tabs;
-    if (current.some((tab) => tab.href === href)) return;
+    if (current.some((tab) => tab.href === href)) return true;
+    if (current.length >= MAX_TABS) return false;
     const next = [...current, { id: createTabId(), href, dirty: false }];
-    const trimmed = next.length > MAX_TABS ? next.slice(next.length - MAX_TABS) : next;
-    persist(trimmed);
-    set({ tabs: trimmed });
+    persist(next);
+    set({ tabs: next });
+    return true;
   },
   openPos: () => {
     if (get().tabs.length >= MAX_TABS) return null;
@@ -97,6 +100,27 @@ export const useTabsStore = create<TabsState>((set, get) => ({
   },
   close: (href) => {
     const next = get().tabs.filter((tab) => tab.href !== href);
+    persist(next);
+    set({ tabs: next });
+  },
+  closeOthers: (href) => {
+    const next = get().tabs.filter((tab) => tab.href === href);
+    persist(next);
+    set({ tabs: next });
+  },
+  closeAll: () => {
+    persist([]);
+    set({ tabs: [] });
+  },
+  move: (fromHref, toHref) => {
+    const current = get().tabs;
+    const fromIndex = current.findIndex((tab) => tab.href === fromHref);
+    const toIndex = current.findIndex((tab) => tab.href === toHref);
+    if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return;
+    const next = [...current];
+    const [moved] = next.splice(fromIndex, 1);
+    if (!moved) return;
+    next.splice(toIndex, 0, moved);
     persist(next);
     set({ tabs: next });
   },

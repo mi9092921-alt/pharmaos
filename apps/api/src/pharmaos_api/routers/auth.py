@@ -17,6 +17,7 @@ from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
 from pharmaos_api.models import User
 from pharmaos_api.security.csrf import enforce_csrf, generate_csrf_token
 from pharmaos_api.services import auth_service, ddi_service
+from pharmaos_api.services.authorization_service import get_effective_permissions
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
@@ -64,13 +65,18 @@ def _clear_session_cookies(response: Response, s: Settings) -> None:
         response.delete_cookie(name, path="/")
 
 
-def _user_payload(user: User) -> dict[str, object]:
-    return {
+def _user_payload(user: User, permissions: list[str] | None = None) -> dict[str, object]:
+    payload: dict[str, object] = {
         "id": str(user.id),
         "username": user.username,
         "full_name": user.full_name,
         "role": user.role.code if user.role is not None else None,
+        "password_change_required": user.password_change_required,
+        "account_status": user.account_status,
     }
+    if permissions is not None:
+        payload["permissions"] = permissions
+    return payload
 
 
 @router.post("/login")
@@ -82,9 +88,12 @@ async def login(
     user = await auth_service.authenticate(session, body.username, body.password)
     access, refresh = auth_service.issue_token_pair(user)
     csrf = _set_session_cookies(response, get_settings(), access, refresh)
+    permissions = [
+        item.code for item in await get_effective_permissions(session, user) if item.granted
+    ]
     return success_envelope(
         {
-            "user": _user_payload(user),
+            "user": _user_payload(user, permissions),
             "access_token": access,
             "refresh_token": refresh,
             "csrf_token": csrf,
@@ -104,9 +113,12 @@ async def refresh(
         raise ApiError(ErrorCode.UNAUTHORIZED, 401)
     user, access, new_refresh = await auth_service.refresh_tokens(session, token)
     csrf = _set_session_cookies(response, s, access, new_refresh)
+    permissions = [
+        item.code for item in await get_effective_permissions(session, user) if item.granted
+    ]
     return success_envelope(
         {
-            "user": _user_payload(user),
+            "user": _user_payload(user, permissions),
             "access_token": access,
             "refresh_token": new_refresh,
             "csrf_token": csrf,
@@ -136,7 +148,12 @@ async def me(
     from pharmaos_api.branch_access import accessible_branch_ids
 
     allowed = await accessible_branch_ids(session, current_user)
-    payload = _user_payload(current_user)
+    permissions = [
+        item.code
+        for item in await get_effective_permissions(session, current_user)
+        if item.granted
+    ]
+    payload = _user_payload(current_user, permissions)
     # F-001: null = every branch (super_admin); otherwise the member branch ids.
     payload["branch_ids"] = None if allowed is None else sorted(str(b) for b in allowed)
     return success_envelope({"user": payload})

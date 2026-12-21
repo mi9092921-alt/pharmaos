@@ -127,6 +127,16 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   'settings.edit': ['super_admin'],
   'settings.users': ['super_admin'],
   'settings.backup': ['super_admin'],
+  // IAM administration is split into explicit capabilities. `settings.users`
+  // remains accepted during the compatibility migration.
+  'users.view': ['super_admin'],
+  'users.manage': ['super_admin'],
+  'roles.view': ['super_admin'],
+  'roles.manage': ['super_admin'],
+  'permissions.view': ['super_admin'],
+  'permissions.manage': ['super_admin'],
+  'audit.view': ['super_admin'],
+  'security.manage': ['super_admin'],
 
   // =================== الكاشير ===================
   'cashier.open_session': ['super_admin', 'branch_manager', 'cashier'],

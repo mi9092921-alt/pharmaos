@@ -87,18 +87,9 @@ async def _device(session: AsyncSession, device_id: uuid.UUID) -> dict[str, Any]
 
 
 async def _has_mobile_access(session: AsyncSession, user: User) -> bool:
-    if user.role_id is None:
-        return False
-    found = (
-        await session.execute(
-            text(
-                "SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id "
-                "WHERE rp.role_id = :r AND p.code = 'mobile.access' AND NOT rp.is_deleted "
-                "AND NOT p.is_deleted LIMIT 1"
-            ).bindparams(r=user.role_id)
-        )
-    ).first()
-    return found is not None
+    from pharmaos_api.services.authorization_service import AuthorizationService
+
+    return await AuthorizationService(session).has_permission(user, "mobile.access")
 
 
 def _pair(user: User, *, dsid: uuid.UUID, refresh_jti: uuid.UUID | None) -> tuple[str, str]:

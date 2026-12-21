@@ -73,7 +73,7 @@ from pharmaos_api.models.purchasing import (
     PurchaseReceiptKey,
     Supplier,
 )
-from pharmaos_api.models.rbac import Permission, Role, RolePermission
+from pharmaos_api.models.rbac import Permission, Role, RolePermission, UserPermissionOverride
 from pharmaos_api.models.reference import Country, Currency, TaxProfile
 from pharmaos_api.models.settings import Settings
 from pharmaos_api.models.till import Till
@@ -142,6 +142,7 @@ __all__ = [
     "ReturnItem",
     "Role",
     "RolePermission",
+    "UserPermissionOverride",
     "Settings",
     "StockMovement",
     "ShortageItem",

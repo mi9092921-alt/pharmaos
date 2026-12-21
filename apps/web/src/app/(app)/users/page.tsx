@@ -21,11 +21,16 @@ import {
   changeUserRole,
   createUser,
   deleteUser,
+  getUserAccess,
+  listRoles,
   listUsers,
+  revokeUserSessions,
   resetUserPassword,
-  setUserActive,
+  setUserStatus,
+  updateUserPermissionOverrides,
   updateUserProfile,
   type CreateUserInput,
+  type EffectivePermission,
   type ManagedUser,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
@@ -54,8 +59,23 @@ export default function UsersPage() {
   const [editFullName, setEditFullName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null);
+  const [accessTarget, setAccessTarget] = useState<ManagedUser | null>(null);
+  const [accessChanges, setAccessChanges] = useState<Record<string, AccessEffect>>({});
+  const [accessReason, setAccessReason] = useState('');
+  const [accessSearch, setAccessSearch] = useState('');
+  const [statusTarget, setStatusTarget] = useState<ManagedUser | null>(null);
+  const [statusValue, setStatusValue] = useState<ManagedUser['account_status']>('active');
+  const [statusReason, setStatusReason] = useState('');
+  const [sessionTarget, setSessionTarget] = useState<ManagedUser | null>(null);
+  const [sessionReason, setSessionReason] = useState('');
 
   const usersQuery = useQuery({ queryKey: ['users'], queryFn: listUsers });
+  const rolesQuery = useQuery({ queryKey: ['roles'], queryFn: listRoles });
+  const roleOptions =
+    rolesQuery.data?.map((role) => ({
+      code: role.code,
+      label: role.is_system ? t(`role.${role.code}`) : role.name_ar,
+    })) ?? ROLE_CODES.map((code) => ({ code, label: t(`role.${code}`) }));
   const invalidate = () => qc.invalidateQueries({ queryKey: ['users'] });
 
   const editMut = useMutation({
@@ -97,9 +117,23 @@ export default function UsersPage() {
     onSuccess: invalidate,
     onError: (e) => toast.error(formatApiErrorMessage(e)),
   });
-  const activeMut = useMutation({
-    mutationFn: (v: { id: string; active: boolean }) => setUserActive(v.id, v.active),
-    onSuccess: invalidate,
+  const statusMut = useMutation({
+    mutationFn: () => setUserStatus(statusTarget!.id, statusValue, statusReason.trim()),
+    onSuccess: () => {
+      setStatusTarget(null);
+      setStatusReason('');
+      invalidate();
+      toast.success(t('users.status_saved'));
+    },
+    onError: (e) => toast.error(formatApiErrorMessage(e)),
+  });
+  const sessionsMut = useMutation({
+    mutationFn: () => revokeUserSessions(sessionTarget!.id, sessionReason.trim()),
+    onSuccess: () => {
+      setSessionTarget(null);
+      setSessionReason('');
+      toast.success(t('users.sessions_revoked'));
+    },
     onError: (e) => toast.error(formatApiErrorMessage(e)),
   });
   const resetMut = useMutation({
@@ -120,6 +154,34 @@ export default function UsersPage() {
     },
     onError: (e) => toast.error(formatApiErrorMessage(e)),
   });
+  const accessQuery = useQuery({
+    queryKey: ['user-access', accessTarget?.id],
+    queryFn: () => getUserAccess(accessTarget!.id),
+    enabled: accessTarget !== null,
+  });
+  const accessMut = useMutation({
+    mutationFn: () =>
+      updateUserPermissionOverrides(accessTarget!.id, {
+        expected_version: accessQuery.data!.version,
+        reason: accessReason.trim(),
+        changes: Object.entries(accessChanges).map(([code, effect]) => ({ code, effect })),
+      }),
+    onSuccess: () => {
+      setAccessTarget(null);
+      setAccessChanges({});
+      setAccessReason('');
+      setAccessSearch('');
+      toast.success(t('users.access_saved'));
+    },
+    onError: (e) => toast.error(formatApiErrorMessage(e)),
+  });
+
+  const openAccessEditor = (user: ManagedUser) => {
+    setAccessTarget(user);
+    setAccessChanges({});
+    setAccessReason('');
+    setAccessSearch('');
+  };
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -178,9 +240,9 @@ export default function UsersPage() {
                   value={form.role_code}
                   onChange={(e) => setForm({ ...form, role_code: e.target.value })}
                 >
-                  {ROLE_CODES.map((code) => (
-                    <option key={code} value={code}>
-                      {t(`role.${code}`)}
+                  {roleOptions.map((role) => (
+                    <option key={role.code} value={role.code}>
+                      {role.label}
                     </option>
                   ))}
                 </Select>
@@ -240,16 +302,16 @@ export default function UsersPage() {
                             setRoleConfirm({ id: u.id, role: e.target.value, name: u.full_name })
                           }
                         >
-                          {ROLE_CODES.map((code) => (
-                            <option key={code} value={code}>
-                              {t(`role.${code}`)}
+                          {roleOptions.map((role) => (
+                            <option key={role.code} value={role.code}>
+                              {role.label}
                             </option>
                           ))}
                         </Select>
                       </td>
                       <td className="p-2">
-                        <Badge tone={u.is_active ? 'success' : 'neutral'}>
-                          {u.is_active ? t('users.active') : t('users.inactive')}
+                        <Badge tone={u.account_status === 'active' ? 'success' : 'neutral'}>
+                          {t(`users.${u.account_status}`)}
                         </Badge>
                       </td>
                       <td className="flex flex-wrap gap-2 p-2">
@@ -266,16 +328,30 @@ export default function UsersPage() {
                         </Button>
                         <Button
                           size="sm"
-                          variant={u.is_active ? 'outline' : 'primary'}
+                          variant={u.account_status === 'active' ? 'outline' : 'primary'}
                           disabled={isSelf}
                           title={isSelf ? t('users.cannot_modify_self') : undefined}
-                          onClick={() => activeMut.mutate({ id: u.id, active: !u.is_active })}
+                          onClick={() => {
+                            setStatusTarget(u);
+                            setStatusValue(u.account_status === 'active' ? 'suspended' : 'active');
+                            setStatusReason('');
+                          }}
                         >
-                          {u.is_active ? t('users.deactivate') : t('users.activate')}
+                          {u.account_status === 'active' ? t('users.suspend') : t('users.activate')}
                         </Button>
+                        {!isSelf && (
+                          <Button size="sm" variant="ghost" onClick={() => setSessionTarget(u)}>
+                            {t('users.revoke_sessions')}
+                          </Button>
+                        )}
                         <Button size="sm" variant="ghost" onClick={() => setResetTarget(u)}>
                           {t('users.reset_password')}
                         </Button>
+                        {!isSelf && (
+                          <Button size="sm" variant="outline" onClick={() => openAccessEditor(u)}>
+                            {t('users.manage_access')}
+                          </Button>
+                        )}
                         {!isSelf && (
                           <Button
                             size="sm"
@@ -332,6 +408,152 @@ export default function UsersPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={statusTarget !== null}
+        onClose={() => setStatusTarget(null)}
+        title={t('users.change_status')}
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            statusMut.mutate();
+          }}
+        >
+          <Field label={t('users.status')}>
+            <Select
+              value={statusValue}
+              onChange={(event) =>
+                setStatusValue(event.target.value as ManagedUser['account_status'])
+              }
+            >
+              <option value="active">{t('users.active')}</option>
+              <option value="suspended">{t('users.suspended')}</option>
+              <option value="pending">{t('users.pending')}</option>
+              <option value="deactivated">{t('users.deactivated')}</option>
+            </Select>
+          </Field>
+          <Field label={t('users.status_reason')}>
+            <Input
+              value={statusReason}
+              onChange={(event) => setStatusReason(event.target.value)}
+              required
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setStatusTarget(null)}>
+              {t('users.cancel')}
+            </Button>
+            <Button type="submit" disabled={statusMut.isPending || !statusReason.trim()}>
+              {statusMut.isPending ? t('users.saving') : t('common.save')}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={sessionTarget !== null}
+        onClose={() => setSessionTarget(null)}
+        title={t('users.revoke_sessions')}
+      >
+        <form
+          className="space-y-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            sessionsMut.mutate();
+          }}
+        >
+          <p className="text-sm text-slate-700">{t('users.revoke_sessions_hint')}</p>
+          <Field label={t('users.status_reason')}>
+            <Input
+              value={sessionReason}
+              onChange={(event) => setSessionReason(event.target.value)}
+              required
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setSessionTarget(null)}>
+              {t('users.cancel')}
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              disabled={sessionsMut.isPending || !sessionReason.trim()}
+            >
+              {sessionsMut.isPending ? t('users.saving') : t('users.revoke_sessions')}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={accessTarget !== null}
+        onClose={() => setAccessTarget(null)}
+        title={`${t('users.manage_access')} — ${accessTarget?.username ?? ''}`}
+      >
+        {accessQuery.isLoading ? (
+          <div className="flex justify-center py-8">
+            <Spinner />
+          </div>
+        ) : accessQuery.data ? (
+          <div className="space-y-4">
+            <div className="rounded-[var(--radius-md)] bg-slate-50 p-3 text-sm">
+              <p className="font-semibold text-slate-900">{t('users.access_title')}</p>
+              <p className="text-slate-600">{t('users.access_hint')}</p>
+              <p className="mt-1 text-xs text-slate-500">
+                {t('users.access_version')}: {accessQuery.data.version}
+              </p>
+            </div>
+            <Input
+              value={accessSearch}
+              onChange={(e) => setAccessSearch(e.target.value)}
+              placeholder={t('users.access_search')}
+              aria-label={t('users.access_search')}
+            />
+            <div className="max-h-[45vh] space-y-2 overflow-y-auto pe-1">
+              {accessQuery.data.permissions
+                .filter((item) => item.code.toLowerCase().includes(accessSearch.toLowerCase()))
+                .map((item) => (
+                  <PermissionRow
+                    key={item.code}
+                    item={item}
+                    effect={accessChanges[item.code] ?? item.effect ?? 'inherit'}
+                    onChange={(effect) =>
+                      setAccessChanges((current) => ({ ...current, [item.code]: effect }))
+                    }
+                  />
+                ))}
+            </div>
+            <Field label={t('users.access_reason')}>
+              <Input
+                value={accessReason}
+                onChange={(e) => setAccessReason(e.target.value)}
+                placeholder={t('users.access_reason_placeholder')}
+                required
+              />
+            </Field>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setAccessTarget(null)}>
+                {t('users.cancel')}
+              </Button>
+              <Button
+                type="button"
+                disabled={
+                  accessMut.isPending ||
+                  !accessReason.trim() ||
+                  Object.keys(accessChanges).length === 0
+                }
+                onClick={() => accessMut.mutate()}
+              >
+                {accessMut.isPending ? t('users.saving_access') : t('common.save')}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-sm text-danger">{t('users.access_load_failed')}</p>
+        )}
       </Modal>
 
       {/* Edit user profile modal */}
@@ -438,6 +660,42 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     <div className="flex flex-col gap-1.5">
       <Label>{label}</Label>
       {children}
+    </div>
+  );
+}
+
+type AccessEffect = 'allow' | 'deny' | 'inherit';
+
+function PermissionRow({
+  item,
+  effect,
+  onChange,
+}: {
+  item: EffectivePermission;
+  effect: AccessEffect;
+  onChange: (effect: AccessEffect) => void;
+}) {
+  const checked = effect === 'allow' || (effect === 'inherit' && item.role_granted);
+  const source = effect === 'inherit' ? (item.role_granted ? 'role' : 'none') : effect;
+  const nextEffect: AccessEffect = checked ? 'deny' : 'allow';
+  return (
+    <div className="flex items-center gap-3 rounded-[var(--radius-md)] border border-border/70 p-3">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={() => onChange(nextEffect)}
+        className="h-4 w-4 accent-primary"
+        aria-label={item.code}
+      />
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-mono text-sm text-slate-800">{item.code}</p>
+        <p className="text-xs text-slate-500">{t(`users.access_source_${source}`)}</p>
+      </div>
+      {effect !== 'inherit' && (
+        <Button size="sm" variant="ghost" onClick={() => onChange('inherit')}>
+          {t('users.access_inherit')}
+        </Button>
+      )}
     </div>
   );
 }

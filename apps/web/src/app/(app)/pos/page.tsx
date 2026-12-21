@@ -5,10 +5,10 @@ import {
   Button,
   Card,
   CardContent,
+  Icon,
   Input,
   Label,
   Modal,
-  PageHeader,
   Select,
   Spinner,
 } from '@pharmaos/ui';
@@ -310,6 +310,11 @@ function PosWorkspace({ workspace }: { workspace: string }) {
   const focusScan = () => {
     scanRef.current?.focus();
     scanRef.current?.select();
+  };
+
+  const toggleFullscreen = async () => {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
   };
 
   // ---------------- cart operations ----------------
@@ -871,25 +876,26 @@ function PosWorkspace({ workspace }: { workspace: string }) {
   }
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
-      <PageHeader
-        title={t('pos.title')}
-        actions={
-          <div className="flex items-center gap-2">
-            <Label className="text-xs">{t('inventory.branch')}</Label>
-            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </Select>
-          </div>
-        }
-      />
+    <div className="pos-page mx-auto flex max-w-5xl flex-col gap-4">
+      <header className="pos-page-header">
+        <h1 className="pos-page-title">{t('pos.title')}</h1>
+        <div className="pos-header-actions">
+          <Button size="sm" variant="outline" onClick={() => void toggleFullscreen()}>
+            ⛶ {t('pos.fullscreen')}
+          </Button>
+          <Label className="text-xs">{t('inventory.branch')}</Label>
+          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </Select>
+        </div>
+      </header>
 
       {noOpenSession && (
-        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+        <div className="pos-notice flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
           <span>{t('pos.no_session_hint')}</span>
           <Link href="/cashier" className="font-semibold text-primary-700 hover:underline">
             {t('cashier.open')}
@@ -898,7 +904,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
       )}
 
       {resumedFrom && (
-        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+        <div className="pos-notice flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
           <span>
             {resumedFrom.label
               ? t('parked.banner', { label: resumedFrom.label })
@@ -911,7 +917,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
       )}
 
       {/* Scan box + name-search results */}
-      <div className="relative">
+      <div className="pos-scan-area relative">
         <Input
           ref={scanRef}
           className="h-12 text-lg"
@@ -949,11 +955,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
           }}
         />
         {searching && <p className="absolute mt-1 text-xs text-slate-500">{t('pos.searching')}</p>}
-        <div className="mt-2">
-          <Button size="sm" variant="outline" onClick={() => setAskOpen(true)}>
-            {t('shortages.pos_button')}
-          </Button>
-        </div>
+        <p className="pos-scan-hint">{t('pos.scan_hint')}</p>
         {results && (
           <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
             {results.length === 0 ? (
@@ -993,7 +995,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
 
       {/* WAVE 2 / B18 — park the cart, or take a parked one back (F9 / F7). */}
       {canSell && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="pos-action-row flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -1010,272 +1012,287 @@ function PosWorkspace({ workspace }: { workspace: string }) {
               </Badge>
             )}
           </Button>
+          <Button size="sm" variant="outline" onClick={() => setAskOpen(true)}>
+            {t('shortages.pos_button')}
+          </Button>
         </div>
       )}
 
       {/* Cart */}
-      <Card>
-        <CardContent className="pt-6">
-          {cart.length === 0 ? (
-            <p className="py-10 text-center text-sm text-slate-500">{t('pos.empty_cart')}</p>
-          ) : (
-            <>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-xs text-slate-500">
-                    <th className="p-2 text-start">#</th>
-                    <th className="p-2 text-start">{t('inventory.medication')}</th>
-                    <th className="p-2 text-start">{t('pos.unit')}</th>
-                    <th className="p-2 text-start">{t('pos.qty')}</th>
-                    <th className="p-2 text-start">{t('pos.unit_price')}</th>
-                    <th className="p-2 text-start">{t('pos.line_total')}</th>
-                    <th className="p-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cart.map((l, i) => {
-                    const total = lineTotal(l);
-                    const stockIssue = stockIssues[i];
-                    return (
-                      <tr
-                        key={`${l.medicationId}:${l.packagingId}`}
-                        onClick={() => setSel(i)}
-                        className={`cursor-default border-b border-border/60 ${
-                          stockIssue?.insufficient
-                            ? 'bg-red-50/70'
-                            : i === sel
-                              ? 'bg-primary-50/70'
-                              : ''
-                        }`}
-                      >
-                        <td className="p-2 text-xs text-slate-400">{i + 1}</td>
-                        <td className="p-2 font-medium text-slate-800">
-                          {l.name}
-                          {l.shelfLocation && (
-                            <Badge
-                              tone="neutral"
-                              className="ms-2 tabular-nums"
-                              title={t('inventory.shelf')}
-                            >
-                              {l.shelfLocation}
-                            </Badge>
-                          )}
-                          {l.controlled && (
-                            <Badge tone="danger" className="ms-2">
-                              {t('catalog.controlled')}
-                            </Badge>
-                          )}
-                          {l.requiresPrescription &&
-                            (l.prescriptionItemId ? (
-                              <button
-                                type="button"
-                                title={
-                                  l.prescriptionRemainingHint
-                                    ? `${t('prescriptions.remaining')}: ${l.prescriptionRemainingHint}`
-                                    : undefined
-                                }
-                                className="ms-2 inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-success hover:bg-green-200"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setRxPickerFor(i);
-                                }}
-                              >
-                                ✓ {t('pos.rx_linked')}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="ms-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-warning hover:bg-amber-200"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setRxPickerFor(i);
-                                }}
-                              >
-                                {t('pos.rx_choose')}
-                              </button>
-                            ))}
-                          {stockIssue?.insufficient && (
-                            <p className="mt-1 text-xs font-medium text-danger">
-                              {t('pos.insufficient_stock_line', {
-                                available: stockIssue.availableFormatted,
-                                unit: l.unitName,
-                              })}
-                            </p>
-                          )}
-                        </td>
-                        <td className="p-2">
-                          <Select
-                            className="h-8"
-                            value={l.packagingId}
-                            onChange={(e) => switchUnit(i, e.target.value)}
-                          >
-                            {l.levels.map((lv) => (
-                              <option key={lv.id} value={lv.id}>
-                                {lv.name_ar}
-                              </option>
-                            ))}
-                          </Select>
-                        </td>
-                        <td className="p-2">
-                          <div className="flex items-center gap-1">
-                            <Button size="sm" variant="outline" onClick={() => bumpQty(i, -1)}>
-                              −
-                            </Button>
-                            <Input
-                              className={`h-8 w-16 text-center ${
-                                stockIssue?.insufficient ? 'border-red-400 text-danger' : ''
-                              }`}
-                              inputMode="decimal"
-                              value={l.qty}
-                              onChange={(e) => setQty(i, e.target.value)}
-                            />
-                            <Button size="sm" variant="outline" onClick={() => bumpQty(i, 1)}>
-                              +
-                            </Button>
-                          </div>
-                        </td>
-                        <td className="p-2 tabular-nums text-slate-600">{l.unitPrice}</td>
-                        <td className="p-2 tabular-nums font-semibold text-slate-800">
-                          {Number.isFinite(total) ? total.toFixed(2) : '—'}
-                        </td>
-                        <td className="p-2">
-                          <button
-                            type="button"
-                            className="text-danger hover:underline"
-                            aria-label={t('pos.remove')}
-                            onClick={() => removeLine(i)}
-                          >
-                            ✕
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {hasInsufficientStock && (
-                <div
-                  role="alert"
-                  className="mt-3 rounded-[var(--radius-md)] border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-danger"
-                >
-                  {t('errors.E-STK-001')}
+      <div className="pos-columns">
+        <Card className="pos-cart-card">
+          <CardContent className="pos-cart-body pt-6">
+            {cart.length === 0 ? (
+              <div className="pos-empty-cart" role="status">
+                <div className="pos-empty-cart-icon" aria-hidden="true">
+                  <Icon name="pos" size={21} />
                 </div>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Customer (optional) — loyalty accrual + purchase history */}
-      <CustomerPicker
-        customer={customer}
-        onPick={setCustomer}
-        onClear={() => {
-          setCustomer(null);
-          setRedeemPoints(0);
-        }}
-      />
-
-      {/* Loyalty redemption (only when a customer with points is attached) */}
-      {customer && customer.loyalty_points > 0 && cart.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/50 p-3">
-          <Label className="text-sm text-slate-700">
-            {t('pos.redeem_points')}{' '}
-            <span className="text-xs text-slate-500">
-              ({t('customers.balance')}: {customer.loyalty_points})
-            </span>
-          </Label>
-          <div className="flex items-center gap-2">
-            <Input
-              className="h-9 w-28 text-center tabular-nums"
-              inputMode="numeric"
-              value={redeemPoints === 0 ? '' : String(redeemPoints)}
-              placeholder="0"
-              onChange={(e) => {
-                const n = Math.floor(Number(e.target.value));
-                setRedeemPoints(Number.isFinite(n) && n > 0 ? n : 0);
-              }}
-            />
-            <Button size="sm" variant="outline" onClick={() => setRedeemPoints(maxRedeem)}>
-              {t('pos.redeem_max')}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* WAVE 2 / D-05 — manual discount (the server decides who may do it alone) */}
-      {cart.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
-          <Label className="text-sm text-slate-700">{t('pos.discount_label')}</Label>
-          <div className="flex items-center gap-2">
-            {discountApproval && discountApproval.percent === discountPercentStr && (
-              <Badge tone="success">
-                {t('pos.discount_approved_by')}: {discountApproval.by}
-              </Badge>
-            )}
-            <Input
-              className="h-9 w-24 text-center tabular-nums"
-              inputMode="decimal"
-              value={discountPct}
-              placeholder={t('pos.discount_percent')}
-              aria-label={t('pos.discount_percent')}
-              onChange={(e) => {
-                setDiscountPct(e.target.value.replace(/[^0-9.]/g, '').slice(0, 6));
-                setDiscountApproval(null);
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* 2D pack-serial capture (optional; EDA track & trace) */}
-      {cart.length > 0 && (
-        <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3">
-          <Label className="text-xs text-slate-500">{t('pos.serials_label')}</Label>
-          <div className="mt-1 flex items-center gap-2">
-            <Input
-              className="h-9 font-mono"
-              value={serialScan}
-              placeholder={t('pos.serials_placeholder')}
-              onChange={(e) => setSerialScan(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void captureSerial();
-                }
-              }}
-            />
-          </div>
-          {posSerials.length > 0 && (
-            <div className="mt-2 space-y-1">
-              <p className="text-xs font-medium text-slate-600">
-                {t('pos.serials_captured')}: {posSerials.length}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {posSerials.map((s) => (
-                  <span
-                    key={s}
-                    className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 font-mono text-xs text-primary-700"
+                <p className="pos-empty-cart-title">{t('pos.empty_cart')}</p>
+                <p className="pos-empty-cart-hint">{t('pos.empty_cart_hint')}</p>
+              </div>
+            ) : (
+              <>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-xs text-slate-500">
+                      <th className="p-2 text-start">#</th>
+                      <th className="p-2 text-start">{t('inventory.medication')}</th>
+                      <th className="p-2 text-start">{t('pos.unit')}</th>
+                      <th className="p-2 text-start">{t('pos.qty')}</th>
+                      <th className="p-2 text-start">{t('pos.unit_price')}</th>
+                      <th className="p-2 text-start">{t('pos.line_total')}</th>
+                      <th className="p-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cart.map((l, i) => {
+                      const total = lineTotal(l);
+                      const stockIssue = stockIssues[i];
+                      return (
+                        <tr
+                          key={`${l.medicationId}:${l.packagingId}`}
+                          onClick={() => setSel(i)}
+                          className={`cursor-default border-b border-border/60 ${
+                            stockIssue?.insufficient
+                              ? 'bg-red-50/70'
+                              : i === sel
+                                ? 'bg-primary-50/70'
+                                : ''
+                          }`}
+                        >
+                          <td className="p-2 text-xs text-slate-400">{i + 1}</td>
+                          <td className="p-2 font-medium text-slate-800">
+                            {l.name}
+                            {l.shelfLocation && (
+                              <Badge
+                                tone="neutral"
+                                className="ms-2 tabular-nums"
+                                title={t('inventory.shelf')}
+                              >
+                                {l.shelfLocation}
+                              </Badge>
+                            )}
+                            {l.controlled && (
+                              <Badge tone="danger" className="ms-2">
+                                {t('catalog.controlled')}
+                              </Badge>
+                            )}
+                            {l.requiresPrescription &&
+                              (l.prescriptionItemId ? (
+                                <button
+                                  type="button"
+                                  title={
+                                    l.prescriptionRemainingHint
+                                      ? `${t('prescriptions.remaining')}: ${l.prescriptionRemainingHint}`
+                                      : undefined
+                                  }
+                                  className="ms-2 inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-success hover:bg-green-200"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRxPickerFor(i);
+                                  }}
+                                >
+                                  ✓ {t('pos.rx_linked')}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="ms-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-warning hover:bg-amber-200"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRxPickerFor(i);
+                                  }}
+                                >
+                                  {t('pos.rx_choose')}
+                                </button>
+                              ))}
+                            {stockIssue?.insufficient && (
+                              <p className="mt-1 text-xs font-medium text-danger">
+                                {t('pos.insufficient_stock_line', {
+                                  available: stockIssue.availableFormatted,
+                                  unit: l.unitName,
+                                })}
+                              </p>
+                            )}
+                          </td>
+                          <td className="p-2">
+                            <Select
+                              className="h-8"
+                              value={l.packagingId}
+                              onChange={(e) => switchUnit(i, e.target.value)}
+                            >
+                              {l.levels.map((lv) => (
+                                <option key={lv.id} value={lv.id}>
+                                  {lv.name_ar}
+                                </option>
+                              ))}
+                            </Select>
+                          </td>
+                          <td className="p-2">
+                            <div className="flex items-center gap-1">
+                              <Button size="sm" variant="outline" onClick={() => bumpQty(i, -1)}>
+                                −
+                              </Button>
+                              <Input
+                                className={`h-8 w-16 text-center ${
+                                  stockIssue?.insufficient ? 'border-red-400 text-danger' : ''
+                                }`}
+                                inputMode="decimal"
+                                value={l.qty}
+                                onChange={(e) => setQty(i, e.target.value)}
+                              />
+                              <Button size="sm" variant="outline" onClick={() => bumpQty(i, 1)}>
+                                +
+                              </Button>
+                            </div>
+                          </td>
+                          <td className="p-2 tabular-nums text-slate-600">{l.unitPrice}</td>
+                          <td className="p-2 tabular-nums font-semibold text-slate-800">
+                            {Number.isFinite(total) ? total.toFixed(2) : '—'}
+                          </td>
+                          <td className="p-2">
+                            <button
+                              type="button"
+                              className="text-danger hover:underline"
+                              aria-label={t('pos.remove')}
+                              onClick={() => removeLine(i)}
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {hasInsufficientStock && (
+                  <div
+                    role="alert"
+                    className="mt-3 rounded-[var(--radius-md)] border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-danger"
                   >
-                    {s}
-                    <button
-                      type="button"
-                      className="text-slate-400 hover:text-danger"
-                      onClick={() => setPosSerials((prev) => prev.filter((x) => x !== s))}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                ))}
+                    {t('errors.E-STK-001')}
+                  </div>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Customer (optional) — loyalty accrual + purchase history */}
+        <aside className="pos-side-col">
+          <CustomerPicker
+            customer={customer}
+            onPick={setCustomer}
+            onClear={() => {
+              setCustomer(null);
+              setRedeemPoints(0);
+            }}
+          />
+
+          {/* Loyalty redemption (only when a customer with points is attached) */}
+          {customer && customer.loyalty_points > 0 && cart.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/50 p-3">
+              <Label className="text-sm text-slate-700">
+                {t('pos.redeem_points')}{' '}
+                <span className="text-xs text-slate-500">
+                  ({t('customers.balance')}: {customer.loyalty_points})
+                </span>
+              </Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  className="h-9 w-28 text-center tabular-nums"
+                  inputMode="numeric"
+                  value={redeemPoints === 0 ? '' : String(redeemPoints)}
+                  placeholder="0"
+                  onChange={(e) => {
+                    const n = Math.floor(Number(e.target.value));
+                    setRedeemPoints(Number.isFinite(n) && n > 0 ? n : 0);
+                  }}
+                />
+                <Button size="sm" variant="outline" onClick={() => setRedeemPoints(maxRedeem)}>
+                  {t('pos.redeem_max')}
+                </Button>
               </div>
             </div>
           )}
-          <p className="mt-1 text-xs text-slate-400">{t('pos.serials_hint')}</p>
-        </div>
-      )}
+
+          {/* WAVE 2 / D-05 — manual discount (the server decides who may do it alone) */}
+          {cart.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
+              <Label className="text-sm text-slate-700">{t('pos.discount_label')}</Label>
+              <div className="flex items-center gap-2">
+                {discountApproval && discountApproval.percent === discountPercentStr && (
+                  <Badge tone="success">
+                    {t('pos.discount_approved_by')}: {discountApproval.by}
+                  </Badge>
+                )}
+                <Input
+                  id="pos-discount-percent"
+                  className="h-9 w-24 text-center tabular-nums"
+                  inputMode="decimal"
+                  value={discountPct}
+                  placeholder={t('pos.discount_percent')}
+                  aria-label={t('pos.discount_percent')}
+                  onChange={(e) => {
+                    setDiscountPct(e.target.value.replace(/[^0-9.]/g, '').slice(0, 6));
+                    setDiscountApproval(null);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* 2D pack-serial capture (optional; EDA track & trace) */}
+          {cart.length > 0 && (
+            <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3">
+              <Label className="text-xs text-slate-500">{t('pos.serials_label')}</Label>
+              <div className="mt-1 flex items-center gap-2">
+                <Input
+                  id="pos-serial-scan"
+                  className="h-9 font-mono"
+                  value={serialScan}
+                  placeholder={t('pos.serials_placeholder')}
+                  onChange={(e) => setSerialScan(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void captureSerial();
+                    }
+                  }}
+                />
+              </div>
+              {posSerials.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  <p className="text-xs font-medium text-slate-600">
+                    {t('pos.serials_captured')}: {posSerials.length}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {posSerials.map((s) => (
+                      <span
+                        key={s}
+                        className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 font-mono text-xs text-primary-700"
+                      >
+                        {s}
+                        <button
+                          type="button"
+                          className="text-slate-400 hover:text-danger"
+                          onClick={() => setPosSerials((prev) => prev.filter((x) => x !== s))}
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="mt-1 text-xs text-slate-400">{t('pos.serials_hint')}</p>
+            </div>
+          )}
+        </aside>
+      </div>
 
       {/* Totals + pay */}
-      <div className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-white p-4">
+      <footer className="pos-pay-bar flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-white p-4">
         <div className="text-sm text-slate-500">
           {t('pos.items_count')}: <span className="tabular-nums">{cart.length}</span>
         </div>
@@ -1311,7 +1328,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
             {t('pos.pay')}
           </Button>
         </div>
-      </div>
+      </footer>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
         <div className="text-xs text-slate-500">{t('pos.ddi_hint')}</div>
         <Button
@@ -1762,7 +1779,7 @@ function CustomerPicker({
 
   if (customer) {
     return (
-      <div className="flex items-center justify-between rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/60 p-3">
+      <div className="pos-side-card pos-customer-card flex items-center justify-between rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/60 p-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="font-semibold text-slate-800">{customer.name}</span>
           {customer.phone && <span className="text-slate-500">{customer.phone}</span>}
@@ -1778,7 +1795,7 @@ function CustomerPicker({
   }
 
   return (
-    <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3">
+    <div className="pos-side-card pos-customer-card rounded-[var(--radius-lg)] border border-border bg-white p-3">
       <Label className="text-xs text-slate-500">{t('pos.customer')}</Label>
       <div className="relative mt-1">
         <Input
@@ -1811,6 +1828,7 @@ function CustomerPicker({
               setOpen(false);
             }
           }}
+          id="pos-customer-search"
           placeholder={t('pos.search_customer')}
         />
         {open && term.trim().length >= 2 && results.length > 0 && (

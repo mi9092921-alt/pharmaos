@@ -99,7 +99,7 @@ export default function InventoryPage() {
   const currencyCode = branches.find((b) => b.id === branchId)?.currency_code ?? 'EGP';
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-[1600px] space-y-6">
       <PageHeader
         title={t('inventory.title')}
         actions={
@@ -263,6 +263,7 @@ function StockTab({
             <p className="py-6 text-center text-sm text-slate-500">{t('inventory.empty')}</p>
           ) : (
             <DataTable
+              dense
               rows={rows}
               getRowKey={(row) => row.medication_id}
               empty={t('inventory.empty')}
@@ -516,7 +517,7 @@ function BatchesModal({
       ) : batches.length === 0 ? (
         <p className="py-6 text-center text-sm text-slate-500">—</p>
       ) : (
-        <table className="w-full text-sm">
+        <table className="data-grid-spreadsheet w-full text-sm">
           <thead>
             <tr className="border-b border-border text-xs text-slate-500">
               <th className="p-2 text-start">{t('inventory.batch_number')}</th>
@@ -1535,7 +1536,7 @@ function ExpiryAlertsTab({
                   </h2>
                   <Badge tone={SEV_TONE[bucket.severity] ?? 'neutral'}>{bucket.count}</Badge>
                 </div>
-                <table className="w-full text-sm">
+                <table className="data-grid-spreadsheet w-full text-sm">
                   <thead>
                     <tr className="border-b border-border text-xs text-slate-500">
                       <th className="p-2 text-start">{t('inventory.medication')}</th>
@@ -1636,7 +1637,7 @@ function BatchReportTab({ branchId, canSeeCost }: { branchId: string; canSeeCost
 
       <Card>
         <CardContent className="pt-6">
-          <table className="w-full text-sm">
+          <table className="data-grid-spreadsheet w-full text-sm">
             <thead>
               <tr className="border-b border-border text-xs text-slate-500">
                 <th className="p-2 text-start">{t('inventory.report_status')}</th>

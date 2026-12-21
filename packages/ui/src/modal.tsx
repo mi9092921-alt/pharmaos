@@ -103,7 +103,7 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 p-4"
       onMouseDown={() => {
         // Backdrop close belongs to THIS overlay only when it is the topmost
         // (the dialog content stopPropagation already shields inner clicks).
