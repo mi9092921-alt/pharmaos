@@ -45,6 +45,7 @@ export default function CustomersPage() {
   const canCreate = useAuth((s) => s.hasPermission('customers.create'));
   const canEdit = useAuth((s) => s.hasPermission('customers.edit'));
   const canDelete = useAuth((s) => s.hasPermission('customers.delete'));
+  const canViewPii = useAuth((s) => s.hasPermission('customers.pii.view'));
 
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -138,12 +139,13 @@ export default function CustomersPage() {
         </CardContent>
       </Card>
 
-      {form && <CustomerFormModal target={form} onClose={() => setForm(null)} />}
+      {form && <CustomerFormModal target={form} canViewPii={canViewPii} onClose={() => setForm(null)} />}
       {detailId && (
         <CustomerDetailModal
           customerId={detailId}
           canEdit={canEdit}
           canDelete={canDelete}
+          canViewPii={canViewPii}
           onClose={() => setDetailId(null)}
         />
       )}
@@ -155,9 +157,11 @@ export default function CustomersPage() {
 
 function CustomerFormModal({
   target,
+  canViewPii,
   onClose,
 }: {
   target: CustomerSummary | 'new';
+  canViewPii: boolean;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
@@ -193,9 +197,13 @@ function CustomerFormModal({
       const body = {
         name: name.trim(),
         phone: phone.trim() || null,
-        national_id: nationalId.trim() || null,
-        insurance_number: insurance.trim() || null,
         notes: notes.trim() || null,
+        ...(isNew || canViewPii
+          ? {
+              national_id: nationalId.trim() || null,
+              insurance_number: insurance.trim() || null,
+            }
+          : {}),
       };
       return isNew ? createCustomer(body) : updateCustomer(existingId as string, body);
     },
@@ -231,14 +239,18 @@ function CustomerFormModal({
             <Label>{t('customers.phone')}</Label>
             <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />
           </div>
-          <div className="space-y-1.5">
-            <Label>{t('customers.national_id')}</Label>
-            <Input value={nationalId} onChange={(e) => setNationalId(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t('customers.insurance_number')}</Label>
-            <Input value={insurance} onChange={(e) => setInsurance(e.target.value)} />
-          </div>
+          {(isNew || canViewPii) && (
+            <>
+              <div className="space-y-1.5">
+                <Label>{t('customers.national_id')}</Label>
+                <Input value={nationalId} onChange={(e) => setNationalId(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t('customers.insurance_number')}</Label>
+                <Input value={insurance} onChange={(e) => setInsurance(e.target.value)} />
+              </div>
+            </>
+          )}
         </div>
         <div className="space-y-1.5">
           <Label>{t('customers.notes')}</Label>
@@ -264,11 +276,13 @@ function CustomerDetailModal({
   customerId,
   canEdit,
   canDelete,
+  canViewPii,
   onClose,
 }: {
   customerId: string;
   canEdit: boolean;
   canDelete: boolean;
+  canViewPii: boolean;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
@@ -337,8 +351,26 @@ function CustomerDetailModal({
             <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
               <Field label={t('customers.phone')} value={c.phone ?? '—'} />
               <Field label={t('customers.points')} value={String(c.loyalty_points)} />
-              <Field label={t('customers.national_id')} value={c.national_id ?? '—'} />
-              <Field label={t('customers.insurance_number')} value={c.insurance_number ?? '—'} />
+              <Field
+                label={t('customers.national_id')}
+                value={
+                  canViewPii
+                    ? (c.national_id ?? '—')
+                    : c.has_national_id
+                      ? t('customers.pii_restricted')
+                      : '—'
+                }
+              />
+              <Field
+                label={t('customers.insurance_number')}
+                value={
+                  canViewPii
+                    ? (c.insurance_number ?? '—')
+                    : c.has_insurance_number
+                      ? t('customers.pii_restricted')
+                      : '—'
+                }
+              />
               {c.notes && <Field label={t('customers.notes')} value={c.notes} />}
             </div>
 

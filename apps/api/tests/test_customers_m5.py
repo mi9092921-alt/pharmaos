@@ -99,8 +99,15 @@ async def test_pii_encrypted_at_rest_and_roundtrip(db_session: AsyncSession, act
     assert national_id.encode() not in raw_bytes
     assert len(raw_bytes) > 12  # nonce + ciphertext + tag
 
+    # Default detail() redacts PII; only an explicit include_pii=True decrypts.
+    redacted = customer_service.detail(customer)
+    assert redacted["national_id"] is None
+    assert redacted["insurance_number"] is None
+    assert redacted["has_national_id"] is True
+    assert redacted["has_insurance_number"] is True
+
     # An authorized detail read decrypts back to the originals.
-    view = customer_service.detail(customer)
+    view = customer_service.detail(customer, include_pii=True)
     assert view["national_id"] == national_id
     assert view["insurance_number"] == "INS-77812"
     # name + phone stay plaintext (searchable).
@@ -114,13 +121,13 @@ async def test_update_reencrypts_and_can_clear(db_session: AsyncSession, actor: 
     await customer_service.update_customer(
         db_session, actor=actor, customer=customer, updates={"national_id": "22222222222222"}
     )
-    assert customer_service.detail(customer)["national_id"] == "22222222222222"
+    assert customer_service.detail(customer, include_pii=True)["national_id"] == "22222222222222"
     # Clearing with an empty string nulls the ciphertext.
     await customer_service.update_customer(
         db_session, actor=actor, customer=customer, updates={"national_id": ""}
     )
     assert customer.national_id_encrypted is None
-    assert customer_service.detail(customer)["national_id"] is None
+    assert customer_service.detail(customer, include_pii=True)["national_id"] is None
 
 
 async def test_search_by_arabic_name_and_phone(db_session: AsyncSession, actor: User) -> None:
@@ -369,7 +376,9 @@ async def test_crud_permission_tiers(client: httpx.AsyncClient, db_session: Asyn
     )
     assert created.status_code == 200, created.text
     cid = created.json()["data"]["id"]
-    assert created.json()["data"]["national_id"] == "30001011200000"  # decrypted on the write echo
+    # Cashier lacks customers.pii.view -> write echo redacts PII while keeping presence flags.
+    assert created.json()["data"]["national_id"] is None
+    assert created.json()["data"]["has_national_id"] is True
 
     # data_entry lacks customers.create.
     de_csrf = await _login(client, await _seed_user(db_session, "data_entry"))
@@ -403,6 +412,87 @@ async def test_crud_permission_tiers(client: httpx.AsyncClient, db_session: Asyn
     sa_csrf = await _login(client, await _seed_user(db_session, "super_admin"))
     sa_delete = await client.delete(f"/api/v1/customers/{cid}", headers={"X-CSRF-Token": sa_csrf})
     assert sa_delete.status_code == 200 and sa_delete.json()["data"]["deleted"] is True
+
+
+async def test_customer_pii_permission_and_audit(
+    client: httpx.AsyncClient, db_session: AsyncSession
+) -> None:
+    """F-SEC-001: national_id & insurance_number require customers.pii.view and are audited."""
+    sa_username = await _seed_user(db_session, "super_admin")
+    sa_csrf = await _login(client, sa_username)
+    created = await client.post(
+        "/api/v1/customers",
+        headers={"X-CSRF-Token": sa_csrf},
+        json={
+            "name": "عميل خصوصية",
+            "phone": "01555555555",
+            "national_id": "29501011234567",
+            "insurance_number": "INS-99887",
+        },
+    )
+    assert created.status_code == 200, created.text
+    cid = created.json()["data"]["id"]
+    assert created.json()["data"]["national_id"] == "29501011234567"
+    assert created.json()["data"]["insurance_number"] == "INS-99887"
+
+    # Roles WITHOUT customers.pii.view: can view/list/history, never see raw PII, no audit row.
+    for role_code in ("cashier", "data_entry", "viewer"):
+        username = await _seed_user(db_session, role_code)
+        await _login(client, username)
+        detail = await client.get(f"/api/v1/customers/{cid}")
+        assert detail.status_code == 200, role_code
+        data = detail.json()["data"]
+        assert data["name"] == "عميل خصوصية"
+        assert data["national_id"] is None, role_code
+        assert data["insurance_number"] is None, role_code
+        assert data["has_national_id"] is True
+        assert data["has_insurance_number"] is True
+
+        listing = await client.get("/api/v1/customers", params={"search": "عميل خصوصية"})
+        assert listing.status_code == 200, role_code
+        assert all(
+            "national_id" not in row and "insurance_number" not in row
+            for row in listing.json()["data"]
+        )
+
+        history = await client.get(f"/api/v1/customers/{cid}/history")
+        assert history.status_code == 200, role_code
+        assert "29501011234567" not in history.text
+        assert "INS-99887" not in history.text
+
+        audit_count = (
+            await db_session.execute(
+                text(
+                    "SELECT COUNT(*) FROM audit_logs "
+                    "WHERE action = 'customer.pii_viewed' AND actor_username = :u"
+                ).bindparams(u=username)
+            )
+        ).scalar_one()
+        assert audit_count == 0, role_code
+
+    # Roles WITH customers.pii.view: receive decrypted PII and record an audit row
+    # without leaking the raw PII values into metadata.
+    for role_code in ("super_admin", "branch_manager", "pharmacist"):
+        username = await _seed_user(db_session, role_code)
+        await _login(client, username)
+        detail = await client.get(f"/api/v1/customers/{cid}")
+        assert detail.status_code == 200, role_code
+        data = detail.json()["data"]
+        assert data["national_id"] == "29501011234567", role_code
+        assert data["insurance_number"] == "INS-99887", role_code
+
+        row = (
+            await db_session.execute(
+                text(
+                    "SELECT metadata FROM audit_logs "
+                    "WHERE action = 'customer.pii_viewed' "
+                    "AND entity_id = :eid AND actor_username = :u"
+                ).bindparams(eid=uuid.UUID(cid), u=username)
+            )
+        ).scalar_one()
+        assert "29501011234567" not in str(row)
+        assert "INS-99887" not in str(row)
+        assert row["context"] == "customer.detail"
 
 
 async def test_loyalty_endpoints(client: httpx.AsyncClient, db_session: AsyncSession) -> None:

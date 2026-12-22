@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 MAX_PAGE_SIZE = 100
 NATIONAL_ID_CONTEXT = "customers.national_id"
 INSURANCE_CONTEXT = "customers.insurance_number"
+CUSTOMER_PII_PERMISSION = "customers.pii.view"
 # Minimal loyalty scheme. EARN: 1 point per whole currency unit of the invoice total.
 LOYALTY_POINTS_PER_UNIT = 1
 # REDEEM: this many points are worth 1 currency unit of discount (10 pts = 1 EGP).
@@ -83,15 +84,51 @@ def summary(c: Customer) -> dict[str, object]:
     }
 
 
-def detail(c: Customer) -> dict[str, object]:
-    """Single-customer authorized read — decrypts PII."""
+def detail(c: Customer, *, include_pii: bool = False) -> dict[str, object]:
+    """Single-customer read.
+
+    PII (`national_id`, `insurance_number`) is hidden (`None`) by default and
+    decrypted only when the caller explicitly passes `include_pii=True` after
+    verifying `customers.pii.view`.
+    """
     return {
         **summary(c),
-        "national_id": _safe_decrypt(c.national_id_encrypted, context=NATIONAL_ID_CONTEXT),
-        "insurance_number": _safe_decrypt(c.insurance_number_encrypted, context=INSURANCE_CONTEXT),
+        "national_id": (
+            _safe_decrypt(c.national_id_encrypted, context=NATIONAL_ID_CONTEXT)
+            if include_pii
+            else None
+        ),
+        "insurance_number": (
+            _safe_decrypt(c.insurance_number_encrypted, context=INSURANCE_CONTEXT)
+            if include_pii
+            else None
+        ),
         "notes": c.notes,
         "created_at": c.created_at.isoformat(),
     }
+
+
+async def record_pii_access(
+    session: AsyncSession,
+    *,
+    actor: User,
+    customer: Customer,
+    context: str,
+) -> None:
+    """Record an authorized reveal of decrypted customer PII in the audit log."""
+    await audit_service.record(
+        session,
+        AuditAction.CUSTOMER_PII_VIEWED,
+        actor=actor,
+        entity_type="customer",
+        entity_id=customer.id,
+        metadata={
+            "context": context,
+            "has_national_id": customer.national_id_encrypted is not None,
+            "has_insurance_number": customer.insurance_number_encrypted is not None,
+        },
+    )
+    await session.commit()
 
 
 # ------------------------------- CRUD --------------------------------

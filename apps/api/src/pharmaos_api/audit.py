@@ -89,6 +89,7 @@ class AuditAction:
     # Finance
     EXPENSE_DELETED = "expense.deleted"
     CUSTOMER_BRANCHES_CHANGED = "customer.branches_changed"
+    CUSTOMER_PII_VIEWED = "customer.pii_viewed"
     SETTINGS_CHANGED = "settings.changed"
     BACKUP_CREATED = "backup.created"
     BACKUP_RESTORED = "backup.restored"

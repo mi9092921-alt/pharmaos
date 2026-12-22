@@ -2,13 +2,15 @@
 loyalty ledger (view + manual adjust), and purchase history.
 
 Permission tiers (CLAUDE.md matrix):
-  view   = customers.view   (all roles)
-  create = customers.create (super_admin, branch_manager, pharmacist, cashier)
-  edit   = customers.edit   (super_admin, branch_manager, pharmacist) — also gates
-           manual loyalty adjustments
-  delete = customers.delete (super_admin)
+  view     = customers.view     (all roles)
+  pii_view = customers.pii.view (super_admin, branch_manager, pharmacist)
+  create   = customers.create   (super_admin, branch_manager, pharmacist, cashier)
+  edit     = customers.edit     (super_admin, branch_manager, pharmacist) — also gates
+             manual loyalty adjustments
+  delete   = customers.delete   (super_admin)
 Mutations enforce CSRF; lists are paginated (<=100). PII (national_id,
-insurance_number) is decrypted only on the single-customer detail read.
+insurance_number) is redacted by default and decrypted only for callers holding
+customers.pii.view, with each reveal written to the audit log.
 """
 
 import uuid
@@ -20,9 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.branch_access import request_scope
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import get_current_user, require_permission
+from pharmaos_api.deps import get_current_user, require_permission, user_has_permission
 from pharmaos_api.errors import ApiError, ErrorCode, success_envelope
-from pharmaos_api.models import Branch, User
+from pharmaos_api.models import Branch, Customer, User
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import customer_service as svc
 
@@ -59,6 +61,24 @@ class LoyaltyAdjustIn(BaseModel):
 
 class CustomerBranchesIn(BaseModel):
     branch_ids: list[uuid.UUID] = Field(max_length=100)
+
+
+async def _detail_response(
+    session: AsyncSession,
+    *,
+    actor: User,
+    customer: Customer,
+    context: str,
+) -> dict[str, object]:
+    """Serialize customer detail, decrypting & auditing PII only when permitted."""
+    can_view_pii = await user_has_permission(session, actor, svc.CUSTOMER_PII_PERMISSION)
+    payload = svc.detail(customer, include_pii=can_view_pii)
+    if can_view_pii and (
+        customer.national_id_encrypted is not None
+        or customer.insurance_number_encrypted is not None
+    ):
+        await svc.record_pii_access(session, actor=actor, customer=customer, context=context)
+    return payload
 
 
 @router.get("/customers")
@@ -118,18 +138,23 @@ async def create_customer(
         notes=body.notes,
         branch_ids=branch_ids,
     )
-    return success_envelope(svc.detail(customer))
+    return success_envelope(
+        await _detail_response(session, actor=actor, customer=customer, context="customer.create")
+    )
 
 
 @router.get("/customers/{customer_id}")
 async def get_customer(
     customer_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
+    actor: User = Depends(get_current_user),
     _: None = _view,
 ) -> dict[str, object]:
-    """Single-customer authorized read — includes decrypted PII."""
+    """Single-customer read; PII is decrypted and audited only with customers.pii.view."""
     customer = await svc.get_customer(session, customer_id)
-    return success_envelope(svc.detail(customer))
+    return success_envelope(
+        await _detail_response(session, actor=actor, customer=customer, context="customer.detail")
+    )
 
 
 @router.get("/customers/{customer_id}/branches")
@@ -174,7 +199,9 @@ async def update_customer(
     customer = await svc.update_customer(
         session, actor=actor, customer=customer, updates=body.model_dump(exclude_unset=True)
     )
-    return success_envelope(svc.detail(customer))
+    return success_envelope(
+        await _detail_response(session, actor=actor, customer=customer, context="customer.update")
+    )
 
 
 @router.delete("/customers/{customer_id}")
@@ -222,7 +249,11 @@ async def adjust_loyalty(
     customer = await svc.adjust_points(
         session, actor=actor, customer=customer, points_delta=body.points_delta, reason=body.reason
     )
-    return success_envelope(svc.detail(customer))
+    return success_envelope(
+        await _detail_response(
+            session, actor=actor, customer=customer, context="customer.loyalty_adjust"
+        )
+    )
 
 
 @router.get("/customers/{customer_id}/history")

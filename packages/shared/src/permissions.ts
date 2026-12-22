@@ -91,6 +91,9 @@ export const PERMISSIONS: Record<string, readonly SystemRoleCode[]> = {
   'customers.create': ['super_admin', 'branch_manager', 'pharmacist', 'cashier'],
   'customers.edit': ['super_admin', 'branch_manager', 'pharmacist'],
   'customers.delete': ['super_admin'],
+  // عرض بيانات الهوية والتأمين (الرقم القومي / رقم التأمين) — منفصلة عن
+  // customers.view لتقليل كشف PII (F-SEC-001).
+  'customers.pii.view': ['super_admin', 'branch_manager', 'pharmacist'],
 
   // =================== الآجل والمدينون (WAVE 2 / D-03) ===================
   'receivables.view': ['super_admin', 'branch_manager', 'pharmacist', 'cashier'],
