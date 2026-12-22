@@ -31,8 +31,9 @@ from pharmaos_api.models import (
     User,
 )
 from pharmaos_api.security.passwords import hash_password
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=365)).isoformat()
 
 
 async def _seed_user(db_session: AsyncSession, role_code: str) -> str:
@@ -177,7 +178,7 @@ async def test_adjust_depleted_expired_batch_stays_depleted(
             select(MedicationBatch).where(MedicationBatch.id == uuid.UUID(batch["id"]))
         )
     ).scalar_one()
-    row.expiry_date = dt.date.today() - dt.timedelta(days=1)
+    row.expiry_date = pharmacy_today() - dt.timedelta(days=1)
     await db_session.commit()
 
     r = await _adjust(client, csrf, batch["id"], "5", "تصحيح جرد")
@@ -268,7 +269,7 @@ async def _sellable_setup(
         branch_id=branch.id,
         medication_id=med.id,
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=300),
+        expiry_date=pharmacy_today() + dt.timedelta(days=300),
         quantity=Decimal(55),
         purchase_price=Decimal("2.00"),
     )
@@ -353,7 +354,7 @@ async def test_low_stock_alert_uses_shared_threshold(db_session: AsyncSession, b
         branch_id=branch.id,
         medication_id=med.id,
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=300),
+        expiry_date=pharmacy_today() + dt.timedelta(days=300),
         quantity=Decimal(10),
         purchase_price=Decimal("2.00"),
     )

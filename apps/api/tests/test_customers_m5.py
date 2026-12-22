@@ -25,6 +25,7 @@ from pharmaos_api.models import (
 from pharmaos_api.security.passwords import hash_password
 from pharmaos_api.services import customer_service, inventory_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -151,7 +152,7 @@ async def _receive(db_session: AsyncSession, actor: User, branch: Branch, med_id
         branch_id=branch.id,
         medication_id=uuid.UUID(med_id),
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(100),
         purchase_price=Decimal("2.00"),
     )

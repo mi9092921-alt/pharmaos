@@ -21,6 +21,7 @@ from pharmaos_api.models import (
 )
 from pharmaos_api.services import audit_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -125,7 +126,7 @@ async def _seed_saleable(db_session: AsyncSession) -> tuple[uuid.UUID, str]:
             branch_id=branch.id,
             medication_id=med.id,
             batch_number=f"AUD-{uuid.uuid4().hex[:6]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=200),
+            expiry_date=pharmacy_today() + dt.timedelta(days=200),
             quantity=Decimal(50),
             purchase_price=Decimal("1.00"),
         )

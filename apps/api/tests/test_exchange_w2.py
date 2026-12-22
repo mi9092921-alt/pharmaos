@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import AuditLog, Branch, Exchange, Invoice, Payment, Return
 from pharmaos_api.services import cashier_service, inventory_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_pos_api import _login, _make_pos_med, _seed_role_user
 from tests.test_receivables_w2 import (  # noqa: F401  (fixtures + helpers)
     Env,
@@ -131,7 +132,7 @@ async def test_equal_value_exchange_moves_no_money(
     assert summary["expected_cash"] == "160.00"
     assert summary["cash_refunded"] == "0.00"
 
-    report = await cashier_service.day_report(db_session, branch_id=branch_id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch_id, day=pharmacy_today())
     assert report["total_sales"] == "120.00"
     assert report["exchange_sales"] == {"count": 1, "total": "60.00"}
     assert report["refunds_exchange"] == {"count": 1, "total": "60.00"}
@@ -180,7 +181,7 @@ async def test_cheaper_replacement_refunds_only_the_difference(
     assert summary["expected_cash"] == "130.00"
     assert summary["cash_refunded"] == "30.00"
 
-    report = await cashier_service.day_report(db_session, branch_id=branch_id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch_id, day=pharmacy_today())
     assert report["total_sales"] == "90.00"
     assert report["refunds_cash"]["total"] == "30.00"
     assert report["refunds_exchange"]["total"] == "30.00"

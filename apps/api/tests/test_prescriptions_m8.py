@@ -29,6 +29,7 @@ from pharmaos_api.models import (
 from pharmaos_api.security.passwords import hash_password
 from pharmaos_api.services import inventory_service, prescription_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -95,7 +96,7 @@ async def _receive(db_session, actor, branch, med_id, *, qty):  # type: ignore[n
         branch_id=branch.id,
         medication_id=uuid.UUID(med_id),
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(qty),
         purchase_price=Decimal("1.00"),
     )
@@ -111,7 +112,7 @@ async def _make_prescription(
         customer_id=None,
         doctor_name="د. أحمد سمير",
         doctor_license_no="LIC-123",
-        prescription_date=dt.date.today(),
+        prescription_date=pharmacy_today(),
         notes="حساسية من البنسلين",
         items=[
             prescription_service.NewPrescriptionItem(
@@ -461,7 +462,7 @@ async def test_prescription_api_permissions_and_csrf(
     body = {
         "branch_id": str(branch.id),
         "doctor_name": "د. منى",
-        "prescription_date": dt.date.today().isoformat(),
+        "prescription_date": pharmacy_today().isoformat(),
         "items": [{"medication_id": med_id, "packaging_id": pkg_id, "quantity": "10"}],
     }
 

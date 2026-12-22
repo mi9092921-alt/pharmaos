@@ -25,6 +25,7 @@ from pharmaos_api.services import (
     sales_service,
 )
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_reports_m4 import _make_strip_med
 
 
@@ -99,7 +100,7 @@ async def test_profit_loss_nets_out_redeemed_loyalty_discount(
     """Revenue 60 + (60 - 6) = 114.00; COGS 4 strips x 10 tablets x 2.00 = 80.00;
     gross profit 34.00 (it was 40.00 before the discount was netted out)."""
     await _discounted_scenario(db_session, actor, branch)
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.profit_loss_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -122,7 +123,7 @@ async def test_sales_top_items_reconcile_with_gross_sales(
     db_session: AsyncSession, actor: User, branch: Branch
 ) -> None:
     await _discounted_scenario(db_session, actor, branch)
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.sales_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -167,7 +168,7 @@ async def test_return_on_discounted_invoice_refunds_what_was_paid(
     assert ret1.total + ret2.total == second.total  # never more than the customer paid
 
     # P&L: revenue 114.00 - refunds 54.00 = 60.00, COGS 80 - 40 = 40.00.
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.profit_loss_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -277,7 +278,7 @@ async def test_week_granularity_starts_on_saturday(
     db_session: AsyncSession, actor: User, branch: Branch
 ) -> None:
     await _discounted_scenario(db_session, actor, branch)
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.sales_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today, granularity="week"
     )
@@ -294,7 +295,7 @@ async def test_week_granularity_starts_on_saturday(
 
 
 async def test_report_date_range_is_capped(db_session: AsyncSession, branch: Branch) -> None:
-    today = dt.date.today()
+    today = pharmacy_today()
     far = today - dt.timedelta(days=reporting_service.MAX_REPORT_RANGE_DAYS)
     with pytest.raises(ApiError):
         await reporting_service.sales_report(
@@ -326,7 +327,7 @@ async def test_movement_report_fast_movers_net_of_returns(
         original_invoice_id=invoice.id,
         lines=[return_service.ReturnLine(invoice_item_id=item.id, quantity=Decimal(1))],
     )
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.movement_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -342,7 +343,7 @@ async def test_customer_analytics_pagination_and_basis(
     for i, strips in enumerate((1, 2)):
         c = await customer_service.create_customer(db_session, actor=actor, name=f"عميل {i}")
         await _sale(db_session, actor, branch, barcode, strips, customer_id=c.id)
-    today = dt.date.today()
+    today = pharmacy_today()
     page1 = await reporting_service.customer_analytics_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today, top_limit=1, skip=0
     )

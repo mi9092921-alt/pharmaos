@@ -16,8 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Branch, Medication, MedicationPackaging, Role, User
 from pharmaos_api.security.passwords import hash_password
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = (dt.date.today() + dt.timedelta(days=400)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=400)).isoformat()
 
 
 async def _seed_user(db_session: AsyncSession, role_code: str) -> str:
@@ -219,8 +220,8 @@ async def test_dispense_rejects_serial_from_wrong_batch(admin, branch, db_sessio
     g = _gtin()
     med, pkg = await _make_med(db_session, gtin=g)
     near, far = uuid.uuid4().hex[:8], uuid.uuid4().hex[:8]
-    early = (dt.date.today() + dt.timedelta(days=60)).isoformat()
-    late = (dt.date.today() + dt.timedelta(days=400)).isoformat()
+    early = (pharmacy_today() + dt.timedelta(days=60)).isoformat()
+    late = (pharmacy_today() + dt.timedelta(days=400)).isoformat()
 
     # Batch A (earlier expiry — FEFO picks this) with serial S_near.
     a = await client.post(

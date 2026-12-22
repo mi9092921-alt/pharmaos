@@ -31,6 +31,7 @@ from pharmaos_api.models import (
 )
 from pharmaos_api.services import reporting_service, return_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -80,7 +81,7 @@ async def _make_med(db_session: AsyncSession, branch_id: uuid.UUID, tablets: int
             branch_id=branch_id,
             medication_id=med.id,
             batch_number=f"REP-{uuid.uuid4().hex[:8]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=365),
+            expiry_date=pharmacy_today() + dt.timedelta(days=365),
             quantity=Decimal(tablets),
             purchase_price=Decimal("2.00"),
         )
@@ -136,7 +137,7 @@ async def test_sales_report_totals_and_breakdown(
         payment_method="card",
     )
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.sales_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -185,7 +186,7 @@ async def test_sales_report_refund_nets_and_by_refund_method(
         refund_method="cash",
     )  # refund 30.00
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.sales_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -219,7 +220,7 @@ async def test_sales_report_date_range_and_bucketing(
     )
     await _backdate_invoice(db_session, old.id, 40)
 
-    today = dt.date.today()
+    today = pharmacy_today()
 
     # Narrow window (today only) excludes the backdated sale.
     narrow = await reporting_service.sales_report(
@@ -250,7 +251,7 @@ async def test_sales_report_date_range_and_bucketing(
 async def test_sales_report_rejects_reversed_range(
     db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today()
+    today = pharmacy_today()
     with pytest.raises(ApiError) as exc:
         await reporting_service.sales_report(
             db_session, branch_id=branch.id, date_from=today, date_to=today - dt.timedelta(days=1)
@@ -289,7 +290,7 @@ async def _login(client: httpx.AsyncClient, username: str) -> str:
 async def test_sales_report_permission_matrix(
     client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     params = {"branch_id": str(branch.id), "date_from": today, "date_to": today}
 
     # cashier: no reports.sales -> 403.
@@ -321,7 +322,7 @@ async def test_sales_csv_export_permission_and_shape(
         lines=[SaleLine(quantity=Decimal(2), barcode=barcode)],
         cashier=actor,
     )  # 60.00 today
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     params = {"branch_id": str(branch.id), "date_from": today, "date_to": today}
 
     # cashier lacks reports.export.

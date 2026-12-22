@@ -39,6 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pharmaos_api.errors import ApiError
 from pharmaos_api.models import Branch, Medication, MedicationBatch, Role, User
 from pharmaos_api.services import alerts_service, cashier_service, inventory_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_reports_m5 import _make_med  # reused stocking helper (strip+tablet chain)
 
 
@@ -88,7 +89,7 @@ async def _sync_cache(db_session: AsyncSession, branch: Branch, med_id: uuid.UUI
 async def _force_expiry(db_session: AsyncSession, batch_id: uuid.UUID, days: int) -> None:
     await db_session.execute(
         text("UPDATE medication_batches SET expiry_date = :d WHERE id = :i").bindparams(
-            d=dt.date.today() + dt.timedelta(days=days), i=batch_id
+            d=pharmacy_today() + dt.timedelta(days=days), i=batch_id
         )
     )
     await db_session.commit()
@@ -184,7 +185,7 @@ async def test_expiry_buckets_critical_warning_and_expired(
         branch_id=branch.id,
         medication_id=med_id,
         batch_number=f"C-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=20),
+        expiry_date=pharmacy_today() + dt.timedelta(days=20),
         quantity=Decimal(10),
         purchase_price=Decimal("1.00"),
     )
@@ -193,7 +194,7 @@ async def test_expiry_buckets_critical_warning_and_expired(
         branch_id=branch.id,
         medication_id=med_id,
         batch_number=f"W-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=60),
+        expiry_date=pharmacy_today() + dt.timedelta(days=60),
         quantity=Decimal(10),
         purchase_price=Decimal("1.00"),
     )

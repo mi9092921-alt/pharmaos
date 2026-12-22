@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pharmaos_api.errors import ApiError
 from pharmaos_api.models import Branch, Medication, MedicationBatch, Role, User
 from pharmaos_api.services import inventory_service
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -63,7 +64,7 @@ async def _receive(
         branch_id=branch.id,
         medication_id=med_id,
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=days),
+        expiry_date=pharmacy_today() + dt.timedelta(days=days),
         quantity=Decimal(qty),
         purchase_price=Decimal(price),
     )
@@ -75,7 +76,7 @@ async def _force_expiry_offset(db_session: AsyncSession, batch_id: uuid.UUID, da
     tracking_m4.py's _force_past_expiry uses."""
     await db_session.execute(
         text("UPDATE medication_batches SET expiry_date = :d WHERE id = :i").bindparams(
-            d=dt.date.today() + dt.timedelta(days=days), i=batch_id
+            d=pharmacy_today() + dt.timedelta(days=days), i=batch_id
         )
     )
     await db_session.commit()
@@ -90,7 +91,7 @@ async def test_expiry_waste_buckets_match_expiry_alerts(
     med_id = await _make_med(db_session)
     await _receive(db_session, actor, branch, med_id, days=10, qty="40", price="5.00")
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.expiry_waste_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -114,7 +115,7 @@ async def test_expiry_waste_value_from_swept_batches(
     swept = await inventory_service.expiry_sweep(db_session)
     assert swept["swept"] >= 1  # global sweep; other tests' data may coexist
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.expiry_waste_report(
         db_session,
         branch_id=branch.id,
@@ -143,7 +144,7 @@ async def test_expiry_waste_sums_across_multiple_swept_batches(
     swept = await inventory_service.expiry_sweep(db_session)
     assert swept["swept"] >= 2
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.expiry_waste_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -160,8 +161,8 @@ async def test_expiry_waste_swept_excluded_outside_date_range(
     await inventory_service.expiry_sweep(db_session)
 
     # A date range that does NOT include today (when the sweep happened).
-    far_past_from = dt.date.today() - dt.timedelta(days=60)
-    far_past_to = dt.date.today() - dt.timedelta(days=50)
+    far_past_from = pharmacy_today() - dt.timedelta(days=60)
+    far_past_to = pharmacy_today() - dt.timedelta(days=50)
     report = await inventory_service.expiry_waste_report(
         db_session, branch_id=branch.id, date_from=far_past_from, date_to=far_past_to
     )
@@ -200,7 +201,7 @@ async def test_expiry_waste_counts_a_re_swept_batch_once(
     ).scalar_one()
     assert movements == 2  # the scenario really produced two writeoff movements
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.expiry_waste_report(
         db_session,
         branch_id=branch.id,
@@ -221,7 +222,7 @@ async def test_expiry_waste_trend_weekly_buckets_and_horizon(
     # Outside the 90-day horizon entirely -> must not appear in ANY bucket.
     far = await _receive(db_session, actor, branch, med_id, days=95, qty="3", price="2.00")
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.expiry_waste_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -248,7 +249,7 @@ async def test_expiry_waste_trend_exact_horizon_boundary(
     await _receive(db_session, actor, branch, med_id, days=90, qty="4", price="1.00")
     await _receive(db_session, actor, branch, med_id, days=91, qty="6", price="1.00")
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.expiry_waste_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -274,7 +275,7 @@ async def test_expiry_waste_expired_and_locked_value_match_batch_status_report(
         db_session, actor=actor, batch=quarantined_batch, status="quarantined", reason="فحص"
     )
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.expiry_waste_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -289,7 +290,7 @@ async def test_expiry_waste_expired_and_locked_value_match_batch_status_report(
 async def test_expiry_waste_rejects_reversed_range(
     db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today()
+    today = pharmacy_today()
     with pytest.raises(ApiError):
         await inventory_service.expiry_waste_report(
             db_session, branch_id=branch.id, date_from=today, date_to=today - dt.timedelta(days=1)
@@ -327,7 +328,7 @@ async def _login(client: httpx.AsyncClient, username: str) -> str:
 async def test_expiry_waste_report_permission_matrix_and_shape(
     client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     params = {"branch_id": str(branch.id), "date_from": today, "date_to": today}
 
     await _login(client, await _seed_role_user(db_session, "cashier"))

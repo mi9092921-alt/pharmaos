@@ -51,6 +51,7 @@ from pharmaos_api.services import (
 )
 from pharmaos_api.services.purchase_service import PurchaseLineIn, ReceiptLineIn
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -117,7 +118,7 @@ async def _make_med(
             branch_id=branch_id,
             medication_id=med.id,
             batch_number=f"M5-{uuid.uuid4().hex[:8]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=365),
+            expiry_date=pharmacy_today() + dt.timedelta(days=365),
             quantity=Decimal(1000),
             purchase_price=Decimal(purchase_price),
         )
@@ -170,7 +171,7 @@ async def _receive_lines(
             ReceiptLineIn(
                 purchase_item_id=items[idx].id,  # type: ignore[attr-defined]
                 batch_number=f"RCV-{uuid.uuid4().hex[:8]}",
-                expiry_date=dt.date.today() + dt.timedelta(days=365),
+                expiry_date=pharmacy_today() + dt.timedelta(days=365),
                 quantity=Decimal(qty),
             )
             for idx, qty in receipts
@@ -225,7 +226,7 @@ async def test_supplier_performance_manual_full_and_partial(
     await purchase_service.approve(db_session, actor=actor, po=po1)  # type: ignore[arg-type]
     await _receive_lines(db_session, actor, po1, items1, receipts=[(0, "100"), (1, "25")])
 
-    today = dt.date.today()
+    today = pharmacy_today()
     partial = await reporting_service.supplier_performance_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -286,7 +287,7 @@ async def test_supplier_performance_excludes_cancelled_and_undelivered_from_rate
     )
     await purchase_service.cancel(db_session, actor=actor, po=cancelled_po)  # type: ignore[arg-type]
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.supplier_performance_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -337,7 +338,7 @@ async def test_supplier_performance_order_date_range_and_lead_time(
     await db_session.commit()
     await _receive_lines(db_session, actor, po, items, receipts=[(0, "10")])
 
-    today = dt.date.today()
+    today = pharmacy_today()
     wide = await reporting_service.supplier_performance_report(
         db_session, branch_id=branch.id, date_from=today - dt.timedelta(days=40), date_to=today
     )
@@ -357,7 +358,7 @@ async def test_supplier_performance_order_date_range_and_lead_time(
 async def test_supplier_performance_rejects_reversed_range(
     db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today()
+    today = pharmacy_today()
     with pytest.raises(ApiError) as exc:
         await reporting_service.supplier_performance_report(
             db_session, branch_id=branch.id, date_from=today, date_to=today - dt.timedelta(days=1)
@@ -366,7 +367,7 @@ async def test_supplier_performance_rejects_reversed_range(
 
 
 async def test_supplier_performance_empty_branch(db_session: AsyncSession, branch: Branch) -> None:
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.supplier_performance_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -419,7 +420,7 @@ async def test_customer_analytics_manual_top_spenders_and_loyalty(
     )
 
     await db_session.refresh(cust_a)
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.customer_analytics_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -470,7 +471,7 @@ async def test_customer_analytics_walkin_excluded_and_recency_backdated(
     )
     await db_session.commit()
 
-    today = dt.date.today()
+    today = pharmacy_today()
     wide = await reporting_service.customer_analytics_report(
         db_session, branch_id=branch.id, date_from=today - dt.timedelta(days=40), date_to=today
     )
@@ -528,7 +529,7 @@ async def test_customer_analytics_refund_only_customer(
         refund_method="cash",
     )
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.customer_analytics_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -578,7 +579,7 @@ async def _login(client: httpx.AsyncClient, username: str) -> str:
 async def test_supplier_report_permission_matrix_and_shape(
     client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     params = {"branch_id": str(branch.id), "date_from": today, "date_to": today}
 
     await _login(client, await _seed_role_user(db_session, "cashier"))
@@ -615,7 +616,7 @@ async def test_supplier_report_permission_matrix_and_shape(
 async def test_customer_report_permission_matrix_and_shape(
     client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     params = {"branch_id": str(branch.id), "date_from": today, "date_to": today}
 
     await _login(client, await _seed_role_user(db_session, "cashier"))
@@ -662,7 +663,7 @@ async def test_supplier_and_customer_csv_export_permissions(
     await _receive_lines(db_session, actor, po, items, receipts=[(0, "10")])
     await _sell(db_session, actor, branch, barcode, strips=1)  # walk-in (excluded)
 
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     params = {"branch_id": str(branch.id), "date_from": today, "date_to": today}
 
     await _login(client, await _seed_role_user(db_session, "cashier"))
@@ -721,7 +722,7 @@ async def test_supplier_and_customer_csv_neutralize_formula_injection(
     await db_session.commit()
     await _sell(db_session, actor, branch, barcode, strips=1, customer_id=evil_customer.id)
 
-    today = dt.date.today()
+    today = pharmacy_today()
     sup_csv = await reporting_service.supplier_performance_csv(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
