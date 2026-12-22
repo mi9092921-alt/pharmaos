@@ -51,7 +51,7 @@ function isTestFile(filePath) {
 const permPath = path.join(repoRoot, 'packages/shared/src/permissions.ts');
 const permSrc = readFileSync(permPath, 'utf8');
 
-// Collect const string values too (e.g. FINANCIAL_PERMISSION = 'reports.financial')
+// Collect const string values too (e.g. SOME_PERMISSION = 'domain.action')
 const constMap = new Map();
 for (const m of permSrc.matchAll(/const\s+([A-Z0-9_]+)\s*=\s*['"]([a-z0-9_.]+)['"]/g)) {
   constMap.set(m[1], m[2]);
