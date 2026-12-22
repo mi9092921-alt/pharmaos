@@ -186,6 +186,21 @@ def require_any_permission(*permission_codes: str) -> Callable[..., Awaitable[No
     return _check
 
 
+def require_aliased_permission(*permission_codes: str) -> Callable[..., Awaitable[None]]:
+    """Legacy and new code for one capability: either grants, a deny on either refuses."""
+
+    async def _check(
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ) -> None:
+        from pharmaos_api.services.authorization_service import has_aliased_permission
+
+        if not await has_aliased_permission(session, current_user, permission_codes):
+            raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
+
+    return _check
+
+
 def require_all_permissions(*permission_codes: str) -> Callable[..., Awaitable[None]]:
     """Endpoint guard requiring every permission in the supplied set."""
 

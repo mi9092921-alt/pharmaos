@@ -4,6 +4,7 @@ import { Button, Card, CardContent, Input, Label, Modal, PageHeader, Spinner } f
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
+import { RequirePermission } from '@/components/require-permission';
 import {
   cloneRole,
   compareRoles,
@@ -20,6 +21,14 @@ import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
 
 export default function RolesPage() {
+  return (
+    <RequirePermission permission={['settings.users', 'roles.manage']}>
+      <RolesPageContent />
+    </RequirePermission>
+  );
+}
+
+function RolesPageContent() {
   const qc = useQueryClient();
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [permissionDraft, setPermissionDraft] = useState<Set<string>>(new Set());

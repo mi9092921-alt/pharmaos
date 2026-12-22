@@ -10,6 +10,7 @@ import { Toaster } from '@/components/toaster';
 import { Topbar } from '@/components/topbar';
 import { TabBar } from '@/components/tab-bar';
 import { ChangePasswordScreen } from '@/components/change-password-screen';
+import { FloatingWindowControls } from '@/components/window-controls';
 import { LicenseUploadButton } from '@/components/license-upload';
 import { ApiRequestError, fetchMe, getLicenseStatus, getSetupStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
@@ -90,30 +91,48 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // states answer /me with E-LIC-*. Show the activation screen with the device
   // HWID instead of hanging — the full /activation upload flow lands in P4-M3.
   if (isError && code !== null && code.startsWith('E-LIC-')) {
-    return <LicenseRequiredScreen code={code} onRetry={() => void refetch()} />;
+    return (
+      <>
+        <FloatingWindowControls />
+        <LicenseRequiredScreen code={code} onRetry={() => void refetch()} />
+      </>
+    );
   }
 
   // Live re-gate: the license degraded while a session was already loaded.
   if (data?.user && !licenseOperational) {
     return (
-      <LicenseRequiredScreen
-        code="E-LIC-001"
-        onRetry={() => {
-          void licenseQuery.refetch();
-          void refetch();
-        }}
-      />
+      <>
+        <FloatingWindowControls />
+        <LicenseRequiredScreen
+          code="E-LIC-001"
+          onRetry={() => {
+            void licenseQuery.refetch();
+            void refetch();
+          }}
+        />
+      </>
     );
   }
 
   if (isError || !data?.user) {
     // API unreachable, 5xx, or any other boot failure — actionable error with
     // a retry button (CLAUDE.md UX rules: clear errors with resolution steps).
-    return <BootErrorScreen onRetry={() => void refetch()} />;
+    return (
+      <>
+        <FloatingWindowControls />
+        <BootErrorScreen onRetry={() => void refetch()} />
+      </>
+    );
   }
 
   if (data.user.password_change_required) {
-    return <ChangePasswordScreen onDone={() => void refetch()} />;
+    return (
+      <>
+        <FloatingWindowControls />
+        <ChangePasswordScreen onDone={() => void refetch()} />
+      </>
+    );
   }
 
   return (

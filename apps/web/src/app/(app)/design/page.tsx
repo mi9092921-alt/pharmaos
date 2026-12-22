@@ -1,5 +1,7 @@
 'use client';
 
+import { notFound } from 'next/navigation';
+
 import {
   Badge,
   Button,
@@ -26,6 +28,8 @@ import { t } from '@/lib/i18n';
 
 export default function DesignPreviewPage() {
   const [tab, setTab] = useState<'foundation' | 'components'>('foundation');
+  // A developer gallery, not a pharmacy screen.
+  if (process.env.NODE_ENV === 'production') notFound();
   return (
     <RequirePermission permission="settings.view">
       <div className="mx-auto max-w-6xl space-y-8">

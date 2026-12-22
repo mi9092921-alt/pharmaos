@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import require_any_permission
+from pharmaos_api.deps import require_aliased_permission
 from pharmaos_api.errors import success_envelope
 from pharmaos_api.models import AuditLog
 
@@ -30,7 +30,7 @@ _ACCESS_ACTIONS = (
 async def access_events(
     limit: int = Query(default=100, ge=1, le=500),
     session: AsyncSession = Depends(get_session),
-    _: None = Depends(require_any_permission("reports.audit", "audit.view")),
+    _: None = Depends(require_aliased_permission("reports.audit", "audit.view")),
 ) -> dict[str, object]:
     rows = (
         await session.execute(

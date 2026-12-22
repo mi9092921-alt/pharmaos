@@ -11,6 +11,7 @@ import { listInventoryBranches, listNotifications } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
 import { NAV_ITEMS, type NavItem } from '@/lib/nav';
+import { NativeWindowControls } from '@/components/window-controls';
 
 const TOPBAR_GROUPS = [
   { id: 'home', labelKey: 'topbar.group.home', hrefs: ['/'] },
@@ -239,50 +240,5 @@ export function Topbar() {
         <NativeWindowControls />
       </header>
     </>
-  );
-}
-
-function NativeWindowControls() {
-  const [available, setAvailable] = useState(false);
-
-  useEffect(() => {
-    setAvailable(Boolean(window.pharmaos?.windowControls));
-  }, []);
-
-  if (!available) return null;
-
-  const control = (action: 'minimize' | 'toggleMaximize' | 'close') => {
-    const handler = window.pharmaos?.windowControls?.[action];
-    if (handler) void handler();
-  };
-
-  return (
-    <div className="pharma-native-controls" aria-label={t('window.controls_label')}>
-      <button
-        type="button"
-        title={t('window.minimize')}
-        aria-label={t('window.minimize')}
-        onClick={() => control('minimize')}
-      >
-        <span aria-hidden="true">—</span>
-      </button>
-      <button
-        type="button"
-        title={t('window.maximize')}
-        aria-label={t('window.maximize')}
-        onClick={() => control('toggleMaximize')}
-      >
-        <span aria-hidden="true">□</span>
-      </button>
-      <button
-        type="button"
-        title={t('window.close')}
-        aria-label={t('window.close')}
-        className="is-close"
-        onClick={() => control('close')}
-      >
-        <span aria-hidden="true">×</span>
-      </button>
-    </div>
   );
 }

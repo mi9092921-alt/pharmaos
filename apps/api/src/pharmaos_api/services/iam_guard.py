@@ -44,6 +44,15 @@ async def _deny(session: AsyncSession, actor: User, detail: dict[str, object]) -
     raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
 
 
+async def _branch_ids(session: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
+    rows = await session.execute(
+        select(UserBranch.branch_id).where(
+            UserBranch.user_id == user_id, UserBranch.is_deleted.is_(False)
+        )
+    )
+    return set(rows.scalars())
+
+
 async def assert_can_grant(session: AsyncSession, actor: User, codes: Iterable[str]) -> None:
     if await _is_super_admin(session, actor):
         return
@@ -72,6 +81,10 @@ async def assert_can_manage(session: AsyncSession, actor: User, target: User) ->
         return
     if await _is_super_admin(session, target):
         await _deny(session, actor, {"reason": "manage_super_admin", "target": str(target.id)})
+    # Branch isolation: taking over an account (password reset) reaches its branches.
+    outside = await _branch_ids(session, target.id) - await _branch_ids(session, actor.id)
+    if outside:
+        await _deny(session, actor, {"reason": "manage_outside_branch", "target": str(target.id)})
     overrides = await _active_overrides(session, target.id)
     potential = await _role_codes(session, target) | {
         code for code, row in overrides.items() if row.effect == "allow"
@@ -88,12 +101,7 @@ async def assert_can_set_branches(
     """A delegate may only add or remove branches they belong to."""
     if await _is_super_admin(session, actor):
         return
-    rows = await session.execute(
-        select(UserBranch.branch_id).where(
-            UserBranch.user_id == actor.id, UserBranch.is_deleted.is_(False)
-        )
-    )
-    allowed = set(rows.scalars())
+    allowed = await _branch_ids(session, actor.id)
     outside = (set(current) ^ set(wanted)) - allowed
     if outside:
         await _deny(

@@ -17,6 +17,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { RequirePermission } from '@/components/require-permission';
 import {
   changeUserRole,
   createUser,
@@ -48,6 +49,14 @@ const EMPTY_FORM: CreateUserInput = {
 };
 
 export default function UsersPage() {
+  return (
+    <RequirePermission permission={['settings.users', 'users.manage']}>
+      <UsersPageContent />
+    </RequirePermission>
+  );
+}
+
+function UsersPageContent() {
   const qc = useQueryClient();
   const currentUser = useAuth((s) => s.user);
   const [showForm, setShowForm] = useState(false);
@@ -646,7 +655,12 @@ export default function UsersPage() {
         title={t('confirm.change_role.title')}
         message={t('confirm.change_role.body')
           .replace('{name}', roleConfirm?.name ?? '')
-          .replace('{role}', roleConfirm ? t(`role.${roleConfirm.role}`) : '')}
+          .replace(
+            '{role}',
+            roleConfirm
+              ? (roleOptions.find((r) => r.code === roleConfirm.role)?.label ?? roleConfirm.role)
+              : '',
+          )}
         confirmLabel={t('common.save')}
         cancelLabel={t('users.cancel')}
         danger={false}

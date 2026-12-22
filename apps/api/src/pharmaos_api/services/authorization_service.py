@@ -154,6 +154,20 @@ async def has_any_permission(
     return bool(effective.intersection(permission_codes))
 
 
+async def has_aliased_permission(
+    session: AsyncSession, user: User, permission_codes: tuple[str, ...]
+) -> bool:
+    """For codes naming the SAME capability (legacy and new): a deny on any wins."""
+    items = [
+        item
+        for item in await get_effective_permissions(session, user)
+        if item.code in permission_codes
+    ]
+    if any(item.effect == "deny" for item in items):
+        return False
+    return any(item.granted for item in items)
+
+
 async def has_all_permissions(
     session: AsyncSession, user: User, permission_codes: tuple[str, ...]
 ) -> bool:

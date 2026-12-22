@@ -7,14 +7,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import get_current_user, require_any_permission
+from pharmaos_api.deps import get_current_user, require_aliased_permission
 from pharmaos_api.errors import success_envelope
 from pharmaos_api.models import User
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import role_management_service as svc
 
 router = APIRouter(prefix="/api/v1/roles", tags=["roles"])
-_guard = Depends(require_any_permission("settings.users", "roles.manage"))
+_guard = Depends(require_aliased_permission("settings.users", "roles.manage"))
 
 
 class CreateRoleIn(BaseModel):

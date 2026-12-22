@@ -29,7 +29,7 @@ async def _role(session: AsyncSession, role_id: uuid.UUID, *, lock: bool = False
 async def list_roles(session: AsyncSession) -> list[dict[str, object]]:
     rows = await session.execute(
         select(Role, func.count(User.id))
-        .outerjoin(User, User.role_id == Role.id)
+        .outerjoin(User, (User.role_id == Role.id) & User.is_deleted.is_(False))
         .where(Role.is_deleted.is_(False))
         .group_by(Role.id)
         .order_by(Role.is_system.desc(), Role.name_ar, Role.code)
@@ -86,6 +86,7 @@ async def create_role(
         updated_by=actor.id,
     )
     session.add(role)
+    await session.flush()
     await audit_service.record(
         session,
         AuditAction.ROLE_CREATED,
@@ -161,6 +162,7 @@ async def clone_role(
         updated_by=actor.id,
     )
     session.add(role)
+    await session.flush()
     source_permissions = await session.execute(
         select(RolePermission).where(
             RolePermission.role_id == source.id,
@@ -339,7 +341,15 @@ async def update_permissions(
             message="One or more permissions are not in the catalog.",
             details={"unknown_codes": unknown},
         )
-    await iam_guard.assert_can_grant(session, actor, wanted - current_codes)
+    # Removing is as privileged as adding, and reaches every holder of the role.
+    changed = wanted ^ current_codes
+    await iam_guard.assert_can_grant(session, actor, changed)
+    if changed:
+        holders = await session.execute(
+            select(User).where(User.role_id == role.id, User.is_deleted.is_(False))
+        )
+        for holder in holders.scalars().all():
+            await iam_guard.assert_can_manage(session, actor, holder)
     rows = (
         await session.execute(
             select(RolePermission).where(RolePermission.role_id == role.id).with_for_update()

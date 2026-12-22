@@ -3,11 +3,20 @@
 import { Card, CardContent, PageHeader, Spinner } from '@pharmaos/ui';
 import { useQuery } from '@tanstack/react-query';
 
-import { listAccessAuditEvents } from '@/lib/api';
+import { RequirePermission } from '@/components/require-permission';
+import { ApiRequestError, listAccessAuditEvents } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
-import { t } from '@/lib/i18n';
+import { localizedErrorMessage, t } from '@/lib/i18n';
 
 export default function AccessAuditPage() {
+  return (
+    <RequirePermission permission={['reports.audit', 'audit.view']}>
+      <AccessAuditPageContent />
+    </RequirePermission>
+  );
+}
+
+function AccessAuditPageContent() {
   const eventsQuery = useQuery({
     queryKey: ['access-audit-events'],
     queryFn: () => listAccessAuditEvents(),
@@ -22,6 +31,13 @@ export default function AccessAuditPage() {
             <div className="flex justify-center py-8">
               <Spinner />
             </div>
+          ) : eventsQuery.isError ? (
+            <p role="alert" className="py-8 text-center text-sm text-danger">
+              {localizedErrorMessage(
+                eventsQuery.error instanceof ApiRequestError ? eventsQuery.error.code : 'E-SYS-001',
+                t('errors.E-SYS-001'),
+              )}
+            </p>
           ) : (
             <div className="data-grid-container rounded-[var(--radius-md)] border border-border">
               <table className="data-grid-spreadsheet w-full min-w-[48rem] text-sm">

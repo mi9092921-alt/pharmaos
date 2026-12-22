@@ -80,7 +80,14 @@ def _classified() -> list[tuple[str, str, bool, bool]]:
             continue
         q = _dep_qualnames(r)
         has_perm = any(
-            n.startswith(("require_permission", "require_any_permission", "require_mobile_access"))
+            n.startswith(
+                (
+                    "require_permission",
+                    "require_any_permission",
+                    "require_aliased_permission",
+                    "require_mobile_access",
+                )
+            )
             for n in q
         )
         has_auth = any(n.endswith("get_current_user") for n in q)

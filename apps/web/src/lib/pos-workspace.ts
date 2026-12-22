@@ -59,6 +59,13 @@ export function clearPosDraft(workspace: string): void {
   window.sessionStorage.removeItem(`${STORAGE_PREFIX}${workspace}`);
 }
 
+/** A closed tab is a discarded sale: drop its draft. Other routes are ignored. */
+export function discardPosTabDraft(href: string): void {
+  const [pathname, search = ''] = href.split('?');
+  if (pathname !== '/pos') return;
+  clearPosDraft(new URLSearchParams(search).get('workspace') ?? 'default');
+}
+
 type SoldListener = (invoiceNumber: string) => void;
 const soldListeners = new Map<string, SoldListener>();
 
@@ -86,10 +93,10 @@ function clearAllPosDrafts(): void {
  * different user signing in after an expired session). */
 export function claimPosDrafts(userId: string | null): boolean {
   if (typeof window === 'undefined') return false;
-  const owner = window.sessionStorage.getItem(OWNER_KEY);
+  const owner = window.localStorage.getItem(OWNER_KEY);
   const wipe = userId === null || (owner !== null && owner !== userId);
   if (wipe) clearAllPosDrafts();
-  if (userId === null) window.sessionStorage.removeItem(OWNER_KEY);
-  else window.sessionStorage.setItem(OWNER_KEY, userId);
+  if (userId === null) window.localStorage.removeItem(OWNER_KEY);
+  else window.localStorage.setItem(OWNER_KEY, userId);
   return wipe;
 }

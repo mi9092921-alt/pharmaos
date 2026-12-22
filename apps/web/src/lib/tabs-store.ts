@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 
 import { NAV_ITEMS } from './nav';
+import { discardPosTabDraft } from './pos-workspace';
 
 export interface WorkspaceTab {
   id: string;
@@ -111,16 +112,19 @@ export const useTabsStore = create<TabsState>((set, get) => ({
     return href;
   },
   close: (href) => {
+    discardPosTabDraft(href);
     const next = get().tabs.filter((tab) => tab.href !== href);
     persist(next);
     set({ tabs: next });
   },
   closeOthers: (href) => {
+    get().tabs.forEach((tab) => tab.href !== href && discardPosTabDraft(tab.href));
     const next = get().tabs.filter((tab) => tab.href === href);
     persist(next);
     set({ tabs: next });
   },
   closeAll: () => {
+    get().tabs.forEach((tab) => discardPosTabDraft(tab.href));
     persist([]);
     set({ tabs: [] });
   },

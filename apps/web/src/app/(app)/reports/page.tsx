@@ -1,6 +1,6 @@
 'use client';
 
-import { canSeeFinancial } from '@pharmaos/shared';
+import { FINANCIAL_PERMISSION } from '@pharmaos/shared';
 import { Badge, Card, CardContent, Label, PageHeader, Select, Spinner, Tabs } from '@pharmaos/ui';
 
 import { DateInput } from '@/components/date-input';
@@ -88,7 +88,7 @@ type ReportTab = 'sales' | 'inventory' | 'profit' | 'suppliers' | 'customers';
 export default function ReportsPage() {
   const canSales = useAuth((s) => s.hasPermission('reports.sales'));
   const canInventory = useAuth((s) => s.hasPermission('reports.inventory'));
-  const canFinancial = useAuth((s) => canSeeFinancial(s.user?.role));
+  const canFinancial = useAuth((s) => s.hasPermission(FINANCIAL_PERMISSION));
   const canExport = useAuth((s) => s.hasPermission('reports.export'));
 
   const [branchId, setBranchId] = useState('');

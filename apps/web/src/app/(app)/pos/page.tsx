@@ -844,6 +844,8 @@ function PosWorkspace({ workspace }: { workspace: string }) {
         return;
       }
       if (payOpen || ddiModalOpen || rxPickerFor !== null || parkOpen || parkedOpen) return;
+      // Shell dialogs (logout, close tab, rail settings) own the keyboard too.
+      if (document.querySelector('[role="dialog"]')) return;
 
       if (e.key === 'F2') {
         e.preventDefault();
@@ -1108,6 +1110,8 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                           tabIndex={0}
                           onClick={() => setSel(i)}
                           onKeyDown={(e) => {
+                            // Keys from the row's own buttons and selects are theirs.
+                            if (e.target !== e.currentTarget) return;
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault();
                               setSel(i);

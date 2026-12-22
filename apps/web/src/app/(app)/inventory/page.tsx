@@ -16,7 +16,7 @@ import {
   Tabs,
 } from '@pharmaos/ui';
 
-import { canSeeFinancial } from '@pharmaos/shared';
+import { FINANCIAL_PERMISSION } from '@pharmaos/shared';
 
 import { DateInput } from '@/components/date-input';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -74,7 +74,7 @@ export default function InventoryPage() {
   // Decision D53: cost, purchase price and margin are financial data on every
   // channel. The shared probe is the same rule the API applies — a role without
   // it never sees a cost column or a price control it could not use.
-  const canSeeCost = useAuth((s) => canSeeFinancial(s.user?.role));
+  const canSeeCost = useAuth((s) => s.hasPermission(FINANCIAL_PERMISSION));
   const [tab, setTab] = useState<'stock' | 'expiry' | 'report'>('stock');
   const [branchId, setBranchId] = useState('');
 

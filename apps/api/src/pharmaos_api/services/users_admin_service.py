@@ -339,6 +339,7 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
     if not active:
         # Log the user out everywhere; user.deactivated is an audited operation.
         user.token_version = user.token_version + 1
+        user.mobile_token_version = user.mobile_token_version + 1
         await audit_service.record(
             session,
             AuditAction.USER_DEACTIVATED,
@@ -346,6 +347,15 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
             entity_type="user",
             entity_id=user.id,
             metadata={"username": user.username},
+        )
+    else:
+        await audit_service.record(
+            session,
+            AuditAction.USER_STATUS_CHANGED,
+            actor=actor,
+            entity_type="user",
+            entity_id=user.id,
+            metadata={"to": "active"},
         )
     await session.commit()
     await session.refresh(user)
@@ -388,6 +398,7 @@ async def set_user_status(
     user.status_reason = reason
     user.updated_by = actor.id
     user.token_version += 1
+    user.mobile_token_version += 1
     await audit_service.record(
         session,
         AuditAction.USER_STATUS_CHANGED,
@@ -409,6 +420,7 @@ async def revoke_user_sessions(
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="A reason is required.")
     await iam_guard.assert_can_manage(session, actor, user)
     user.token_version += 1
+    user.mobile_token_version += 1
     user.updated_by = actor.id
     await audit_service.record(
         session,
@@ -487,6 +499,7 @@ async def delete_user(session: AsyncSession, *, actor: User, user: User) -> None
     user.account_status = "deactivated"
     user.updated_by = actor.id
     user.token_version = user.token_version + 1
+    user.mobile_token_version = user.mobile_token_version + 1
     await audit_service.record(
         session,
         AuditAction.USER_DEACTIVATED,

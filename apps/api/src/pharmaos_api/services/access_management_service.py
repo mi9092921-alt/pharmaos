@@ -14,7 +14,7 @@ from pharmaos_api.models import Permission, User, UserPermissionOverride
 from pharmaos_api.services import audit_service, iam_guard
 from pharmaos_api.services.authorization_service import (
     get_effective_permissions,
-    has_any_permission,
+    has_aliased_permission,
 )
 
 
@@ -74,7 +74,7 @@ async def update_overrides(
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="At least one change is required.")
     if actor.id == target.id:
         raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
-    if not await has_any_permission(session, actor, ("settings.users", "permissions.manage")):
+    if not await has_aliased_permission(session, actor, ("settings.users", "permissions.manage")):
         raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
 
     locked_target = (
@@ -82,6 +82,8 @@ async def update_overrides(
             select(User)
             .where(User.id == target.id, User.is_deleted.is_(False))
             .with_for_update(of=User)
+            # The route already loaded this user: re-read the locked row's version.
+            .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
     if locked_target is None:

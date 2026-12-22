@@ -5,13 +5,14 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { Button, Card, CardContent, CardHeader, Icon, Input, Label, Spinner } from '@pharmaos/ui';
 
 import { ApiRequestError, getLicenseStatus, login } from '@/lib/api';
 import { LicenseUploadButton, licenseStatusLabel } from '@/components/license-upload';
+import { FloatingWindowControls } from '@/components/window-controls';
 import { useAuth } from '@/lib/auth-store';
 import { localizedErrorMessage, t } from '@/lib/i18n';
 
@@ -24,6 +25,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const setUser = useAuth((s) => s.setUser);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -38,6 +40,7 @@ export default function LoginPage() {
     setErrorCode(null);
     try {
       const data = await login(values.username, values.password);
+      queryClient.clear(); // nothing cached for the previous user survives
       setUser(data.user);
       router.replace('/');
     } catch (error) {
@@ -66,6 +69,7 @@ export default function LoginPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
+      <FloatingWindowControls />
       <Card className="relative w-full max-w-sm">
         {/* Language toggle parked in the card corner — the header stays one
             centered brand block and the form reads top-to-bottom. */}
