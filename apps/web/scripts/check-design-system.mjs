@@ -100,6 +100,24 @@ for (const dir of sourceDirs) {
           `[Console Log] ${r}:${i + 1} calls "console.log(...)" — remove debug logs from production UI`,
         );
       }
+      if (/\bz-\[\d{4,}\]/.test(line)) {
+        problems.push(
+          `[Arbitrary Z-Index] ${r}:${i + 1} uses a 4+ digit arbitrary z-index — use semantic layering tokens`,
+        );
+      }
+      if (/\btext-\[[1-9]px\]/.test(line)) {
+        problems.push(
+          `[Micro Text] ${r}:${i + 1} uses sub-10px text — minimum readable size is 10px/text-xs`,
+        );
+      }
+      if (
+        /\bfocus-visible:outline-none\b/.test(line) &&
+        !/\bfocus-visible:ring\b|\bfocus-visible:ring-|\bring-/.test(line)
+      ) {
+        problems.push(
+          `[Invisible Focus] ${r}:${i + 1} uses "focus-visible:outline-none" without a visible focus-visible:ring-*`,
+        );
+      }
     }
   }
 }

@@ -12,6 +12,8 @@
     "check:i18n": "node scripts/check-i18n.mjs && node scripts/check-rtl-i18n.mjs",
     "check:rtl": "node scripts/check-rtl-i18n.mjs",
     "check:theme": "node scripts/check-theme-colors.mjs",
+    "check:contrast": "node scripts/check-contrast.mjs",
+    "check:spacing": "node scripts/check-spacing.mjs",
     "check:design": "node scripts/check-design-system.mjs",
     "check:a11y": "node scripts/check-a11y.mjs",
     "check:currency": "node scripts/check-currency.mjs",
@@ -29,6 +31,13 @@
     "check:ssr": "node scripts/check-ssr-guards.mjs",
     "check:unused-i18n": "node scripts/check-unused-i18n.mjs",
     "check:imports": "node scripts/check-barrel-imports.mjs",
+    "check:touch-targets": "node scripts/check-touch-targets.mjs",
+    "check:query-keys": "node scripts/check-query-keys.mjs",
+    "check:loading-states": "node scripts/check-loading-error-states.mjs",
+    "check:print": "node scripts/check-print-styles.mjs",
+    "check:offline-assets": "node scripts/check-offline-assets.mjs",
+    "check:modal-keyboard": "node scripts/check-modal-keyboard.mjs",
+    "check:bundle": "node scripts/check-bundle-boundaries.mjs",
     "test": "vitest run"
   },
   "dependencies": {
