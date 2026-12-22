@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Permission, User, UserPermissionOverride
-from pharmaos_api.services import audit_service
+from pharmaos_api.services import audit_service, iam_guard
 from pharmaos_api.services.authorization_service import (
     get_effective_permissions,
     has_any_permission,
@@ -114,6 +114,11 @@ async def update_overrides(
             message="One or more permissions are not in the catalog.",
             details={"unknown_codes": missing},
         )
+
+    await iam_guard.assert_can_manage(session, actor, locked_target)
+    await iam_guard.assert_can_grant(
+        session, actor, [c["code"] for c in changes if c["effect"] == "allow"]
+    )
 
     existing_rows = (
         await session.execute(

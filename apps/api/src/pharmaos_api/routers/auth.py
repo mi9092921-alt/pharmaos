@@ -140,6 +140,29 @@ async def logout(
     return success_envelope({"logged_out": True})
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/change-password")
+async def change_password(
+    body: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> dict[str, object]:
+    enforce_csrf(request)
+    user = await auth_service.change_password(
+        session, current_user, body.current_password, body.new_password
+    )
+    # Every older session died with the old password; re-issue this one.
+    access, refresh = auth_service.issue_token_pair(user)
+    csrf = _set_session_cookies(response, get_settings(), access, refresh)
+    return success_envelope({"changed": True, "csrf_token": csrf})
+
+
 @router.get("/me")
 async def me(
     current_user: User = Depends(get_current_user),

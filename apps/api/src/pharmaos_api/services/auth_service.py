@@ -10,11 +10,17 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from pharmaos_api.audit import AuditAction
 from pharmaos_api.config import get_settings
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import User
 from pharmaos_api.security.jwt import create_token, decode_token
-from pharmaos_api.security.passwords import verify_password
+from pharmaos_api.security.passwords import (
+    hash_password,
+    validate_password_policy,
+    verify_password,
+)
+from pharmaos_api.services import audit_service
 
 
 async def _get_active_user_by_username(session: AsyncSession, username: str) -> User | None:
@@ -30,6 +36,12 @@ async def get_active_user_by_id(session: AsyncSession, user_id: uuid.UUID) -> Us
         User.account_status == "active",
     )
     return (await session.execute(stmt)).scalar_one_or_none()
+
+
+def assert_password_current(user: User) -> None:
+    """A temporary password may sign in to change itself, and nothing else."""
+    if user.password_change_required:
+        raise ApiError(ErrorCode.PASSWORD_CHANGE_REQUIRED, 403)
 
 
 async def authenticate(session: AsyncSession, username: str, password: str) -> User:
@@ -106,3 +118,38 @@ async def invalidate_sessions(session: AsyncSession, user: User) -> None:
     """
     user.token_version = user.token_version + 1
     await session.commit()
+
+
+async def change_password(
+    session: AsyncSession, user: User, current_password: str, new_password: str
+) -> User:
+    """Self-service change. Wrong current passwords count towards the lockout."""
+    try:
+        user = await authenticate(session, user.username, current_password)
+    except ApiError as exc:
+        if exc.code != ErrorCode.UNAUTHORIZED:
+            raise
+        # 422, not 401: the session is fine, only the typed password is wrong.
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED, 422, message="Current password is incorrect."
+        ) from None
+    violations = validate_password_policy(new_password)
+    if violations or new_password == current_password:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED, 422, message="Password policy.", details=violations
+        )
+    user.password_hash = hash_password(new_password)
+    user.password_change_required = False
+    user.token_version += 1
+    user.mobile_token_version += 1
+    user.updated_by = user.id
+    await audit_service.record(
+        session,
+        AuditAction.USER_PASSWORD_CHANGED,
+        actor=user,
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"channel": "self_service"},
+    )
+    await session.commit()
+    return user

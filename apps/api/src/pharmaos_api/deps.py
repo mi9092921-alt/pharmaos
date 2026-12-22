@@ -79,6 +79,12 @@ def _extract_access_token(request: Request) -> str:
     raise ApiError(ErrorCode.UNAUTHORIZED, 401)
 
 
+#: The only routes a user holding a temporary password may call.
+_PASSWORD_CHANGE_ALLOWED = frozenset(
+    {"/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/auth/change-password"}
+)
+
+
 async def get_current_user(request: Request, session: AsyncSession = Depends(get_session)) -> User:
     """The one parser (plan §5.1): mode-aware, cached per mode only.
 
@@ -113,6 +119,8 @@ async def get_current_user(request: Request, session: AsyncSession = Depends(get
         web_user = await get_active_user_by_id(session, uuid.UUID(payload["sub"]))
         if web_user is None or payload.get("token_version") != web_user.token_version:
             raise ApiError(ErrorCode.UNAUTHORIZED, 401)
+        if web_user.password_change_required and request.url.path not in _PASSWORD_CHANGE_ALLOWED:
+            raise ApiError(ErrorCode.PASSWORD_CHANGE_REQUIRED, 403)
         mobile_user = web_user
     request.state.current_user = mobile_user
     request.state.current_user_mode = mode

@@ -26,7 +26,11 @@ from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import User
 from pharmaos_api.security.jwt import create_token, decode_token
 from pharmaos_api.services import mobile_grace, restore_marker
-from pharmaos_api.services.auth_service import authenticate, get_active_user_by_id
+from pharmaos_api.services.auth_service import (
+    assert_password_current,
+    authenticate,
+    get_active_user_by_id,
+)
 from pharmaos_api.services.mobile_pairing import audit, consume_nonce, sha256_hex
 
 logger = logging.getLogger(__name__)
@@ -225,6 +229,7 @@ async def login(
     await consume_nonce(session, nonce=nonce, purpose="login", thumbprint=device["key_thumbprint"])
     verify_device_signature(device["public_key"], signature, nonce.encode())
     user = await authenticate(session, username, password)
+    assert_password_current(user)
     if not await _has_mobile_access(session, user):
         await audit(
             session,

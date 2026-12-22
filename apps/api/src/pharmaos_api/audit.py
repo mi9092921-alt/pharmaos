@@ -82,6 +82,7 @@ class AuditAction:
     ROLE_CREATED = "role.created"
     ROLE_PERMISSIONS_CHANGED = "role.permissions_changed"
     ROLE_DELETED = "role.deleted"
+    USER_PASSWORD_CHANGED = "user.password_changed"  # noqa: S105
     USER_STATUS_CHANGED = "user.status_changed"
     USER_SESSIONS_REVOKED = "user.sessions_revoked"
     USER_PASSWORD_CHANGE_REQUIRED = "user.password_change_required"  # noqa: S105

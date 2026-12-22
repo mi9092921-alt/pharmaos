@@ -9,6 +9,7 @@ import { Sidebar } from '@/components/sidebar';
 import { Toaster } from '@/components/toaster';
 import { Topbar } from '@/components/topbar';
 import { TabBar } from '@/components/tab-bar';
+import { ChangePasswordScreen } from '@/components/change-password-screen';
 import { LicenseUploadButton } from '@/components/license-upload';
 import { ApiRequestError, fetchMe, getLicenseStatus, getSetupStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
@@ -40,7 +41,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const setupQuery = useQuery({
     queryKey: ['setup-status'],
     queryFn: getSetupStatus,
-    enabled: !!data?.user,
+    enabled: !!data?.user && !data.user.password_change_required,
     staleTime: 60_000,
   });
   // Live license gate (P4-M2): a session can outlive its license. The
@@ -109,6 +110,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     // API unreachable, 5xx, or any other boot failure — actionable error with
     // a retry button (CLAUDE.md UX rules: clear errors with resolution steps).
     return <BootErrorScreen onRetry={() => void refetch()} />;
+  }
+
+  if (data.user.password_change_required) {
+    return <ChangePasswordScreen onDone={() => void refetch()} />;
   }
 
   return (

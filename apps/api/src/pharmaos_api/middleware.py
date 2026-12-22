@@ -130,6 +130,7 @@ _READ_ONLY_CONTROL_PLANE_POSTS = frozenset(
         ("POST", "/api/v1/auth/login"),
         ("POST", "/api/v1/auth/refresh"),
         ("POST", "/api/v1/auth/logout"),
+        ("POST", "/api/v1/auth/change-password"),
         ("POST", "/api/v1/auth/mobile/login"),
         ("POST", "/api/v1/auth/mobile/refresh"),
         ("POST", "/api/v1/auth/mobile/logout"),

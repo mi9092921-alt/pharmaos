@@ -27,7 +27,7 @@ from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Branch, Role, User, UserBranch
 from pharmaos_api.security.passwords import hash_password, validate_password_policy
-from pharmaos_api.services import audit_service
+from pharmaos_api.services import audit_service, iam_guard
 from pharmaos_api.services.mobile_pairing import audit as mobile_audit
 from pharmaos_api.services.user_service import encrypt_phone
 
@@ -169,6 +169,10 @@ async def set_user_branches(
     session: AsyncSession, *, actor: User, user: User, branch_ids: list[uuid.UUID]
 ) -> list[uuid.UUID]:
     """Replace a user's branch memberships (audited) and invalidate their sessions."""
+    await iam_guard.assert_can_manage(session, actor, user)
+    await iam_guard.assert_can_set_branches(
+        session, actor, await get_user_branch_ids(session, user.id), branch_ids
+    )
     result = await _replace_memberships(
         session, actor=actor, user_id=user.id, branch_ids=branch_ids
     )
@@ -210,6 +214,10 @@ async def create_user(
     ).scalar_one_or_none()
     if existing is not None:
         raise ApiError(ErrorCode.USERNAME_TAKEN, 409)
+
+    await iam_guard.assert_can_assign_role(session, actor, role)
+    if branch_ids is not None:
+        await iam_guard.assert_can_set_branches(session, actor, [], branch_ids)
 
     user = User(
         username=username,
@@ -255,6 +263,7 @@ async def update_user_profile(
 ) -> User:
     """Update non-sensitive profile fields. `set_phone=True` applies `phone`
     (including clearing to None); otherwise phone is left untouched."""
+    await iam_guard.assert_can_manage(session, actor, user)
     changed: list[str] = []
     if full_name is not None and full_name != user.full_name:
         user.full_name = full_name
@@ -286,6 +295,8 @@ async def change_user_role(
     role = await _role_by_code(session, role_code)
     if user.role_id == role.id:
         return user  # no-op, no audit churn
+    await iam_guard.assert_can_manage(session, actor, user)
+    await iam_guard.assert_can_assign_role(session, actor, role)
 
     await _assert_super_admin_survives(
         session,
@@ -314,6 +325,7 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
         raise ApiError(
             ErrorCode.VALIDATION_FAILED, 422, message="You cannot deactivate your own account."
         )
+    await iam_guard.assert_can_manage(session, actor, user)
     if user.is_active == active:
         return user  # no-op
 
@@ -363,6 +375,7 @@ async def set_user_status(
             422,
             message="You cannot suspend your own account.",
         )
+    await iam_guard.assert_can_manage(session, actor, user)
     if user.account_status == status:
         return user
     removing_access = status != "active" and user.account_status == "active"
@@ -394,6 +407,7 @@ async def revoke_user_sessions(
     reason = reason.strip()
     if not reason:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="A reason is required.")
+    await iam_guard.assert_can_manage(session, actor, user)
     user.token_version += 1
     user.updated_by = actor.id
     await audit_service.record(
@@ -420,6 +434,7 @@ async def reset_user_password(
         raise ApiError(
             ErrorCode.VALIDATION_FAILED, 422, message="Password policy.", details=violations
         )
+    await iam_guard.assert_can_manage(session, actor, user)
     user.password_hash = hash_password(new_password)
     user.password_change_required = force_change
     user.updated_by = actor.id
@@ -463,6 +478,7 @@ async def delete_user(session: AsyncSession, *, actor: User, user: User) -> None
             422,
             message="You cannot delete your own account.",
         )
+    await iam_guard.assert_can_manage(session, actor, user)
     await _assert_super_admin_survives(
         session, user=user, removes_super_admin=user.is_active and _is_super_admin(user)
     )

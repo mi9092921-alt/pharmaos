@@ -19,6 +19,7 @@ export const ERROR_CODES = {
   ACCOUNT_LOCKED: 'E-AUTH-003', // قفل بعد محاولات فاشلة متكررة
   CSRF_FAILED: 'E-AUTH-004',
   RATE_LIMITED: 'E-AUTH-005',
+  PASSWORD_CHANGE_REQUIRED: 'E-AUTH-007', // يجب تغيير كلمة المرور أولاً
   CONCURRENT_MODIFICATION: 'E-AUTH-006', // تعارض في بيانات الوصول — أعد التحميل
   USERNAME_TAKEN: 'E-USR-001',
   BARCODE_TAKEN: 'E-CAT-001',

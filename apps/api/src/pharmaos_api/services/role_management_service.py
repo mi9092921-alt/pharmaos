@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Permission, Role, RolePermission, User
-from pharmaos_api.services import audit_service
+from pharmaos_api.services import audit_service, iam_guard
 
 _CUSTOM_CODE = re.compile(r"^[a-z][a-z0-9_]{2,49}$")
 
@@ -151,6 +151,7 @@ async def clone_role(
     name_ar = name_ar.strip()
     if not name_ar:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Role name is required.")
+    await iam_guard.assert_can_grant(session, actor, await _permission_codes(session, source.id))
     role = Role(
         code=code,
         name_ar=name_ar,
@@ -338,6 +339,7 @@ async def update_permissions(
             message="One or more permissions are not in the catalog.",
             details={"unknown_codes": unknown},
         )
+    await iam_guard.assert_can_grant(session, actor, wanted - current_codes)
     rows = (
         await session.execute(
             select(RolePermission).where(RolePermission.role_id == role.id).with_for_update()
