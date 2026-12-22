@@ -40,4 +40,10 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // Build/CI scripts report through stdout; no-console targets production code.
+    // Must stay after the global rules block, which would otherwise override it.
+    files: ['**/scripts/**/*.mjs'],
+    rules: { 'no-console': 'off' },
+  },
 );

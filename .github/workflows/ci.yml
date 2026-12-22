@@ -35,6 +35,8 @@ jobs:
       # The desktop build is tsc-only; the Electron binary is never executed in CI.
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       NEXT_TELEMETRY_DISABLED: '1'
+      # Silence upstream DEP0040/DEP0169 noise from pnpm/action-setup and actions/setup-node.
+      NODE_OPTIONS: '--no-deprecation'
     steps:
       - uses: actions/checkout@v5
       # pnpm version comes from "packageManager" in package.json (pnpm@10.x).
@@ -138,6 +140,8 @@ jobs:
     env:
       TZ: Africa/Cairo
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pharmaos_updown
+      # Silence upstream DEP0040 noise from actions/setup-node.
+      NODE_OPTIONS: '--no-deprecation'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

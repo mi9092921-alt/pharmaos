@@ -33,6 +33,8 @@ cloud = [
 dev = [
     "pytest==9.1.1",
     "pytest-asyncio==1.4.0",
+    # starlette.testclient deprecates plain httpx; httpx stays a runtime dependency.
+    "httpx2==2.18.1",
     "ruff==0.15.21",
     "black==26.5.1",
     "mypy==2.2.0",

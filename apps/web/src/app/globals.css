@@ -3,6 +3,8 @@
    three-level path pointed at apps/packages/ui (nonexistent), which made
    every utility defined only in packages/ui silently unstyled. */
 @source '../../../../packages/ui';
+/* Guard scripts quote class-like placeholders that are not real utilities. */
+@source not '../../scripts';
 
 /*
  * PharmaOS Design System — single source of truth for light, dark, and accent
