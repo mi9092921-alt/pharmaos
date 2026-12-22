@@ -20,7 +20,17 @@
  *   - Errors say what to do next, not what failed.
  */
 
-import { Badge, Button, Card, CardContent, Input, Label, QueryState, Tabs } from '@pharmaos/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  Input,
+  Label,
+  PageHeader,
+  QueryState,
+  Tabs,
+} from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -522,10 +532,7 @@ export default function CatalogTrustPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-xl font-bold">{t('trust.title')}</h1>
-        <p className="text-sm text-text-secondary">{t('trust.subtitle')}</p>
-      </div>
+      <PageHeader title={t('trust.title')} description={t('trust.subtitle')} />
       <Tabs
         value={tab}
         onChange={setTab}

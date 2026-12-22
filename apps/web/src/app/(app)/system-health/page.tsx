@@ -1,6 +1,15 @@
 'use client';
 
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Spinner } from '@pharmaos/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  PageHeader,
+  Spinner,
+} from '@pharmaos/ui';
 import { useQuery } from '@tanstack/react-query';
 
 import { getOperationalHealth, type OperationalHealth } from '@/lib/api';
@@ -136,18 +145,18 @@ export default function SystemHealthPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text">{t('health.title')}</h1>
-          <p className="text-sm text-muted-text">{t('health.subtitle')}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <StateBadge ok={data.overall === 'ok'} label={t(`health.overall_${data.overall}`)} />
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            {t('health.refresh')}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title={t('health.title')}
+        description={t('health.subtitle')}
+        actions={
+          <>
+            <StateBadge ok={data.overall === 'ok'} label={t(`health.overall_${data.overall}`)} />
+            <Button variant="outline" onClick={() => void query.refetch()}>
+              {t('health.refresh')}
+            </Button>
+          </>
+        }
+      />
 
       {data.verdicts.length > 0 && (
         <div className="rounded-[var(--radius-md)] border border-warning/40 bg-warning-soft p-3 text-sm text-warning-text">

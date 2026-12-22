@@ -27,6 +27,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   QueryState,
   Spinner,
 } from '@pharmaos/ui';
@@ -429,20 +430,20 @@ function TillsScreen() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">{t('tills.title')}</h1>
-          <p className="max-w-3xl text-sm opacity-70">{t('tills.subtitle')}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone="neutral">
-            {t('tills.counts', { active: status.counts.active, total: status.counts.total })}
-          </Badge>
-          <Button variant="outline" size="sm" onClick={() => void statusQuery.refetch()}>
-            {t('tills.refresh')}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title={t('tills.title')}
+        description={t('tills.subtitle')}
+        actions={
+          <>
+            <Badge tone="neutral">
+              {t('tills.counts', { active: status.counts.active, total: status.counts.total })}
+            </Badge>
+            <Button variant="outline" size="sm" onClick={() => void statusQuery.refetch()}>
+              {t('tills.refresh')}
+            </Button>
+          </>
+        }
+      />
 
       {/* The verdict, and the facts it was decided from. */}
       <Card>

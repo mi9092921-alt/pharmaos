@@ -1,16 +1,13 @@
 'use client';
 
-import { Card, CardContent, CardHeader, CardTitle } from '@pharmaos/ui';
+import { Card, CardContent, CardHeader, CardTitle, PageHeader } from '@pharmaos/ui';
 
 import { t } from '@/lib/i18n';
 
 export default function AboutPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-text">{t('about.title')}</h1>
-        <p className="text-sm text-muted-text">{t('about.subtitle')}</p>
-      </div>
+      <PageHeader title={t('about.title')} description={t('about.subtitle')} />
       <Card>
         <CardHeader>
           <CardTitle>{t('about.scope_title')}</CardTitle>

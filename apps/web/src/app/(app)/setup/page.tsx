@@ -9,6 +9,7 @@ import {
   CardTitle,
   Input,
   Label,
+  PageHeader,
   Spinner,
 } from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -253,10 +254,7 @@ export default function SetupPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-text">{t('setup.title')}</h1>
-        <p className="mt-1 text-sm text-muted-text">{t('setup.intro')}</p>
-      </div>
+      <PageHeader title={t('setup.title')} description={t('setup.intro')} />
 
       <ol className="flex flex-wrap items-center gap-2 text-xs text-muted-text">
         {SETUP_STEP_KEYS.map((key, index) => {

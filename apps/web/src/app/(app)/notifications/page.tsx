@@ -1,6 +1,15 @@
 'use client';
 
-import { QueryState, Badge, Button, Card, CardContent, Select, Spinner } from '@pharmaos/ui';
+import {
+  QueryState,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  PageHeader,
+  Select,
+  Spinner,
+} from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -117,35 +126,39 @@ export default function NotificationsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-text">
-          {t('notifications.title')}
-          {unreadCount > 0 && (
-            <span className="ms-3 align-middle text-sm font-semibold text-primary-600 tabular-nums">
-              {t('notifications.unread').replace('{count}', String(unreadCount))}
-            </span>
-          )}
-        </h1>
-        <div className="flex items-center gap-2">
-          {unreadCount > 0 && (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={readAllMutation.isPending}
-              onClick={() => readAllMutation.mutate()}
-            >
-              {t('notifications.read_all')}
-            </Button>
-          )}
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={
+          <>
+            {t('notifications.title')}
+            {unreadCount > 0 && (
+              <span className="ms-3 align-middle text-sm font-semibold text-primary-600 tabular-nums">
+                {t('notifications.unread').replace('{count}', String(unreadCount))}
+              </span>
+            )}
+          </>
+        }
+        actions={
+          <>
+            {unreadCount > 0 && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={readAllMutation.isPending}
+                onClick={() => readAllMutation.mutate()}
+              >
+                {t('notifications.read_all')}
+              </Button>
+            )}
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </>
+        }
+      />
 
       <QueryState
         isLoading={listQuery.isLoading}

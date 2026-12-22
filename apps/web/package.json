@@ -12,6 +12,7 @@
     "check:i18n": "node scripts/check-i18n.mjs && node scripts/check-rtl-i18n.mjs",
     "check:rtl": "node scripts/check-rtl-i18n.mjs",
     "check:theme": "node scripts/check-theme-colors.mjs",
+    "check:design": "node scripts/check-design-system.mjs",
     "test": "vitest run"
   },
   "dependencies": {

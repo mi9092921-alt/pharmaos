@@ -36,6 +36,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
 } from '@pharmaos/ui';
@@ -132,19 +133,21 @@ export default function ShortagesPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-text">{t('shortages.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('inventory.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('shortages.title')}
+        actions={
+          <>
+            <Label className="text-xs">{t('inventory.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         {(['pharmacy', 'market'] as const).map((k) => (

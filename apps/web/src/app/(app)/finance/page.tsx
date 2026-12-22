@@ -10,6 +10,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
   Tabs,
@@ -57,7 +58,7 @@ export default function FinancePage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <h1 className="text-2xl font-bold text-text">{t('finance.title')}</h1>
+      <PageHeader title={t('finance.title')} />
 
       <Tabs
         value={tab}

@@ -9,7 +9,16 @@
  * phone will pin; when the gateway is not provisioned yet the page says so
  * instead of drawing a QR that leads nowhere.
  */
-import { Button, Card, CardContent, CardHeader, CardTitle, Spinner } from '@pharmaos/ui';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  ConfirmDialog,
+  PageHeader,
+  Spinner,
+} from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
@@ -57,6 +66,9 @@ function QrImage({ payload }: { payload: PairingStart['qr'] }) {
 export default function DevicesPage() {
   const qc = useQueryClient();
   const [started, setStarted] = useState<PairingStart | null>(null);
+  const [pendingRevoke, setPendingRevoke] = useState<
+    { kind: 'one'; deviceId: string } | { kind: 'all' } | null
+  >(null);
 
   const pending = useQuery({
     queryKey: ['devices', 'pending'],
@@ -110,10 +122,7 @@ export default function DevicesPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-bold">{t('devices.title')}</h1>
-        <p className="text-sm opacity-70">{t('devices.subtitle')}</p>
-      </div>
+      <PageHeader title={t('devices.title')} description={t('devices.subtitle')} />
 
       <Card>
         <CardHeader>
@@ -248,11 +257,7 @@ export default function DevicesPage() {
                 {device.state !== 'revoked' ? (
                   <Button
                     variant="outline"
-                    onClick={() => {
-                      if (window.confirm(t('devices.revoke_confirm'))) {
-                        revoke.mutate(device.device_id);
-                      }
-                    }}
+                    onClick={() => setPendingRevoke({ kind: 'one', deviceId: device.device_id })}
                     disabled={revoke.isPending}
                   >
                     {t('devices.revoke')}
@@ -270,9 +275,7 @@ export default function DevicesPage() {
           {devices.data && devices.data.items.length > 0 ? (
             <Button
               variant="outline"
-              onClick={() => {
-                if (window.confirm(t('devices.revoke_confirm'))) revokeAll.mutate();
-              }}
+              onClick={() => setPendingRevoke({ kind: 'all' })}
               disabled={revokeAll.isPending}
             >
               {t('devices.revoke_all')}
@@ -280,6 +283,23 @@ export default function DevicesPage() {
           ) : null}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={pendingRevoke !== null}
+        onClose={() => setPendingRevoke(null)}
+        onConfirm={() => {
+          const target = pendingRevoke;
+          setPendingRevoke(null);
+          if (!target) return;
+          if (target.kind === 'all') revokeAll.mutate();
+          else revoke.mutate(target.deviceId);
+        }}
+        title={pendingRevoke?.kind === 'all' ? t('devices.revoke_all') : t('devices.revoke')}
+        message={t('devices.revoke_confirm')}
+        confirmLabel={pendingRevoke?.kind === 'all' ? t('devices.revoke_all') : t('devices.revoke')}
+        cancelLabel={t('tills.cancel')}
+        pending={revoke.isPending || revokeAll.isPending}
+      />
     </div>
   );
 }

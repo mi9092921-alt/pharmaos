@@ -10,6 +10,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Spinner,
 } from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -59,10 +60,10 @@ export default function CustomersPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-text">{t('customers.title')}</h1>
-        {canCreate && <Button onClick={() => setForm('new')}>{t('customers.add')}</Button>}
-      </div>
+      <PageHeader
+        title={t('customers.title')}
+        actions={canCreate && <Button onClick={() => setForm('new')}>{t('customers.add')}</Button>}
+      />
 
       <form
         className="flex flex-wrap items-center gap-3"

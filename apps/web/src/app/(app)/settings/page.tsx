@@ -1,6 +1,15 @@
 'use client';
 
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Spinner } from '@pharmaos/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  PageHeader,
+  Spinner,
+} from '@pharmaos/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -48,18 +57,18 @@ export default function ApplicationSettingsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text">{t('app_settings.title')}</h1>
-          <p className="mt-1 text-sm text-muted-text">{t('app_settings.subtitle')}</p>
-        </div>
-        <Link
-          href="/settings/branch"
-          className="inline-flex h-9 items-center rounded-[var(--radius-md)] border border-border bg-surface-elevated px-3 text-sm font-semibold text-primary-700 transition-colors hover:bg-primary-50"
-        >
-          {t('app_settings.branch_link')}
-        </Link>
-      </div>
+      <PageHeader
+        title={t('app_settings.title')}
+        description={t('app_settings.subtitle')}
+        actions={
+          <Link
+            href="/settings/branch"
+            className="inline-flex h-9 items-center rounded-[var(--radius-md)] border border-border bg-surface-elevated px-3 text-sm font-semibold text-primary-700 transition-colors hover:bg-primary-50"
+          >
+            {t('app_settings.branch_link')}
+          </Link>
+        }
+      />
 
       <Card>
         <CardHeader>

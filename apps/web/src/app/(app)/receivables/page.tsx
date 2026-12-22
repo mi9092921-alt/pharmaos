@@ -8,6 +8,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   QueryState,
   Select,
   Spinner,
@@ -76,26 +77,26 @@ export default function ReceivablesPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-text">{t('receivables.title')}</h1>
-          <p className="text-sm text-muted-text">{t('receivables.subtitle')}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {canSetLimit && (
-            <Button variant="outline" size="sm" onClick={() => setLimitOpen(true)}>
-              {t('receivables.limit_title')}
-            </Button>
-          )}
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('receivables.title')}
+        description={t('receivables.subtitle')}
+        actions={
+          <>
+            {canSetLimit && (
+              <Button variant="outline" size="sm" onClick={() => setLimitOpen(true)}>
+                {t('receivables.limit_title')}
+              </Button>
+            )}
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </>
+        }
+      />
 
       <QueryState
         isLoading={debtorsQuery.isLoading}

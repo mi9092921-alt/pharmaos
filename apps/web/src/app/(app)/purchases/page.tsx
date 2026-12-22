@@ -9,6 +9,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
   Tabs,
@@ -68,6 +69,7 @@ function PurchasesShell() {
   const [tab, setTab] = useState<'orders' | 'suppliers'>('orders');
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      <PageHeader title={t('nav.purchases')} />
       <div className="flex gap-1 border-b border-border">
         <Tabs
           value={tab}
