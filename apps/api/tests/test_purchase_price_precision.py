@@ -115,6 +115,7 @@ async def test_po_receive_keeps_four_decimals(
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"prec-po-{uuid.uuid4().hex[:12]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -122,7 +123,7 @@ async def test_po_receive_keeps_four_decimals(
                     "expiry_date": FUTURE,
                     "quantity": "1",
                 }
-            ]
+            ],
         },
     )
     assert r.status_code == 200, r.text

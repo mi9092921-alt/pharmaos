@@ -1589,10 +1589,14 @@ export function purchaseOrderAction(id: string, action: 'submit' | 'approve' | '
   return apiFetch<PurchaseOrder>(`/api/v1/purchases/orders/${id}/${action}`, { method: 'POST' });
 }
 
-export function receivePurchaseOrder(id: string, receipts: NewReceiptLine[]) {
+export function receivePurchaseOrder(
+  id: string,
+  receipts: NewReceiptLine[],
+  idempotencyKey: string,
+) {
   return apiFetch<PurchaseOrder>(`/api/v1/purchases/orders/${id}/receive`, {
     method: 'POST',
-    body: JSON.stringify({ receipts }),
+    body: JSON.stringify({ receipts, idempotency_key: idempotencyKey }),
   });
 }
 

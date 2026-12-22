@@ -628,20 +628,30 @@ function OrderDetailModal({
     },
     onError: (e) => toast.error(errorText(errorCodeOf(e))),
   });
+  const receiveKeyRef = useRef<{ payload: string; key: string } | null>(null);
+  const newReceiptKey = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `po-rcv-${crypto.randomUUID()}`
+      : `po-rcv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
   const receiveMut = useMutation({
-    mutationFn: () =>
-      receivePurchaseOrder(
-        poId,
-        Object.entries(rows)
-          .filter(([, v]) => Number(v.qty) > 0)
-          .map(([itemId, v]) => ({
-            purchase_item_id: itemId,
-            batch_number: v.batch,
-            expiry_date: v.expiry,
-            quantity: v.qty,
-          })),
-      ),
+    mutationFn: () => {
+      const receipts = Object.entries(rows)
+        .filter(([, v]) => Number(v.qty) > 0)
+        .map(([itemId, v]) => ({
+          purchase_item_id: itemId,
+          batch_number: v.batch,
+          expiry_date: v.expiry,
+          quantity: v.qty,
+        }));
+      const payload = JSON.stringify(receipts);
+      if (!receiveKeyRef.current || receiveKeyRef.current.payload !== payload) {
+        receiveKeyRef.current = { payload, key: newReceiptKey() };
+      }
+      return receivePurchaseOrder(poId, receipts, receiveKeyRef.current.key);
+    },
     onSuccess: () => {
+      receiveKeyRef.current = null;
       setReceiving(false);
       setRows({});
       refresh();

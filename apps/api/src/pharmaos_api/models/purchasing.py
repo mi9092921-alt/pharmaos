@@ -122,3 +122,4 @@ class PurchaseReceiptKey(MandatoryColumnsMixin, Base):
         UUID(as_uuid=True), ForeignKey("purchase_orders.id"), nullable=False
     )
     key: Mapped[str] = mapped_column(String(80), nullable=False)
+    payload_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)

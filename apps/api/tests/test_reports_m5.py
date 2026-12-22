@@ -176,6 +176,7 @@ async def _receive_lines(
             )
             for idx, qty in receipts
         ],
+        idempotency_key=f"rep-rcv-{uuid.uuid4().hex[:12]}",
     )
 
 

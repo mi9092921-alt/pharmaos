@@ -346,6 +346,7 @@ async def test_capture_on_po_receive(admin, branch, db_session: AsyncSession):  
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"serial-po-{uuid.uuid4().hex[:12]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -355,7 +356,7 @@ async def test_capture_on_po_receive(admin, branch, db_session: AsyncSession):  
                     "gtin": g,
                     "serials": [serial],
                 }
-            ]
+            ],
         },
     )
     assert rec.status_code == 200, rec.text

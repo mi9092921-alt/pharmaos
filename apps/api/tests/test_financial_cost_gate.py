@@ -383,6 +383,7 @@ async def _receive_po(client: httpx.AsyncClient, csrf: str, po_id: str, item_id:
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"cost-gate-{uuid.uuid4().hex[:12]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -390,7 +391,7 @@ async def _receive_po(client: httpx.AsyncClient, csrf: str, po_id: str, item_id:
                     "expiry_date": FUTURE,
                     "quantity": "10",
                 }
-            ]
+            ],
         },
     )
 
