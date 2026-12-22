@@ -1051,7 +1051,15 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                       return (
                         <tr
                           key={`${l.medicationId}:${l.packagingId}`}
+                          role="button"
+                          tabIndex={0}
                           onClick={() => setSel(i)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSel(i);
+                            }
+                          }}
                           className={`cursor-default border-b border-border/60 ${
                             stockIssue?.insufficient
                               ? 'bg-danger-soft/70'

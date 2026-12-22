@@ -9,6 +9,7 @@
  *      dashboard home and the scan-first POS checkout header).
  *   3. No raw inline `style={{ ... }}` color, background, borderColor, or
  *      fontFamily overrides in JSX — use semantic CSS classes/tokens instead.
+ *   4. No `debugger` statements or `console.log(...)` in production UI code.
  *
  * Run via: `pnpm check:design` or `pnpm --filter @pharmaos/web check:design`.
  */
@@ -90,6 +91,15 @@ for (const dir of sourceDirs) {
           );
         }
       }
+
+      if (/\bdebugger\b\s*;?/.test(line)) {
+        problems.push(`[Debugger] ${r}:${i + 1} contains a "debugger" statement`);
+      }
+      if (/\bconsole\.log\s*\(/.test(line)) {
+        problems.push(
+          `[Console Log] ${r}:${i + 1} calls "console.log(...)" — remove debug logs from production UI`,
+        );
+      }
     }
   }
 }
@@ -127,5 +137,5 @@ if (problems.length > 0) {
 }
 
 console.log(
-  'Design System guard OK — no native dialogs, no inline color/font style overrides, all operational pages use PageHeader',
+  'Design System guard OK — no native dialogs, no inline color/font style overrides, no debug logs, all operational pages use PageHeader',
 );

@@ -48,9 +48,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
-      - run: pnpm check:i18n
-      - run: pnpm check:theme
-      - run: pnpm check:design
+      - run: pnpm check:guards
       - run: pnpm test
 
   python:

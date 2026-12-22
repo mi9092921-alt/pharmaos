@@ -13,6 +13,9 @@
     "check:rtl": "node scripts/check-rtl-i18n.mjs",
     "check:theme": "node scripts/check-theme-colors.mjs",
     "check:design": "node scripts/check-design-system.mjs",
+    "check:a11y": "node scripts/check-a11y.mjs",
+    "check:currency": "node scripts/check-currency.mjs",
+    "check:api-client": "node scripts/check-api-client.mjs",
     "test": "vitest run"
   },
   "dependencies": {

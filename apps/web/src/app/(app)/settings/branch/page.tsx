@@ -8,6 +8,7 @@ import {
   CardTitle,
   Input,
   Label,
+  PageHeader,
   Select,
   Spinner,
 } from '@pharmaos/ui';
@@ -152,10 +153,14 @@ export default function BranchSettingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-text">{t('nav.branch_settings')}</h1>
-        {!canEdit && <span className="text-sm text-warning">{t('settings.readonly')}</span>}
-      </div>
+      <PageHeader
+        title={t('nav.branch_settings')}
+        actions={
+          !canEdit ? (
+            <span className="text-sm text-warning">{t('settings.readonly')}</span>
+          ) : undefined
+        }
+      />
 
       <Card>
         <CardHeader>

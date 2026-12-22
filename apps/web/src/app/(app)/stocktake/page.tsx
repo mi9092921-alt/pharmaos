@@ -36,6 +36,7 @@ import {
   CardContent,
   Input,
   Label,
+  PageHeader,
   Select,
   Spinner,
 } from '@pharmaos/ui';
@@ -87,19 +88,21 @@ export default function StocktakePage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-text">{t('stocktake.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('inventory.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('stocktake.title')}
+        actions={
+          <div className="flex items-center gap-2">
+            <Label className="text-xs">{t('inventory.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+      />
 
       {!canCount && (
         <p className="py-10 text-center text-muted-text">{t('stocktake.no_permission')}</p>
@@ -701,8 +704,16 @@ function HistoryScreen({
                 {sessions.map((s) => (
                   <tr
                     key={s.id}
+                    role="button"
+                    tabIndex={0}
                     className="cursor-pointer border-b border-border hover:bg-surface"
                     onClick={() => onOpen(s.id, s.status)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpen(s.id, s.status);
+                      }
+                    }}
                   >
                     <td className="p-2">
                       <TypeLabel type={s.session_type} />
