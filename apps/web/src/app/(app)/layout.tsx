@@ -162,10 +162,7 @@ function LicenseRequiredScreen({ code, onRetry }: { code: string; onRetry: () =>
     statusQuery.data?.diagnostic === 'device_keystore_unavailable' ||
     normalizedCode === 'E-LIC-009';
   const messageCode = keystoreUnavailable ? 'E-LIC-009' : normalizedCode;
-  const licenseMessage = localizedErrorMessage(
-    messageCode,
-    'تعذر التحقق من ترخيص البرنامج — تواصل مع الدعم الفني',
-  );
+  const licenseMessage = localizedErrorMessage(messageCode, t('shell.license_fallback'));
 
   return (
     <main className="flex min-h-screen items-center justify-center p-4">

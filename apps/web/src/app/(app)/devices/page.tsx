@@ -26,6 +26,7 @@ import {
   type MobileDevice,
   type PairingStart,
 } from '@/lib/api';
+import { formatDateTime } from '@/lib/format';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
 
@@ -136,7 +137,7 @@ export default function DevicesPage() {
                   {started.pair_code}
                 </code>
                 <span className="text-xs opacity-60">
-                  {t('devices.expires_at')} {new Date(started.expires_at).toLocaleTimeString()}
+                  {t('devices.expires_at')} {formatDateTime(started.expires_at)}
                 </span>
                 {started.qr_ready ? (
                   <span className="text-xs opacity-60">{t('devices.qr_hint')}</span>
@@ -221,7 +222,7 @@ export default function DevicesPage() {
                 ) : null}
                 {device.last_seen_at ? (
                   <span className="text-xs opacity-60">
-                    {t('devices.last_seen')}: {new Date(device.last_seen_at).toLocaleString()}
+                    {t('devices.last_seen')}: {formatDateTime(device.last_seen_at)}
                   </span>
                 ) : null}
               </div>

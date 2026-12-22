@@ -140,6 +140,11 @@ export function formatQty(value: string | number | null | undefined): string {
   return String(Number(raw));
 }
 
+/** Locale-aware list separator ("، " in Arabic, ", " in English). */
+export function listSeparator(): string {
+  return getLocale() === 'ar' ? '، ' : ', ';
+}
+
 /**
  * Money formatted the way the SERVER rounds it.
  *

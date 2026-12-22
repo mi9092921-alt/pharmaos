@@ -26,6 +26,7 @@ import { useState } from 'react';
 
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { listSeparator } from '@/lib/format';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
 
@@ -503,7 +504,7 @@ function CoverageTab() {
                   {item.missing.length === 0
                     ? t('trust.coverage.nothing_missing')
                     : t('trust.coverage.missing_list', {
-                        list: item.missing.map(gapText).join('، '),
+                        list: item.missing.map(gapText).join(listSeparator()),
                       })}
                 </p>
               </div>

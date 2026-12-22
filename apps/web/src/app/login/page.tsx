@@ -90,7 +90,7 @@ export default function LoginPage() {
               role="alert"
               className="mb-4 rounded-[var(--radius-md)] border border-danger/30 bg-red-50 p-3 text-sm text-danger"
             >
-              {localizedErrorMessage(errorCode, 'حدث خطأ أثناء تسجيل الدخول — حاول مجدداً')}
+              {localizedErrorMessage(errorCode, t('login.error_fallback'))}
             </div>
           )}
 
@@ -109,10 +109,7 @@ export default function LoginPage() {
               <div className="font-medium">
                 {t('settings.software_license.title')}:{' '}
                 {keystoreUnavailable
-                  ? localizedErrorMessage(
-                      'E-LIC-009',
-                      'مفاتيح أمان الجهاز غير متاحة — استعد مفاتيح الجهاز أولاً قبل تفعيل الترخيص',
-                    )
+                  ? localizedErrorMessage('E-LIC-009', t('errors.E-LIC-009'))
                   : licenseStatusLabel(lic.status)}
               </div>
               {lic.days_left != null && lic.days_left <= 14 && (

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { listCustomers, searchMedications } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { getLocale } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { NAV_ITEMS } from '@/lib/nav';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -86,9 +87,11 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     onClose();
     router.push(href);
   };
+  const locale = getLocale();
   const visibleNavigation = navigation.filter(
     (item) =>
-      !debounced || t(item.labelKey).toLocaleLowerCase().includes(debounced.toLocaleLowerCase()),
+      !debounced ||
+      t(item.labelKey).toLocaleLowerCase(locale).includes(debounced.toLocaleLowerCase(locale)),
   );
 
   return (
@@ -111,6 +114,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             onChange={(event) => setQuery(event.target.value)}
             placeholder={t('command.placeholder')}
             aria-label={t('command.title')}
+            clearLabel={t('common.clear_search')}
             onClear={() => setQuery('')}
           />
         </div>

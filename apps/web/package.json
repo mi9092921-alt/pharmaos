@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "check:i18n": "node scripts/check-i18n.mjs",
+    "check:i18n": "node scripts/check-i18n.mjs && node scripts/check-rtl-i18n.mjs",
+    "check:rtl": "node scripts/check-rtl-i18n.mjs",
     "test": "vitest run"
   },
   "dependencies": {

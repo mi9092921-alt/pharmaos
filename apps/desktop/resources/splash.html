@@ -43,13 +43,13 @@
 
     body::before {
       top: -108px;
-      right: -48px;
+      inset-inline-start: -48px;
       background: #dbeafe;
     }
 
     body::after {
       bottom: -124px;
-      left: -48px;
+      inset-inline-end: -48px;
       background: #d9f9ea;
     }
 
@@ -115,7 +115,7 @@
     .progress-bar {
       position: absolute;
       top: 0;
-      left: 0;
+      inset-inline-start: 0;
       height: 100%;
       width: 40%;
       background: linear-gradient(90deg, #2563eb, #38a3ff, #74e7b0);
@@ -125,14 +125,14 @@
 
     @keyframes indeterminate {
       0% {
-        left: -38%;
+        inset-inline-start: -38%;
         width: 28%;
       }
       50% {
         width: 58%;
       }
       100% {
-        left: 100%;
+        inset-inline-start: 100%;
         width: 28%;
       }
     }
@@ -148,7 +148,7 @@
     .version-tag {
       position: absolute;
       bottom: 13px;
-      right: 18px;
+      inset-inline-start: 18px;
       font-size: 10px;
       color: #94a3b8;
       font-family: monospace;

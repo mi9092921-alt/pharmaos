@@ -4,6 +4,7 @@ import { Card, CardContent, PageHeader, Spinner } from '@pharmaos/ui';
 import { useQuery } from '@tanstack/react-query';
 
 import { listAccessAuditEvents } from '@/lib/api';
+import { formatDateTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 
 export default function AccessAuditPage() {
@@ -39,7 +40,7 @@ export default function AccessAuditPage() {
                   {(eventsQuery.data ?? []).map((event) => (
                     <tr key={event.id} className="border-b border-border/60 align-top">
                       <td className="p-2 whitespace-nowrap text-xs text-muted-text">
-                        {new Date(event.created_at).toLocaleString()}
+                        {formatDateTime(event.created_at)}
                       </td>
                       <td className="p-2 font-mono text-xs">{event.action}</td>
                       <td className="p-2">{event.actor_username || event.actor_user_id || '—'}</td>

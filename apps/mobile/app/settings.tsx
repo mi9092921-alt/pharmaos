@@ -22,15 +22,15 @@ export default function SettingsScreen() {
   return (
     <ScrollView contentContainerStyle={styles.screen}>
       <View style={styles.row}>
-        <Text style={styles.rowTitle}>الخادم</Text>
+        <Text style={styles.rowTitle}>{t('settings.server')}</Text>
         <Text style={styles.rowValue}>{paired?.baseUrl ?? '—'}</Text>
       </View>
       <View style={styles.row}>
-        <Text style={styles.rowTitle}>معرّف الجهاز</Text>
+        <Text style={styles.rowTitle}>{t('settings.device_id')}</Text>
         <Text style={styles.rowValue}>{paired?.deviceId ?? '—'}</Text>
       </View>
       <View style={styles.row}>
-        <Text style={styles.rowTitle}>الفرع</Text>
+        <Text style={styles.rowTitle}>{t('settings.branch')}</Text>
         <Text style={styles.rowValue}>{branchId ?? '—'}</Text>
       </View>
       <Text
@@ -40,7 +40,7 @@ export default function SettingsScreen() {
         {t('branch.switch')}
       </Text>
       <Text style={styles.link} onPress={out}>
-        خروج وإلغاء الجلسة
+        {t('settings.sign_out')}
       </Text>
     </ScrollView>
   );

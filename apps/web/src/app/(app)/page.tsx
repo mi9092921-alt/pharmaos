@@ -15,6 +15,7 @@ import {
   searchMedications,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { formatMoney, getLocale } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { NAV_ITEMS, type NavItem } from '@/lib/nav';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -22,7 +23,7 @@ import { useOnline } from '@/lib/use-online';
 
 type DashboardSection = {
   id: string;
-  title: string;
+  titleKey: string;
   icon: NavItem['icon'];
   hrefs: string[];
 };
@@ -38,32 +39,37 @@ type DashboardSearchResult = {
 const DASHBOARD_SECTIONS: DashboardSection[] = [
   {
     id: 'sales',
-    title: 'المبيعات',
+    titleKey: 'dashboard.section.sales',
     icon: 'pos',
     hrefs: ['/pos', '/returns', '/prescriptions', '/receivables'],
   },
-  { id: 'purchases', title: 'المشتريات', icon: 'purchases', hrefs: ['/purchases'] },
+  {
+    id: 'purchases',
+    titleKey: 'dashboard.section.purchases',
+    icon: 'purchases',
+    hrefs: ['/purchases'],
+  },
   {
     id: 'warehouse',
-    title: 'المخازن',
+    titleKey: 'dashboard.section.warehouse',
     icon: 'inventory',
     hrefs: ['/inventory', '/catalog', '/catalog/trust', '/stocktake', '/shortages'],
   },
   {
     id: 'accounts',
-    title: 'الحسابات',
+    titleKey: 'dashboard.section.accounts',
     icon: 'finance',
     hrefs: ['/finance', '/cashier', '/receivables'],
   },
   {
     id: 'people',
-    title: 'العملاء والموردون',
+    titleKey: 'dashboard.section.people',
     icon: 'customers',
     hrefs: ['/customers', '/purchases'],
   },
   {
     id: 'records',
-    title: 'السجلات',
+    titleKey: 'dashboard.section.records',
     icon: 'reports',
     hrefs: ['/reports', '/audit', '/alerts', '/notifications'],
   },
@@ -90,7 +96,7 @@ export default function DashboardHome() {
     enabled: canAlerts,
   });
   const urgent = (summaryQuery.data?.critical ?? 0) + (summaryQuery.data?.danger ?? 0);
-  const normalizedQuery = query.trim().toLocaleLowerCase('ar');
+  const normalizedQuery = query.trim().toLocaleLowerCase(getLocale());
   const debouncedQuery = useDebouncedValue(query.trim(), 220);
   const currentTillQuery = useQuery({
     queryKey: ['current-till'],
@@ -192,7 +198,7 @@ export default function DashboardHome() {
           items: section.items.filter(
             (item) =>
               !normalizedQuery ||
-              t(item.labelKey).toLocaleLowerCase('ar').includes(normalizedQuery),
+              t(item.labelKey).toLocaleLowerCase(getLocale()).includes(normalizedQuery),
           ),
         }))
         .filter((section) => section.items.length > 0),
@@ -203,7 +209,7 @@ export default function DashboardHome() {
     if (!normalizedQuery) return [];
     const seen = new Set<string>();
     const navigationResults = visibleNavItems.flatMap((item) => {
-      const matches = t(item.labelKey).toLocaleLowerCase('ar').includes(normalizedQuery);
+      const matches = t(item.labelKey).toLocaleLowerCase(getLocale()).includes(normalizedQuery);
       if (!matches || seen.has(item.href)) return [];
       seen.add(item.href);
       return [
@@ -223,9 +229,11 @@ export default function DashboardHome() {
       {urgent > 0 && (
         <div className="pharma-alert-banner" role="status">
           <Icon name="alerts" size={16} />
-          <strong>تنبيهات عاجلة تحتاج انتباهك:</strong>
+          <strong>{t('dashboard.urgent_title')}</strong>
           <span>
-            يوجد {urgent} تنبيه{urgent === 1 ? '' : 'ات'} حرجة تحتاج إلى مراجعة
+            {urgent === 1
+              ? t('dashboard.urgent_one')
+              : t('dashboard.urgent_many', { count: urgent })}
           </span>
           <Link href="/alerts" aria-label={t('nav.alerts')}>
             <Icon name="eye" size={15} />
@@ -233,10 +241,10 @@ export default function DashboardHome() {
         </div>
       )}
 
-      <section className="pharma-welcome" aria-label="ملخص الصيدلية">
+      <section className="pharma-welcome" aria-label={t('dashboard.summary_label')}>
         <div className="pharma-pharmacy-name">
           <span className={`pharma-online-dot ${online ? '' : 'is-offline'}`} />
-          <strong>صيدلية النور</strong>
+          <strong>{t('dashboard.default_pharmacy')}</strong>
           <span className="pharma-separator">·</span>
           <span>{online ? t('shell.online') : t('shell.offline')}</span>
         </div>
@@ -246,8 +254,8 @@ export default function DashboardHome() {
               type="search"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="ابحث عن صنف، عميل، مورد، معاملة أو فاتورة"
-              aria-label="البحث الشامل في صفحات الصيدلية"
+              placeholder={t('dashboard.search_placeholder')}
+              aria-label={t('dashboard.search_label')}
               aria-controls="dashboard-search-results"
               aria-expanded={Boolean(query)}
             />
@@ -256,7 +264,7 @@ export default function DashboardHome() {
           {query && (
             <div id="dashboard-search-results" className="pharma-search-results" role="listbox">
               {dataSearchLoading ? (
-                <p className="pharma-search-empty">جارٍ البحث…</p>
+                <p className="pharma-search-empty">{t('dashboard.searching')}</p>
               ) : searchResults.length > 0 ? (
                 searchResults.map((item) => (
                   <button
@@ -274,7 +282,7 @@ export default function DashboardHome() {
                   </button>
                 ))
               ) : (
-                <p className="pharma-search-empty">لا توجد نتائج مطابقة</p>
+                <p className="pharma-search-empty">{t('dashboard.no_results')}</p>
               )}
             </div>
           )}
@@ -282,24 +290,25 @@ export default function DashboardHome() {
         <div className="pharma-account-strip">
           <span className="pharma-account-name">
             <span className="pharma-profile-dot" />
-            {user?.full_name || 'مستخدم PharmaOS'} ·{' '}
-            {user?.role ? t(`role.${user.role}`) : 'مستخدم النظام'}
+            {user?.full_name || t('dashboard.default_user')} ·{' '}
+            {user?.role ? t(`role.${user.role}`) : t('dashboard.default_role')}
           </span>
           {cashSessionQuery.data?.session && (
             <>
               <span className="pharma-account-divider" />
               <span>
-                رصيد الوردية الابتدائي{' '}
-                <strong>
-                  : {Number(cashSessionQuery.data.session.opening_float).toLocaleString('ar-EG')}{' '}
-                  ج.م
+                {t('dashboard.opening_float')}{' '}
+                <strong className="numeric">
+                  : {formatMoney(cashSessionQuery.data.session.opening_float, 'EGP')}
                 </strong>
               </span>
             </>
           )}
         </div>
         {query && (
-          <p className="pharma-search-hint">{searchResults.length} نتيجة في جميع القوائم</p>
+          <p className="pharma-search-hint">
+            {t('dashboard.search_results_count', { count: searchResults.length })}
+          </p>
         )}
       </section>
 
@@ -313,7 +322,7 @@ export default function DashboardHome() {
             aria-labelledby={`dashboard-${section.id}`}
           >
             <header className="pharma-panel-heading">
-              <h2 id={`dashboard-${section.id}`}>{section.title}</h2>
+              <h2 id={`dashboard-${section.id}`}>{t(section.titleKey)}</h2>
               <Icon name={section.icon} size={16} />
             </header>
             <div className="pharma-action-grid">
@@ -329,7 +338,7 @@ export default function DashboardHome() {
       </div>
 
       <footer className="pharma-footer">
-        PharmaOS <span>•</span> لوحة إدارة الصيدلية
+        PharmaOS <span>•</span> {t('dashboard.footer')}
       </footer>
     </div>
   );

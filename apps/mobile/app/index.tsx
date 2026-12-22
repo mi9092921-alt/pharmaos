@@ -23,7 +23,7 @@ const NAV: {
   { href: '/shortages', key: 'nav.shortages' },
   { href: '/notifications', key: 'nav.notifications' },
   { href: '/barcode', key: 'nav.barcode' },
-  { href: '/settings', key: 'الإعدادات' },
+  { href: '/settings', key: 'nav.settings' },
 ];
 
 export default function DashboardScreen() {
@@ -36,7 +36,7 @@ export default function DashboardScreen() {
           <View key={card.key} style={styles.row}>
             <Text style={styles.rowTitle}>{t(card.title_key)}</Text>
             <Text style={styles.rowValue}>
-              {String(card.value)} {card.unit === 'EGP' ? 'ج.م' : ''}
+              {String(card.value)} {card.unit === 'EGP' ? t('currency.egp') : ''}
             </Text>
           </View>
         ))}

@@ -97,4 +97,14 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
   // pharmacist reads, exactly like formatApiErrorMessage does, so the code
   // arrives as a variable and the namespace is the whole error registry.
   { file: 'app/(app)/setup/page.tsx', expr: 'key', namespace: 'errors.' },
+  {
+    file: 'app/(app)/page.tsx',
+    expr: 'section.titleKey',
+    namespace: 'dashboard.section.',
+  },
+  {
+    file: 'components/topbar.tsx',
+    expr: 'group.labelKey',
+    namespace: 'topbar.group.',
+  },
 ];

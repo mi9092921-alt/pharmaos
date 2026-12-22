@@ -245,7 +245,7 @@ function Rail() {
 
   return (
     <>
-      <aside className="pharma-rail" aria-label="اختصارات PharmaOS">
+      <aside className="pharma-rail" aria-label={t('rail.label')}>
         <div className="pharma-rail-actions">
           {items.map((item) => (
             <Link
@@ -259,7 +259,10 @@ function Rail() {
             >
               <Icon name={item.icon} size={17} />
               {badgeFor(item.href) > 0 && (
-                <span className="pharma-rail-badge" aria-label={`${badgeFor(item.href)} تنبيه`}>
+                <span
+                  className="pharma-rail-badge"
+                  aria-label={t('rail.alert_count', { count: badgeFor(item.href) })}
+                >
                   {badgeFor(item.href) > 99 ? '99+' : badgeFor(item.href)}
                 </span>
               )}
@@ -270,10 +273,10 @@ function Rail() {
         <button
           type="button"
           className="pharma-rail-button pharma-rail-customize"
-          aria-label="تخصيص الاختصارات"
+          aria-label={t('rail.customize')}
           aria-expanded={customizeOpen}
-          title="تخصيص الاختصارات"
-          data-tooltip="تخصيص الاختصارات"
+          title={t('rail.customize')}
+          data-tooltip={t('rail.customize')}
           onClick={() => setCustomizeOpen((open) => !open)}
         >
           <Icon name="plus" size={17} />
@@ -291,9 +294,9 @@ function Rail() {
       </aside>
 
       {customizeOpen && (
-        <div className="pharma-rail-customizer" role="dialog" aria-label="تخصيص الاختصارات">
+        <div className="pharma-rail-customizer" role="dialog" aria-label={t('rail.customize')}>
           <div className="pharma-rail-customizer-heading">
-            <strong>تخصيص الاختصارات</strong>
+            <strong>{t('rail.customize')}</strong>
             <button
               type="button"
               onClick={() => setCustomizeOpen(false)}
@@ -302,8 +305,8 @@ function Rail() {
               <Icon name="x" size={15} />
             </button>
           </div>
-          <p>اختر حتى {MAX_RAIL_ITEMS} اختصارات، ثم اسحبها لترتيبها أو استخدم الأسهم.</p>
-          <div className="pharma-rail-options" role="group" aria-label="الاختصارات المختارة">
+          <p>{t('rail.customize_hint', { max: MAX_RAIL_ITEMS })}</p>
+          <div className="pharma-rail-options" role="group" aria-label={t('rail.selected_label')}>
             {items.map((item, index) => (
               <div
                 key={item.href}
@@ -323,12 +326,12 @@ function Rail() {
                 <Icon name={item.icon} size={15} />
                 <span>{labelFor(item)}</span>
                 {isFixedRailHref(item.href) && (
-                  <small className="pharma-rail-fixed-label">ثابت</small>
+                  <small className="pharma-rail-fixed-label">{t('rail.fixed')}</small>
                 )}
                 <span className="pharma-rail-option-actions">
                   <button
                     type="button"
-                    aria-label={`نقل ${labelFor(item)} للأعلى`}
+                    aria-label={t('rail.move_up', { label: labelFor(item) })}
                     disabled={isFixedRailHref(item.href) || index === 0}
                     onClick={() => moveItem(item.href, -1)}
                   >
@@ -336,7 +339,7 @@ function Rail() {
                   </button>
                   <button
                     type="button"
-                    aria-label={`نقل ${labelFor(item)} للأسفل`}
+                    aria-label={t('rail.move_down', { label: labelFor(item) })}
                     disabled={isFixedRailHref(item.href) || index === items.length - 1}
                     onClick={() => moveItem(item.href, 1)}
                   >
@@ -360,11 +363,11 @@ function Rail() {
                 </label>
               ))}
             {items.length === 0 && availableItems.length === 0 && (
-              <p className="pharma-rail-empty">لا توجد اختصارات متاحة لهذا المستخدم.</p>
+              <p className="pharma-rail-empty">{t('rail.empty')}</p>
             )}
           </div>
           <button type="button" className="pharma-rail-reset" onClick={resetItems}>
-            إعادة الأزرار الافتراضية
+            {t('rail.reset')}
           </button>
         </div>
       )}

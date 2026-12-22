@@ -13,19 +13,39 @@ import { t } from '@/lib/i18n';
 import { NAV_ITEMS, type NavItem } from '@/lib/nav';
 
 const TOPBAR_GROUPS = [
-  { id: 'home', label: 'الرئيسية', hrefs: ['/'] },
-  { id: 'catalog', label: 'الأصناف', hrefs: ['/catalog', '/catalog/trust'] },
-  { id: 'sales', label: 'المبيعات', hrefs: ['/pos', '/returns', '/prescriptions', '/receivables'] },
-  { id: 'warehouse', label: 'المخازن', hrefs: ['/inventory', '/stocktake', '/shortages'] },
-  { id: 'customers', label: 'العملاء', hrefs: ['/customers'] },
-  { id: 'purchases', label: 'المشتريات', hrefs: ['/purchases'] },
-  { id: 'finance', label: 'الحسابات', hrefs: ['/finance', '/compliance', '/cashier'] },
-  { id: 'reports', label: 'التقارير', hrefs: ['/reports', '/system-health'] },
-  { id: 'records', label: 'السجلات', hrefs: ['/audit', '/alerts', '/notifications'] },
-  { id: 'staff', label: 'شؤون عاملين', hrefs: ['/users', '/roles', '/tills', '/devices'] },
+  { id: 'home', labelKey: 'topbar.group.home', hrefs: ['/'] },
+  { id: 'catalog', labelKey: 'topbar.group.catalog', hrefs: ['/catalog', '/catalog/trust'] },
+  {
+    id: 'sales',
+    labelKey: 'topbar.group.sales',
+    hrefs: ['/pos', '/returns', '/prescriptions', '/receivables'],
+  },
+  {
+    id: 'warehouse',
+    labelKey: 'topbar.group.warehouse',
+    hrefs: ['/inventory', '/stocktake', '/shortages'],
+  },
+  { id: 'customers', labelKey: 'topbar.group.customers', hrefs: ['/customers'] },
+  { id: 'purchases', labelKey: 'topbar.group.purchases', hrefs: ['/purchases'] },
+  {
+    id: 'finance',
+    labelKey: 'topbar.group.finance',
+    hrefs: ['/finance', '/compliance', '/cashier'],
+  },
+  { id: 'reports', labelKey: 'topbar.group.reports', hrefs: ['/reports', '/system-health'] },
+  {
+    id: 'records',
+    labelKey: 'topbar.group.records',
+    hrefs: ['/audit', '/alerts', '/notifications'],
+  },
+  {
+    id: 'staff',
+    labelKey: 'topbar.group.staff',
+    hrefs: ['/users', '/roles', '/tills', '/devices'],
+  },
   {
     id: 'app',
-    label: 'إدارة التطبيق',
+    labelKey: 'topbar.group.app',
     hrefs: ['/settings', '/settings/branch', '/setup', '/about'],
   },
 ] as const;
@@ -85,7 +105,10 @@ export function Topbar() {
   const user = useAuth((s) => s.user);
   const canNotifications = useAuth((s) => s.hasPermission('notifications.view'));
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const [menuPosition, setMenuPosition] = useState<{ top: number; right: number } | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{
+    top: number;
+    insetInlineStart: number;
+  } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const hasPermission = useAuth((s) => s.hasPermission);
@@ -129,9 +152,10 @@ export function Topbar() {
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
+    const isRtl = document.documentElement.dir === 'rtl';
     setMenuPosition({
       top: rect.bottom + 5,
-      right: Math.max(8, window.innerWidth - rect.right),
+      insetInlineStart: Math.max(8, isRtl ? window.innerWidth - rect.right : rect.left),
     });
     setOpenMenu(groupId);
   };
@@ -150,7 +174,7 @@ export function Topbar() {
         <Link href="/" className="pharma-topbar-brand" aria-label={t('app.name')}>
           <Image src="/brand/pharmaos-lockup.svg" alt="PharmaOS" width={136} height={32} priority />
         </Link>
-        <nav ref={menuRef} className="pharma-topbar-nav" aria-label="أقسام النظام">
+        <nav ref={menuRef} className="pharma-topbar-nav" aria-label={t('topbar.nav_label')}>
           {topbarGroups.map((group) => {
             const primaryItem = group.items[0];
             if (!primaryItem) return null;
@@ -168,7 +192,7 @@ export function Topbar() {
                     aria-expanded={openMenu === group.id}
                     onClick={(event) => toggleMenu(event, group.id)}
                   >
-                    <span>{group.label}</span>
+                    <span>{t(group.labelKey)}</span>
                     <span className="pharma-menu-chevron" aria-hidden="true">
                       ⌄
                     </span>
@@ -207,13 +231,12 @@ export function Topbar() {
                 href={primaryItem.href}
                 className={`pharma-topbar-link${active ? ' is-active' : ''}`}
               >
-                {group.label}
+                {t(group.labelKey)}
               </Link>
             );
           })}
         </nav>
         <NativeWindowControls />
-        <div className="pharma-window-controls"></div>
       </header>
     </>
   );
@@ -234,27 +257,27 @@ function NativeWindowControls() {
   };
 
   return (
-    <div className="pharma-native-controls" aria-label="أزرار نافذة PharmaOS">
+    <div className="pharma-native-controls" aria-label={t('window.controls_label')}>
       <button
         type="button"
-        title="تصغير النافذة"
-        aria-label="تصغير النافذة"
+        title={t('window.minimize')}
+        aria-label={t('window.minimize')}
         onClick={() => control('minimize')}
       >
         <span aria-hidden="true">—</span>
       </button>
       <button
         type="button"
-        title="تكبير أو استعادة النافذة"
-        aria-label="تكبير أو استعادة النافذة"
+        title={t('window.maximize')}
+        aria-label={t('window.maximize')}
         onClick={() => control('toggleMaximize')}
       >
         <span aria-hidden="true">□</span>
       </button>
       <button
         type="button"
-        title="إغلاق النافذة"
-        aria-label="إغلاق النافذة"
+        title={t('window.close')}
+        aria-label={t('window.close')}
         className="is-close"
         onClick={() => control('close')}
       >

@@ -300,7 +300,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
   background: var(--pharma-canvas);
   color: var(--pharma-ink);
   font-size: 13px;
-  direction: rtl;
 }
 
 .pharma-shell-content {
@@ -629,7 +628,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 4px;
   padding: 6px 0;
   background: #fff;
-  border-inline-start: 1px solid #e6e9ec;
+  border-inline-end: 1px solid #e6e9ec;
 }
 
 .pharma-rail-actions {
@@ -694,7 +693,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 .pharma-rail-button[data-tooltip]::after {
   position: absolute;
-  inset-inline-end: calc(100% + 9px);
+  inset-inline-start: calc(100% + 9px);
   top: 50%;
   z-index: 30;
   padding: 5px 8px;
@@ -704,7 +703,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   content: attr(data-tooltip);
   opacity: 0;
   pointer-events: none;
-  transform: translateY(-50%) translateX(4px);
+  transform: translateY(-50%) scale(0.96);
   white-space: nowrap;
   font-size: 10px;
   transition:
@@ -714,7 +713,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .pharma-rail-button[data-tooltip]:hover::after,
 .pharma-rail-button[data-tooltip]:focus-visible::after {
   opacity: 1;
-  transform: translateY(-50%) translateX(0);
+  transform: translateY(-50%) scale(1);
 }
 .pharma-rail-button:focus-visible,
 .pharma-topbar-icon:focus-visible,
@@ -731,7 +730,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: flex-end;
   gap: 3px;
   padding: 3px 4px 0;
-  direction: rtl;
   background: var(--pharma-canvas);
   border-bottom: 1px solid #d8e1ea;
 }
@@ -762,7 +760,8 @@ input[type='date']::-webkit-calendar-picker-indicator {
   max-width: 170px;
   align-items: center;
   gap: 6px;
-  padding: 0 8px 0 6px;
+  padding-inline: 8px 6px;
+  padding-block: 0;
   color: #748296;
   background: transparent;
   border: 1px solid transparent;
@@ -806,7 +805,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 .pharma-tab-label {
   flex: 1;
-  text-align: right;
+  text-align: start;
 }
 .pharma-tab-close {
   flex: none;
@@ -870,7 +869,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
   z-index: 60;
   min-width: 190px;
   padding: 5px;
-  direction: rtl;
   background: #fff;
   border: 1px solid #dbe4ec;
   border-radius: 8px;
@@ -906,7 +904,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 2px;
   margin-inline-start: 5px;
-  direction: ltr;
   -webkit-app-region: no-drag;
 }
 .pharma-native-controls button {
@@ -1040,7 +1037,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   flex: 1;
   order: 1;
   color: #444e58;
-  text-align: right;
+  text-align: start;
   background: transparent;
   border: 0;
   outline: 0;
@@ -1074,7 +1071,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 9px;
   padding: 9px 10px;
   color: #526579;
-  text-align: right;
+  text-align: start;
   background: transparent;
   border: 0;
   border-radius: 7px;
@@ -1102,7 +1099,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 10px;
-  text-align: right;
+  text-align: start;
 }
 .pharma-search-result:hover,
 .pharma-search-result:focus-visible {
@@ -1125,7 +1122,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
   z-index: 90;
   width: min(300px, calc(100vw - 70px));
   padding: 12px;
-  direction: rtl;
   background: #fff;
   border: 1px solid #dbe4ec;
   border-radius: 10px;
@@ -1364,8 +1360,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
     justify-content: flex-start;
   }
   .pharma-main {
-    padding-right: 15px !important;
-    padding-left: 15px !important;
+    padding-inline: 15px !important;
   }
 }
 
@@ -1411,7 +1406,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   }
   .pharma-tabs-shell {
     height: 36px;
-    padding-right: 3px;
+    padding-inline-start: 3px;
     gap: 1px;
   }
   .pharma-tab {
@@ -1473,8 +1468,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
     width: 30px;
   }
   .pharma-main {
-    padding-right: 8px !important;
-    padding-left: 8px !important;
+    padding-inline: 8px !important;
   }
   .pharma-action-grid {
     gap: 5px;

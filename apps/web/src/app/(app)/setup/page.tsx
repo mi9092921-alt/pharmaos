@@ -36,6 +36,7 @@ import {
   type WorkbookImportJob,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { listSeparator } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { SETUP_STEP_KEYS, stepForNextAction, stepIndex } from '@/lib/setup-steps';
 import { toast } from '@/lib/toast-store';
@@ -233,7 +234,7 @@ export default function SetupPage() {
       if (open.length > 0) {
         toast.error(
           t('setup.ready.not_yet', {
-            items: open.map((check) => t(`setup.check.${check.key}`)).join('، '),
+            items: open.map((check) => t(`setup.check.${check.key}`)).join(listSeparator()),
           }),
         );
         return;

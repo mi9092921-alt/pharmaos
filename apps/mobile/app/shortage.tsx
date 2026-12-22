@@ -26,7 +26,7 @@ export default function ShortageScreen() {
         renderItem={({ item }) => (
           <Row
             title={item.name}
-            value={item.price ? `${item.stock} · ${item.price} ج.م` : item.stock}
+            value={item.price ? `${item.stock} · ${item.price} ${t('currency.egp')}` : item.stock}
           />
         )}
       />

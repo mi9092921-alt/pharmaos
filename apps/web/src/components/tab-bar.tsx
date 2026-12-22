@@ -281,7 +281,10 @@ export function TabBar() {
         <div
           className="pharma-tabs-context-menu"
           role="menu"
-          style={{ top: tabMenu.y, left: tabMenu.x }}
+          style={{
+            top: Math.max(8, Math.min(tabMenu.y, window.innerHeight - 130)),
+            left: Math.max(8, Math.min(tabMenu.x, window.innerWidth - 200)),
+          }}
           onPointerDown={(event) => event.stopPropagation()}
         >
           <button
@@ -292,17 +295,17 @@ export function TabBar() {
               closeTab(tabMenu.href);
             }}
           >
-            إغلاق التاب
+            {t('tabs.close_tab')}
           </button>
           <button
             type="button"
             role="menuitem"
             onClick={() => requestBulkClose({ kind: 'others', href: tabMenu.href })}
           >
-            إغلاق التابات الأخرى
+            {t('tabs.close_others')}
           </button>
           <button type="button" role="menuitem" onClick={() => requestBulkClose({ kind: 'all' })}>
-            إغلاق الكل
+            {t('tabs.close_all')}
           </button>
         </div>
       )}

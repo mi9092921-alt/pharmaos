@@ -60,18 +60,18 @@ function Foundation() {
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat
           label={t('design.success')}
-          value="١٢٨"
+          value="128"
           detail={<Ltr>128 units</Ltr>}
           tone="success"
         />
         <Stat
           label={t('design.warning')}
-          value="٠٧"
+          value="07"
           detail={<Ltr>07 batches</Ltr>}
           tone="warning"
         />
-        <Stat label={t('design.danger')} value="٠٣" detail={<Ltr>03 batches</Ltr>} tone="danger" />
-        <Stat label="Info" value="٩٩٫٥٪" detail={<Ltr>99.5% uptime</Ltr>} tone="info" />
+        <Stat label={t('design.danger')} value="03" detail={<Ltr>03 batches</Ltr>} tone="danger" />
+        <Stat label={t('design.info')} value="99.5%" detail={<Ltr>99.5% uptime</Ltr>} tone="info" />
       </section>
       <Card>
         <CardHeader>
@@ -106,16 +106,17 @@ function Foundation() {
       <Card>
         <CardContent className="grid gap-4 md:grid-cols-2">
           <div>
-            <h2 className="text-sm font-bold text-text">RTL text + numeric isolation</h2>
+            <h2 className="text-sm font-bold text-text">{t('design.bidi_title')}</h2>
             <p className="mt-2 text-sm text-muted-text">
-              إجمالي المبيعات <Ltr>EGP 12,450.75</Ltr> بتاريخ <Ltr>2026-12-20</Ltr>
+              {t('design.bidi_sample')} <Ltr>EGP 12,450.75</Ltr> {t('design.bidi_date')}{' '}
+              <Ltr>2026-12-20</Ltr>
             </p>
           </div>
           <div
             dir="ltr"
             className="rounded-[var(--radius-md)] bg-surface p-3 text-sm text-muted-text"
           >
-            Latin labels stay readable inside Arabic layouts without leaking bidi order.
+            {t('design.ltr_sample')}
           </div>
         </CardContent>
       </Card>
@@ -138,9 +139,13 @@ function Components() {
             <Badge tone="warning">{t('design.warning')}</Badge>
             <Badge tone="danger">{t('design.danger')}</Badge>
           </div>
-          <SearchField placeholder={t('design.search')} aria-label={t('design.search')} />
-          <Field label="اسم الصنف" hint="هذا الحقل يقبل العربية واللاتينية" required>
-            <Input placeholder="مثال: Paracetamol" />
+          <SearchField
+            placeholder={t('design.search')}
+            aria-label={t('design.search')}
+            clearLabel={t('common.clear_search')}
+          />
+          <Field label={t('design.item_name_label')} hint={t('design.item_name_hint')} required>
+            <Input placeholder={t('design.item_name_placeholder')} />
           </Field>
         </CardContent>
       </Card>
