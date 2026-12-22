@@ -45,25 +45,13 @@ import {
   supplierPerformanceExportUrl,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { localDateIso } from '@/lib/format';
 import { t } from '@/lib/i18n';
 
 // tidy up trailing zeros on the wire values (they arrive as e.g. "120.000")
 function fmt(n: string): string {
   const num = Number(n);
   return Number.isFinite(num) ? String(num) : n;
-}
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function supplierTodayIso(): string {
-  // Supplier order_date is a local business date. Keep this correction scoped
-  // to the affected report until the other report filters are reviewed.
-  const today = new Date();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  return `${today.getFullYear()}-${month}-${day}`;
 }
 
 const STOCK_STATUS_TONE: Record<StockLevelStatus, 'success' | 'warning' | 'danger'> = {
@@ -227,8 +215,8 @@ function KpiCard({ label, value, tone }: { label: string; value: string; tone?: 
 // ------------------------------ sales (P3-M1) ------------------------------
 
 function SalesTab({ branchId, canExport }: { branchId: string; canExport: boolean }) {
-  const [dateFrom, setDateFrom] = useState(todayIso());
-  const [dateTo, setDateTo] = useState(todayIso());
+  const [dateFrom, setDateFrom] = useState(localDateIso());
+  const [dateTo, setDateTo] = useState(localDateIso());
   const [granularity, setGranularity] = useState<'day' | 'week' | 'month' | 'year'>('day');
 
   const reportQuery = useQuery({
@@ -424,8 +412,8 @@ function MethodTable({ rows }: { rows: { method: string; count: number; total: s
 // ------------------------------ profit & loss (P3-M4) ------------------------------
 
 function ProfitTab({ branchId, canExport }: { branchId: string; canExport: boolean }) {
-  const [dateFrom, setDateFrom] = useState(todayIso());
-  const [dateTo, setDateTo] = useState(todayIso());
+  const [dateFrom, setDateFrom] = useState(localDateIso());
+  const [dateTo, setDateTo] = useState(localDateIso());
   const [granularity, setGranularity] = useState<'day' | 'week' | 'month' | 'year'>('day');
 
   const reportQuery = useQuery({
@@ -671,8 +659,8 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
 // ------------------------------ suppliers (P3-M5) ------------------------------
 
 function SuppliersTab({ branchId, canExport }: { branchId: string; canExport: boolean }) {
-  const [dateFrom, setDateFrom] = useState(supplierTodayIso());
-  const [dateTo, setDateTo] = useState(supplierTodayIso());
+  const [dateFrom, setDateFrom] = useState(localDateIso());
+  const [dateTo, setDateTo] = useState(localDateIso());
   const reportQuery = useQuery({
     queryKey: ['supplier-performance-report', branchId, dateFrom, dateTo],
     queryFn: () => getSupplierPerformanceReport({ branchId, dateFrom, dateTo }),
@@ -831,8 +819,8 @@ function SuppliersReportBody({ data }: { data: SupplierPerformanceReport }) {
 // ------------------------------ customers (P3-M5) ------------------------------
 
 function CustomersTab({ branchId, canExport }: { branchId: string; canExport: boolean }) {
-  const [dateFrom, setDateFrom] = useState(todayIso());
-  const [dateTo, setDateTo] = useState(todayIso());
+  const [dateFrom, setDateFrom] = useState(localDateIso());
+  const [dateTo, setDateTo] = useState(localDateIso());
   const reportQuery = useQuery({
     queryKey: ['customer-analytics-report', branchId, dateFrom, dateTo],
     queryFn: () => getCustomerAnalyticsReport({ branchId, dateFrom, dateTo, topLimit: 20 }),
@@ -1162,8 +1150,8 @@ function ValuationSubTab({ branchId }: { branchId: string }) {
 }
 
 function MovementSubTab({ branchId }: { branchId: string }) {
-  const [dateFrom, setDateFrom] = useState(todayIso());
-  const [dateTo, setDateTo] = useState(todayIso());
+  const [dateFrom, setDateFrom] = useState(localDateIso());
+  const [dateTo, setDateTo] = useState(localDateIso());
   const query = useQuery({
     queryKey: ['movement-report', branchId, dateFrom, dateTo],
     queryFn: () => getMovementReport({ branchId, dateFrom, dateTo }),
@@ -1267,8 +1255,8 @@ function ExpiryWasteSubTab({
   branchId: string;
   canFinancial: boolean;
 }) {
-  const [dateFrom, setDateFrom] = useState(todayIso());
-  const [dateTo, setDateTo] = useState(todayIso());
+  const [dateFrom, setDateFrom] = useState(localDateIso());
+  const [dateTo, setDateTo] = useState(localDateIso());
   const query = useQuery({
     queryKey: ['expiry-waste-report', branchId, dateFrom, dateTo],
     queryFn: () => getExpiryWasteReport({ branchId, dateFrom, dateTo }),

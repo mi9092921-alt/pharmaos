@@ -62,7 +62,14 @@ import { clearSaleIdempotencyKey, saleIdempotencyKey } from '@/lib/sale-idempote
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
-import { posWorkspaceHref, readPosWorkspace, writePosWorkspace } from '@/lib/pos-workspace';
+import {
+  clearPosDraft,
+  markPosDraftSold,
+  onPosDraftSold,
+  posWorkspaceHref,
+  readPosDraft,
+  writePosDraft,
+} from '@/lib/pos-workspace';
 import { useTabsStore } from '@/lib/tabs-store';
 
 const errCode = (e: unknown) => (e instanceof ApiRequestError ? e.code : 'E-SYS-001');
@@ -205,8 +212,10 @@ function PosWorkspace({ workspace }: { workspace: string }) {
   const qc = useQueryClient();
   const scanRef = useRef<HTMLInputElement>(null);
 
-  const [branchId, setBranchId] = useState('');
-  const [cart, setCart] = useState<CartLine[]>(() => readPosWorkspace<CartLine>(workspace));
+  const [draft] = useState(() => readPosDraft<CartLine, CustomerSummary, ParkedSale>(workspace));
+  const soldHere = useRef(false);
+  const [branchId, setBranchId] = useState(draft.branchId);
+  const [cart, setCart] = useState<CartLine[]>(draft.lines);
   const [sel, setSel] = useState(0);
   const [scanVal, setScanVal] = useState('');
   const [askOpen, setAskOpen] = useState(false);
@@ -216,17 +225,17 @@ function PosWorkspace({ workspace }: { workspace: string }) {
   const searchSeq = useRef(0);
   const [payOpen, setPayOpen] = useState(false);
   const [rxPickerFor, setRxPickerFor] = useState<number | null>(null);
-  const [customer, setCustomer] = useState<CustomerSummary | null>(null);
-  const [redeemPoints, setRedeemPoints] = useState(0);
+  const [customer, setCustomer] = useState<CustomerSummary | null>(draft.customer);
+  const [redeemPoints, setRedeemPoints] = useState(draft.redeemPoints);
   // WAVE 2 / D-05: manual % discount. The approval token (if a manager approved) is
   // bound to this exact percent, so editing the percent drops it.
-  const [discountPct, setDiscountPct] = useState('');
+  const [discountPct, setDiscountPct] = useState(draft.discountPct);
   const [discountApproval, setDiscountApproval] = useState<{
     token: string;
     percent: string;
     by: string;
   } | null>(null);
-  const [posSerials, setPosSerials] = useState<string[]>([]);
+  const [posSerials, setPosSerials] = useState<string[]>(draft.serials);
   const [serialScan, setSerialScan] = useState('');
   const [done, setDone] = useState<DoneInfo | null>(null);
   const [printState, setPrintState] = useState<PrintState>('idle');
@@ -242,13 +251,37 @@ function PosWorkspace({ workspace }: { workspace: string }) {
   const [parkedOpen, setParkedOpen] = useState(false);
   // The parked cart this POS is currently working on. It stays `parked` on the
   // server until the sale completes, so an abandoned cart never disappears.
-  const [resumedFrom, setResumedFrom] = useState<ParkedSale | null>(null);
+  const [resumedFrom, setResumedFrom] = useState<ParkedSale | null>(draft.resumedFrom);
 
   useEffect(() => {
     ensureTab(workspaceHref);
-    writePosWorkspace(workspace, cart);
-    setTabDirty(workspaceHref, cart.length > 0);
-  }, [cart, ensureTab, setTabDirty, workspace, workspaceHref]);
+    // A completed sale stays on screen until "new sale"; it is no longer a draft.
+    if (done) clearPosDraft(workspace);
+    else
+      writePosDraft(workspace, {
+        lines: cart,
+        branchId,
+        customer,
+        redeemPoints,
+        discountPct,
+        serials: posSerials,
+        resumedFrom,
+      });
+    setTabDirty(workspaceHref, !done && cart.length > 0);
+  }, [
+    branchId,
+    cart,
+    customer,
+    discountPct,
+    done,
+    ensureTab,
+    posSerials,
+    redeemPoints,
+    resumedFrom,
+    setTabDirty,
+    workspace,
+    workspaceHref,
+  ]);
 
   useEffect(() => {
     if (!branchId || cart.length === 0) return;
@@ -283,7 +316,13 @@ function PosWorkspace({ workspace }: { workspace: string }) {
   const branches = branchesQuery.data ?? [];
   useEffect(() => {
     const first = branches[0];
-    if (!branchId && first) setBranchId(first.id);
+    if (!first || branches.some((b) => b.id === branchId)) return;
+    // The saved branch is gone or no longer ours: its cart cannot move to another.
+    if (branchId) {
+      setCart([]);
+      setResumedFrom(null);
+    }
+    setBranchId(first.id);
   }, [branches, branchId]);
   const currency = branches.find((b) => b.id === branchId)?.currency_code ?? 'EGP';
 
@@ -699,6 +738,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
   };
 
   const newSale = () => {
+    soldHere.current = false;
     setCart([]);
     setSel(0);
     setDone(null);
@@ -717,6 +757,19 @@ function PosWorkspace({ workspace }: { workspace: string }) {
     setResults(null);
     focusScan();
   };
+
+  // This workspace's sale finished while a previous mount of the tab was paying.
+  const resetRef = useRef(newSale);
+  resetRef.current = newSale;
+  useEffect(
+    () =>
+      onPosDraftSold(workspace, (number) => {
+        if (soldHere.current) return;
+        resetRef.current();
+        toast.success(t('pos.sold_while_away', { number }));
+      }),
+    [workspace],
+  );
 
   // ---------------- receipt printing (M9) ----------------
 
@@ -1441,7 +1494,12 @@ function PosWorkspace({ workspace }: { workspace: string }) {
             setPayOpen(false);
             focusScan();
           }}
+          workspace={workspace}
           onDone={(info) => {
+            // Runs even if this tab was left while the sale was in flight.
+            soldHere.current = true;
+            markPosDraftSold(workspace, info.invoiceNumber);
+            setTabDirty(workspaceHref, false);
             setPayOpen(false);
             setDone(info);
             setStockByMed({});
@@ -1872,6 +1930,7 @@ function CustomerPicker({
 // ------------------------------ payment modal ------------------------------
 
 function PaymentModal({
+  workspace,
   branchId,
   cart,
   clientTotal,
@@ -1887,6 +1946,7 @@ function PaymentModal({
   onDone,
   onStockError,
 }: {
+  workspace: string;
   branchId: string;
   cart: CartLine[];
   clientTotal: number;
@@ -1977,10 +2037,10 @@ function PaymentModal({
       };
       // WAVE 1 (R-04): same sale re-submitted (timeout / double click) reuses the key,
       // so the server returns the invoice it already created instead of a duplicate.
-      return createPosSale({ ...sale, idempotency_key: saleIdempotencyKey(sale) });
+      return createPosSale({ ...sale, idempotency_key: saleIdempotencyKey(workspace, sale) });
     },
     onSuccess: (result: PosSaleResult) => {
-      clearSaleIdempotencyKey();
+      clearSaleIdempotencyKey(workspace);
       // Server change_amount is authoritative (M10); fall back to local math.
       const change =
         method === 'cash'

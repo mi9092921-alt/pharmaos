@@ -36,7 +36,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDate, formatMoney, localDateIso } from '@/lib/format';
 import { toast } from '@/lib/toast-store';
 
 const errCode = (e: unknown) => (e instanceof ApiRequestError ? e.code : 'E-SYS-001');
@@ -351,9 +351,7 @@ function ExpenseFormModal({
     isNew ? (categories[0]?.id ?? '') : target.expense_category_id,
   );
   const [amount, setAmount] = useState(isNew ? '' : target.amount);
-  const [date, setDate] = useState(
-    isNew ? new Date().toISOString().slice(0, 10) : target.expense_date,
-  );
+  const [date, setDate] = useState(isNew ? localDateIso() : target.expense_date);
   const [description, setDescription] = useState(isNew ? '' : (target.description ?? ''));
   const [method, setMethod] = useState<ExpensePaymentMethod>(
     isNew ? 'cash' : target.payment_method,

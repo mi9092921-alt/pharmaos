@@ -63,6 +63,10 @@ for (const dir of sourceDirs) {
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      // The UTC day is yesterday in Egypt for the first hours after midnight.
+      if (/toISOString\(\)\s*\.(?:slice\(0,\s*10\)|split\(['"]T['"]\))/.test(line)) {
+        problems.push(`${r}:${i + 1}: Use localDateIso() from @/lib/format for calendar dates`);
+      }
       LOCALE_CALL_RE.lastIndex = 0;
       if (!LOCALE_CALL_RE.test(line)) continue;
 

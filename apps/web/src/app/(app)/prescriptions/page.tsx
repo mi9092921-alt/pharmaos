@@ -37,6 +37,7 @@ import {
   updatePrescription,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { localDateIso } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
 
@@ -249,7 +250,7 @@ function CreatePrescriptionModal({
 }) {
   const [doctorName, setDoctorName] = useState('');
   const [doctorLicense, setDoctorLicense] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localDateIso());
   const [notes, setNotes] = useState('');
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [customerLabel, setCustomerLabel] = useState('');
