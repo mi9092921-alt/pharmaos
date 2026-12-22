@@ -1201,6 +1201,7 @@ function ReceiveModal({
                     href="/catalog"
                     className="mt-1.5 inline-block font-semibold text-primary-600 hover:underline"
                     target="_blank"
+                    rel="noopener noreferrer"
                   >
                     + {t('catalog.add')}
                   </Link>
