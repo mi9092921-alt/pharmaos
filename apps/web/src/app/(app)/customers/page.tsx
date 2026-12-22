@@ -139,7 +139,9 @@ export default function CustomersPage() {
         </CardContent>
       </Card>
 
-      {form && <CustomerFormModal target={form} canViewPii={canViewPii} onClose={() => setForm(null)} />}
+      {form && (
+        <CustomerFormModal target={form} canViewPii={canViewPii} onClose={() => setForm(null)} />
+      )}
       {detailId && (
         <CustomerDetailModal
           customerId={detailId}
