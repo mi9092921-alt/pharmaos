@@ -5,41 +5,106 @@
 @source '../../../../packages/ui';
 
 /*
- * PharmaOS Design System — fixed decisions from CLAUDE.md
- * (Pharmacy Professional Theme). RTL-first; numbers always tabular.
+ * PharmaOS Design System — single source of truth for light, dark, and accent
+ * themes. Components MUST consume semantic tokens (never raw hex/rgb/hsl or
+ * Tailwind palette literals). Guarded by `scripts/check-theme-colors.mjs`.
  */
 :root {
-  /* Primary — Pharmacy Blue */
+  color-scheme: light;
+
+  /* Primary — Pharmacy Blue (default accent) */
   --primary-50: #eff6ff;
+  --primary-100: #dbeafe;
+  --primary-200: #bfdbfe;
   --primary-500: #2563eb;
   --primary-600: #1d4ed8;
   --primary-700: #1e40af;
+  --primary-foreground: #ffffff;
 
-  /* Success — Stock Available */
+  /* Semantic status — light */
   --success: #16a34a;
+  --success-soft: #f0fdf4;
+  --success-soft-strong: #dcfce7;
+  --success-border: #bbf7d0;
+  --success-text: #14532d;
 
-  /* Warning — Low Stock / Expiry Soon */
   --warning: #d97706;
+  --warning-soft: #fffbeb;
+  --warning-soft-strong: #fef3c7;
+  --warning-border: #fde68a;
+  --warning-text: #78350f;
 
-  /* Danger — Out of Stock / Expired */
   --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --danger-soft-strong: #fee2e2;
+  --danger-border: #fecaca;
+  --danger-text: #7f1d1d;
+  --danger-foreground: #ffffff;
+
   --info: #0284c7;
+  --info-soft: #f0f9ff;
+  --info-border: #bae6fd;
+  --info-text: #0c4a6e;
+
   --focus: #2563eb;
 
-  /* Semantic surfaces — components consume these names, not raw colours. */
+  /* Neutral surfaces & typography — light */
   --background: #f1f5f9;
-  --surface-elevated: #ffffff;
-  --text: #0f172a;
-  --muted-text: #64748b;
-  --disabled: #94a3b8;
-  --success-soft: #f0fdf4;
-  --warning-soft: #fffbeb;
-  --danger-soft: #fef2f2;
-  --info-soft: #f0f9ff;
-
-  /* Neutral */
   --surface: #f8fafc;
+  --surface-elevated: #ffffff;
+  --surface-subtle: #f1f5f9;
+  --surface-muted: #e2e8f0;
+  --surface-inverse: #0f172a;
   --border: #e2e8f0;
+  --border-subtle: #f1f5f9;
+  --border-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --muted-text: #64748b;
+  --text-subtle: #94a3b8;
+  --text-inverse: #f8fafc;
+  --disabled: #94a3b8;
+
+  /* Special surfaces */
+  --overlay: rgb(15 23 42 / 45%);
+  --code-surface: #0f172a;
+  --code-text: #6ee7b7;
+  --print-bg: #ffffff;
+  --print-ink: #000000;
+  --print-border: #1e293b;
+
+  /* Accent swatch previews (settings UI) */
+  --accent-swatch-blue: #2563eb;
+  --accent-swatch-teal: #0f766e;
+  --accent-swatch-violet: #7c3aed;
+  --accent-swatch-amber: #b45309;
+
+  /* Shell chrome tokens — light */
+  --pharma-canvas: #f2f6fb;
+  --pharma-surface: #fbfdff;
+  --pharma-rail-bg: #ffffff;
+  --pharma-ink: #263446;
+  --pharma-ink-secondary: #526579;
+  --pharma-ink-muted: #647386;
+  --pharma-ink-subtle: #88939d;
+  --pharma-line: #dbe3ec;
+  --pharma-line-soft: #e6edf3;
+  --pharma-line-strong: #cbd5e1;
+  --pharma-hover: #e9eff5;
+  --pharma-blue: #eff6ff;
+  --pharma-blue-line: #bfdbfe;
+  --pharma-blue-ink: #2f668d;
+  --pharma-tooltip-bg: #2e4053;
+  --pharma-tooltip-ink: #ffffff;
+  --pharma-online: #41a47f;
+  --pharma-alert-bg: #fff4f1;
+  --pharma-alert-border: #f0d6d0;
+  --pharma-alert-ink: #925b55;
+  --pharma-shadow-xs: 0 1px 4px rgb(34 62 88 / 4%);
+  --pharma-shadow-sm: 0 2px 7px rgb(44 71 98 / 4%);
+  --pharma-shadow-md: 0 12px 28px rgb(39 63 86 / 14%);
+  --pharma-shadow-lg: 0 14px 34px rgb(39 63 86 / 18%);
+  --pharma-focus-ring: rgb(37 99 235 / 14%);
 
   /* Typography — self-hosted Fontsource variable fonts (offline-first) */
   --font-arabic: 'Cairo Variable', 'IBM Plex Arabic', sans-serif;
@@ -50,62 +115,224 @@
   --radius-md: 10px;
   --radius-lg: 14px;
 
-  /* Control heights — single source of truth for every button & field.
-     sm 36px: dense contexts only (table rows/actions — wave UX-1 floor).
-     md 44px: default buttons and single-line fields (aligned in one row).
-     lg 48px: page-level primary actions (login submit, modal primary).
-     Components reference these via h-[var(--control-h-*)] — never hardcode. */
+  /* Control heights — single source of truth for every button & field. */
   --control-h-sm: 2.25rem;
   --control-h-md: 2.75rem;
   --control-h-lg: 3rem;
 }
 
-/* Dark mode is opt-in on the document so the preference can persist locally
-   without changing the server/API contract. */
+/* Dark mode — opt-in via data-theme="dark" on <html>. */
 html[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Primary — Pharmacy Blue (dark) */
   --primary-50: #172554;
+  --primary-100: #1e3a8a;
+  --primary-200: #1d4ed8;
   --primary-500: #60a5fa;
-  --primary-600: #3b82f6;
+  --primary-600: #2563eb;
   --primary-700: #93c5fd;
+  --primary-foreground: #ffffff;
+
+  /* Semantic status — dark */
   --success: #4ade80;
+  --success-soft: #052e16;
+  --success-soft-strong: #14532d;
+  --success-border: #166534;
+  --success-text: #bbf7d0;
+
   --warning: #fbbf24;
+  --warning-soft: #451a03;
+  --warning-soft-strong: #78350f;
+  --warning-border: #92400e;
+  --warning-text: #fde68a;
+
   --danger: #f87171;
+  --danger-soft: #450a0a;
+  --danger-soft-strong: #7f1d1d;
+  --danger-border: #991b1b;
+  --danger-text: #fecaca;
+  --danger-foreground: #ffffff;
+
   --info: #38bdf8;
+  --info-soft: #082f49;
+  --info-border: #075985;
+  --info-text: #bae6fd;
+
   --focus: #60a5fa;
-  --background: #0f172a;
+
+  /* Neutral surfaces & typography — dark */
+  --background: #0b1120;
   --surface: #111827;
   --surface-elevated: #1e293b;
+  --surface-subtle: #162033;
+  --surface-muted: #273449;
+  --surface-inverse: #f1f5f9;
   --border: #334155;
+  --border-subtle: #1e293b;
+  --border-strong: #475569;
   --text: #f8fafc;
+  --text-secondary: #cbd5e1;
   --muted-text: #94a3b8;
+  --text-subtle: #64748b;
+  --text-inverse: #0f172a;
   --disabled: #64748b;
-  --success-soft: #052e16;
-  --warning-soft: #451a03;
-  --danger-soft: #450a0a;
-  --info-soft: #082f49;
+
+  /* Special surfaces */
+  --overlay: rgb(2 6 23 / 68%);
+  --code-surface: #020617;
+  --code-text: #6ee7b7;
+
+  /* Shell chrome tokens — dark */
+  --pharma-canvas: #0b1120;
+  --pharma-surface: #111827;
+  --pharma-rail-bg: #111827;
+  --pharma-ink: #f1f5f9;
+  --pharma-ink-secondary: #cbd5e1;
+  --pharma-ink-muted: #94a3b8;
+  --pharma-ink-subtle: #64748b;
+  --pharma-line: #293548;
+  --pharma-line-soft: #1e293b;
+  --pharma-line-strong: #475569;
+  --pharma-hover: #1e293b;
+  --pharma-blue: var(--primary-50);
+  --pharma-blue-line: var(--primary-200);
+  --pharma-blue-ink: var(--primary-700);
+  --pharma-tooltip-bg: #0f172a;
+  --pharma-tooltip-ink: #f8fafc;
+  --pharma-online: #34d399;
+  --pharma-alert-bg: #3b1214;
+  --pharma-alert-border: #7f1d1d;
+  --pharma-alert-ink: #fecaca;
+  --pharma-shadow-xs: 0 1px 4px rgb(0 0 0 / 28%);
+  --pharma-shadow-sm: 0 2px 10px rgb(0 0 0 / 32%);
+  --pharma-shadow-md: 0 12px 28px rgb(0 0 0 / 48%);
+  --pharma-shadow-lg: 0 16px 36px rgb(0 0 0 / 56%);
+  --pharma-focus-ring: color-mix(in srgb, var(--primary-500) 26%, transparent);
+}
+
+/* Accent themes — pure CSS so dark mode variants always stay consistent. */
+html[data-accent='teal'] {
+  --primary-50: #f0fdfa;
+  --primary-100: #ccfbf1;
+  --primary-200: #99f6e4;
+  --primary-500: #0f766e;
+  --primary-600: #0d9488;
+  --primary-700: #115e59;
+  --focus: #0f766e;
+}
+html[data-theme='dark'][data-accent='teal'] {
+  --primary-50: #042f2e;
+  --primary-100: #134e4a;
+  --primary-200: #115e59;
+  --primary-500: #2dd4bf;
+  --primary-600: #0f766e;
+  --primary-700: #5eead4;
+  --focus: #2dd4bf;
+}
+
+html[data-accent='violet'] {
+  --primary-50: #f5f3ff;
+  --primary-100: #ede9fe;
+  --primary-200: #ddd6fe;
+  --primary-500: #7c3aed;
+  --primary-600: #6d28d9;
+  --primary-700: #5b21b6;
+  --focus: #7c3aed;
+}
+html[data-theme='dark'][data-accent='violet'] {
+  --primary-50: #2e1065;
+  --primary-100: #4c1d95;
+  --primary-200: #5b21b6;
+  --primary-500: #a78bfa;
+  --primary-600: #7c3aed;
+  --primary-700: #c4b5fd;
+  --focus: #a78bfa;
+}
+
+html[data-accent='amber'] {
+  --primary-50: #fffbeb;
+  --primary-100: #fef3c7;
+  --primary-200: #fde68a;
+  --primary-500: #d97706;
+  --primary-600: #b45309;
+  --primary-700: #92400e;
+  --focus: #d97706;
+}
+html[data-theme='dark'][data-accent='amber'] {
+  --primary-50: #451a03;
+  --primary-100: #78350f;
+  --primary-200: #92400e;
+  --primary-500: #fbbf24;
+  --primary-600: #b45309;
+  --primary-700: #fcd34d;
+  --focus: #fbbf24;
+}
+
+/* Settings accent preview dots */
+.accent-swatch[data-accent-swatch='blue'] {
+  background-color: var(--accent-swatch-blue);
+}
+.accent-swatch[data-accent-swatch='teal'] {
+  background-color: var(--accent-swatch-teal);
+}
+.accent-swatch[data-accent-swatch='violet'] {
+  background-color: var(--accent-swatch-violet);
+}
+.accent-swatch[data-accent-swatch='amber'] {
+  background-color: var(--accent-swatch-amber);
 }
 
 @theme inline {
   --color-primary-50: var(--primary-50);
+  --color-primary-100: var(--primary-100);
+  --color-primary-200: var(--primary-200);
   --color-primary-500: var(--primary-500);
   --color-primary-600: var(--primary-600);
   --color-primary-700: var(--primary-700);
+  --color-primary-foreground: var(--primary-foreground);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-soft-strong: var(--success-soft-strong);
+  --color-success-border: var(--success-border);
+  --color-success-text: var(--success-text);
   --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-soft-strong: var(--warning-soft-strong);
+  --color-warning-border: var(--warning-border);
+  --color-warning-text: var(--warning-text);
   --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-soft-strong: var(--danger-soft-strong);
+  --color-danger-border: var(--danger-border);
+  --color-danger-text: var(--danger-text);
+  --color-danger-foreground: var(--danger-foreground);
   --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-border: var(--info-border);
+  --color-info-text: var(--info-text);
   --color-focus: var(--focus);
   --color-background: var(--background);
   --color-surface: var(--surface);
   --color-surface-elevated: var(--surface-elevated);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-inverse: var(--surface-inverse);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
   --color-text: var(--text);
+  --color-text-secondary: var(--text-secondary);
   --color-muted-text: var(--muted-text);
+  --color-text-subtle: var(--text-subtle);
+  --color-text-inverse: var(--text-inverse);
   --color-disabled: var(--disabled);
-  --color-success-soft: var(--success-soft);
-  --color-warning-soft: var(--warning-soft);
-  --color-danger-soft: var(--danger-soft);
-  --color-info-soft: var(--info-soft);
+  --color-overlay: var(--overlay);
+  --color-code-surface: var(--code-surface);
+  --color-code-text: var(--code-text);
+  --color-print-bg: var(--print-bg);
+  --color-print-ink: var(--print-ink);
+  --color-print-border: var(--print-border);
   --font-arabic: var(--font-arabic);
   --font-numbers: var(--font-numbers);
   --radius-sm: var(--radius-sm);
@@ -130,55 +357,7 @@ body {
     color 160ms ease;
 }
 
-/* Explicit utility aliases keep legacy pages visually aligned with the new
-   semantic palette while they migrate away from slate/white literals. */
-.bg-white {
-  background-color: var(--surface-elevated) !important;
-}
-.text-slate-900,
-.text-slate-800 {
-  color: var(--text) !important;
-}
-.text-slate-700,
-.text-slate-600,
-.text-slate-500,
-.text-slate-400 {
-  color: var(--muted-text) !important;
-}
-
-/* Core action button styles & design token guarantees */
-.bg-primary-600 {
-  background-color: var(--primary-600) !important;
-}
-.hover\:bg-primary-700:hover {
-  background-color: var(--primary-700) !important;
-}
-.bg-primary-50 {
-  background-color: var(--primary-50) !important;
-}
-.text-primary-700 {
-  color: var(--primary-700) !important;
-}
-.text-primary-600 {
-  color: var(--primary-600) !important;
-}
-.focus-visible\:ring-primary-500:focus-visible {
-  --tw-ring-color: var(--primary-500) !important;
-}
-.bg-danger {
-  background-color: var(--danger) !important;
-}
-.text-danger {
-  color: var(--danger) !important;
-}
-.border-border {
-  border-color: var(--border) !important;
-}
-.bg-surface {
-  background-color: var(--surface) !important;
-}
-
-/* CLAUDE.md UX rule: numbers & currency always tabular. */
+/* Numbers & currency always tabular. */
 .numeric,
 [data-numeric] {
   font-family: var(--font-numbers);
@@ -187,22 +366,7 @@ body {
 
 /* =====================================================================
  * BiDi-safe date fields (RTL-first Arabic UI).
- *
- * Root cause: inside `dir="rtl"` the Unicode Bidirectional Algorithm
- * reorders neutral `/` `-` characters mixed with Latin `yyyy/mm/dd` tokens,
- * corrupting placeholders/hints (e.g. `yyyy/رهش/موى`). Native
- * `<input type="date">` values are ALWAYS LTR (ISO `yyyy-mm-dd`), so the
- * input box itself must be an isolated LTR island inside the RTL page.
- *
- * Pattern (matches `DateInput` in @pharmaos/ui):
- *   outer wrapper/label stays RTL — only the <input> is `dir="ltr"`.
- *   <div dir="rtl"><label>من تاريخ</label><DateInput dir="ltr" /></div>
- *
- * Covers web (Chrome/Firefox/Safari) + Electron/Chromium identically.
  * ===================================================================== */
-
-/* 1) Isolated LTR island for every date input — migrated (.bidi-date-input)
-      and legacy bare `input[type="date"]` alike. */
 .bidi-date-input,
 input[type='date'] {
   direction: ltr !important;
@@ -211,9 +375,6 @@ input[type='date'] {
   font-variant-numeric: tabular-nums;
 }
 
-/* 2) Placeholder inside date/text fallback inputs: force LTR island so
-      `yyyy/mm/dd` (optionally LRM-prefixed by DateInput) never reorders.
-      Scoped — global placeholders elsewhere keep their inherited direction. */
 .bidi-date-input::placeholder {
   direction: ltr !important;
   unicode-bidi: isolate !important;
@@ -221,19 +382,10 @@ input[type='date'] {
   opacity: 1;
 }
 
-/* 3) Chromium/WebKit (Chrome, Edge, Safari, Electron) renders native dates
-      as shadow-DOM segments — each must inherit the LTR isolation,
-      otherwise day/month/year segments flip inside RTL pages. */
 .bidi-date-input::-webkit-datetime-edit,
-input[type='date']::-webkit-datetime-edit {
-  direction: ltr !important;
-  unicode-bidi: isolate !important;
-}
+input[type='date']::-webkit-datetime-edit,
 .bidi-date-input::-webkit-datetime-edit-fields-wrapper,
-input[type='date']::-webkit-datetime-edit-fields-wrapper {
-  direction: ltr !important;
-  unicode-bidi: isolate !important;
-}
+input[type='date']::-webkit-datetime-edit-fields-wrapper,
 .bidi-date-input::-webkit-datetime-edit-day-field,
 .bidi-date-input::-webkit-datetime-edit-month-field,
 .bidi-date-input::-webkit-datetime-edit-year-field,
@@ -248,9 +400,11 @@ input[type='date']::-webkit-calendar-picker-indicator {
   cursor: pointer;
   opacity: 0.65;
 }
+html[data-theme='dark'] .bidi-date-input::-webkit-calendar-picker-indicator,
+html[data-theme='dark'] input[type='date']::-webkit-calendar-picker-indicator {
+  filter: invert(0.85);
+}
 
-/* 4) Generic helpers for mixed-direction fragments (hints, ranges, labels).
-      Use `<bdi dir="ltr">yyyy/mm/dd</bdi>` — never raw mixed text in RTL. */
 .bidi-isolate {
   unicode-bidi: isolate !important;
 }
@@ -263,9 +417,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   unicode-bidi: isolate !important;
 }
 
-/* P1-M9 — browser-print fallback for receipts (A4/A5 paper, or no thermal
-   printer attached). On screen the printable receipt stays hidden; in print
-   media it becomes the ONLY visible element. */
+/* Browser-print fallback for receipts (always light paper). */
 .receipt-print {
   display: none;
 }
@@ -284,19 +436,15 @@ input[type='date']::-webkit-calendar-picker-indicator {
     top: 0;
     inset-inline-start: 0;
     width: 100%;
+    background: var(--print-bg);
+    color: var(--print-ink);
   }
 }
 
 /* -------------------------------------------------------------------------
- * PharmaOS shell — Arabic dashboard reference layout
+ * PharmaOS shell — fully tokenized for light & dark mode
  * ------------------------------------------------------------------------- */
 .pharma-shell {
-  --pharma-canvas: #f2f6fb;
-  --pharma-ink: #263446;
-  --pharma-line: #dbe3ec;
-  --pharma-blue: #e7f2fd;
-  --pharma-blue-line: #bdd5eb;
-  --pharma-blue-ink: #2f678f;
   background: var(--pharma-canvas);
   color: var(--pharma-ink);
   font-size: 13px;
@@ -322,9 +470,9 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 8px;
   padding: 0 8px;
   white-space: nowrap;
-  background: #fbfdff;
-  border-bottom: 1px solid #d8e1ea;
-  box-shadow: 0 1px 4px rgb(34 62 88 / 4%);
+  background: var(--pharma-surface);
+  border-bottom: 1px solid var(--pharma-line);
+  box-shadow: var(--pharma-shadow-xs);
   -webkit-app-region: drag;
 }
 
@@ -334,7 +482,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 7px;
   direction: ltr;
-  color: #2d3946;
+  color: var(--pharma-ink);
   font-size: 14px;
   font-weight: 700;
 }
@@ -344,18 +492,22 @@ input[type='date']::-webkit-calendar-picker-indicator {
   width: 18px;
   height: 18px;
   place-items: center;
-  color: #3987bc;
+  color: var(--primary-600);
   font-size: 12px;
-  background: linear-gradient(145deg, #e7f4fb, #edf7f3);
+  background: linear-gradient(145deg, var(--primary-50), var(--success-soft));
   border-radius: 50%;
 }
 
 .pharma-brand-os {
-  color: #647991;
+  color: var(--pharma-ink-muted);
 }
 .pharma-topbar-brand img {
   width: 112px;
   height: auto;
+}
+/* Ensure the dark lockup wordmark remains crisp in dark mode */
+html[data-theme='dark'] .pharma-topbar-brand img {
+  filter: brightness(1.18) contrast(1.05);
 }
 
 .pharma-topbar-context {
@@ -364,7 +516,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   flex: none;
   flex-direction: column;
   gap: 1px;
-  color: #34465a;
+  color: var(--pharma-ink);
   text-align: start;
 }
 .pharma-topbar-context strong {
@@ -374,7 +526,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   font-size: 11px;
 }
 .pharma-topbar-context small {
-  color: #88939d;
+  color: var(--pharma-ink-subtle);
   font-size: 9px;
 }
 
@@ -388,7 +540,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
   overflow-x: auto;
   scrollbar-width: none;
 }
-
 .pharma-topbar-nav::-webkit-scrollbar {
   display: none;
 }
@@ -396,21 +547,24 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .pharma-topbar-link {
   flex: none;
   padding: 5px 7px;
-  color: #6c7178;
+  color: var(--pharma-ink-muted);
   border: 1px solid transparent;
   border-radius: 7px;
   font-size: 11px;
   font-weight: 600;
   text-decoration: none;
-  transition: color 0.18s ease;
+  transition:
+    color 0.18s ease,
+    background-color 0.18s ease,
+    border-color 0.18s ease;
 }
-
 .pharma-topbar-link:hover,
 .pharma-topbar-link.is-active {
-  color: #2563eb;
-  background: #eff6ff;
-  border-color: #bfdbfe;
+  color: var(--primary-700);
+  background: var(--primary-50);
+  border-color: var(--primary-200);
 }
+
 .pharma-topbar-menu-wrap {
   position: relative;
   flex: none;
@@ -421,54 +575,6 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 4px;
   cursor: pointer;
 }
-.pharma-menu-chevron {
-  color: #94a3b8;
-  font-size: 12px;
-  line-height: 1;
-}
-.pharma-topbar-menu {
-  position: absolute;
-  top: calc(100% + 5px);
-  inset-inline-end: 0;
-  z-index: 80;
-  min-width: 190px;
-  padding: 5px;
-  background: #fff;
-  border: 1px solid #dbe4ec;
-  border-radius: 9px;
-  box-shadow: 0 12px 28px rgb(39 63 86 / 14%);
-}
-.pharma-topbar-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 9px;
-  color: #526579;
-  border-radius: 6px;
-  font-size: 11px;
-  text-decoration: none;
-}
-.pharma-topbar-menu-item:hover,
-.pharma-topbar-menu-item:focus-visible {
-  color: #2f668d;
-  background: #edf5fa;
-  outline: 0;
-}
-
-/* Keep the menu above the scrollable navigation strip. */
-.pharma-topbar-menu {
-  position: fixed;
-  inset-inline-end: auto;
-  z-index: 200;
-}
-
-/* Menus are positioned from the trigger and must escape the horizontally
- * scrollable navigation strip. */
-.pharma-topbar-menu {
-  position: fixed;
-  inset-inline-end: auto;
-}
-
 .pharma-menu {
   position: relative;
   flex: none;
@@ -482,7 +588,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 .pharma-menu-chevron {
-  color: #9aa5ae;
+  color: var(--pharma-ink-subtle);
   font-size: 12px;
   line-height: 1;
 }
@@ -492,10 +598,10 @@ input[type='date']::-webkit-calendar-picker-indicator {
   z-index: 200;
   min-width: 185px;
   padding: 5px;
-  background: #fff;
-  border: 1px solid #dbe4ec;
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line);
   border-radius: 9px;
-  box-shadow: 0 12px 28px rgb(39 63 86 / 14%);
+  box-shadow: var(--pharma-shadow-md);
 }
 .pharma-topbar-menu-wide {
   display: grid;
@@ -513,7 +619,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .pharma-topbar-menu-group > strong {
   display: block;
   padding: 4px 9px 5px;
-  color: #7b8793;
+  color: var(--pharma-ink-subtle);
   font-size: 10px;
   font-weight: 700;
 }
@@ -522,15 +628,15 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 8px;
   padding: 8px 9px;
-  color: #526579;
+  color: var(--pharma-ink-secondary);
   border-radius: 6px;
   font-size: 11px;
   text-decoration: none;
 }
 .pharma-topbar-menu-item:hover,
 .pharma-topbar-menu-item:focus-visible {
-  color: #2f668d;
-  background: #edf5fa;
+  color: var(--pharma-blue-ink);
+  background: var(--pharma-blue);
   outline: 0;
 }
 
@@ -557,7 +663,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   justify-content: center;
   padding: 0;
-  color: #627386;
+  color: var(--pharma-ink-muted);
   background: transparent;
   border: 0;
   border-radius: 7px;
@@ -566,16 +672,16 @@ input[type='date']::-webkit-calendar-picker-indicator {
     background 0.15s ease,
     color 0.15s ease;
 }
-
 .pharma-topbar-icon:hover {
-  color: #29445d;
-  background: #e9f0f6;
+  color: var(--pharma-ink);
+  background: var(--pharma-hover);
 }
+
 .pharma-search-trigger {
   width: auto;
   gap: 10px;
   padding: 0 10px;
-  border: 1px solid #dbe3ec;
+  border: 1px solid var(--pharma-line);
 }
 .pharma-search-trigger kbd {
   font:
@@ -585,17 +691,16 @@ input[type='date']::-webkit-calendar-picker-indicator {
     monospace;
 }
 .pharma-notification-badge {
-  border: 1.5px solid #fff;
+  border: 1.5px solid var(--surface-elevated);
 }
 
 .pharma-user-chip {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #34465a;
+  color: var(--pharma-ink);
   text-align: end;
 }
-
 .pharma-user-chip strong,
 .pharma-user-chip small {
   display: block;
@@ -604,13 +709,13 @@ input[type='date']::-webkit-calendar-picker-indicator {
   font-size: 11px;
 }
 .pharma-user-chip small {
-  color: #737c84;
+  color: var(--pharma-ink-muted);
   font-size: 10px;
 }
 .pharma-user-dot {
   width: 7px;
   height: 7px;
-  background: #6483a1;
+  background: var(--pharma-ink-muted);
   border-radius: 50%;
 }
 
@@ -627,8 +732,8 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 4px;
   padding: 6px 0;
-  background: #fff;
-  border-inline-end: 1px solid #e6e9ec;
+  background: var(--pharma-rail-bg);
+  border-inline-end: 1px solid var(--pharma-line);
 }
 
 .pharma-rail-actions {
@@ -650,30 +755,29 @@ input[type='date']::-webkit-calendar-picker-indicator {
   width: 32px;
   height: 32px;
   place-items: center;
-  color: #6f7982;
+  color: var(--pharma-ink-muted);
   border-radius: 8px;
   transition:
     background 0.18s ease,
     color 0.18s ease;
 }
-
 .pharma-rail-button:hover,
 .pharma-rail-button.is-active {
-  color: #346c94;
-  background: #e8f1f8;
+  color: var(--primary-700);
+  background: var(--primary-50);
 }
 .pharma-rail-logout {
   margin-top: 2px;
-  color: #8a6b72;
+  color: var(--pharma-alert-ink);
 }
 .pharma-rail-logout:hover {
-  color: #b4232d;
-  background: #fff1f2;
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 .pharma-rail-customize {
   margin-top: auto;
-  border: 1px dashed #cbd5e1;
-  background: #f8fafc;
+  border: 1px dashed var(--pharma-line-strong);
+  background: var(--surface);
 }
 .pharma-rail-badge {
   position: absolute;
@@ -682,9 +786,9 @@ input[type='date']::-webkit-calendar-picker-indicator {
   min-width: 15px;
   height: 15px;
   padding: 0 3px;
-  color: #fff;
-  background: #d9534f;
-  border: 1.5px solid #fff;
+  color: var(--danger-foreground);
+  background: var(--danger);
+  border: 1.5px solid var(--surface-elevated);
   border-radius: 999px;
   font-size: 8px;
   font-weight: 800;
@@ -697,8 +801,8 @@ input[type='date']::-webkit-calendar-picker-indicator {
   top: 50%;
   z-index: 30;
   padding: 5px 8px;
-  color: #fff;
-  background: #2e4053;
+  color: var(--pharma-tooltip-ink);
+  background: var(--pharma-tooltip-bg);
   border-radius: 5px;
   content: attr(data-tooltip);
   opacity: 0;
@@ -719,7 +823,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .pharma-topbar-icon:focus-visible,
 .pharma-action:focus-visible,
 .pharma-tab:focus-visible {
-  outline: 2px solid #8caec8;
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -731,7 +835,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 3px;
   padding: 3px 4px 0;
   background: var(--pharma-canvas);
-  border-bottom: 1px solid #d8e1ea;
+  border-bottom: 1px solid var(--pharma-line);
 }
 
 .pharma-tabs-overflow {
@@ -762,46 +866,43 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 6px;
   padding-inline: 8px 6px;
   padding-block: 0;
-  color: #748296;
+  color: var(--pharma-ink-muted);
   background: transparent;
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
   font-size: 12px;
+  cursor: grab;
   transition:
     background 0.16s ease,
     color 0.16s ease,
     border-color 0.16s ease;
-}
-
-.pharma-tab {
-  cursor: grab;
 }
 .pharma-tab.is-dragging {
   cursor: grabbing;
   opacity: 0.65;
 }
 .pharma-tab:hover {
-  color: #344a60;
-  background: #e9eff5;
+  color: var(--pharma-ink);
+  background: var(--pharma-hover);
 }
 .pharma-tab.is-active {
   z-index: 2;
   height: 30px;
   margin-bottom: -1px;
-  color: #2e4053;
+  color: var(--pharma-ink);
   background: var(--pharma-canvas);
-  border-color: #d8e1ea;
+  border-color: var(--pharma-line);
   font-weight: 700;
 }
 .pharma-tab-favicon {
   display: grid;
   place-items: center;
-  color: #64748b;
+  color: var(--pharma-ink-muted);
   flex: none;
 }
 .pharma-tab.is-active .pharma-tab-favicon {
-  color: #2563eb;
+  color: var(--primary-500);
 }
 .pharma-tab-label {
   flex: 1;
@@ -809,11 +910,11 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 .pharma-tab-close {
   flex: none;
-  color: #9aa6b2;
+  color: var(--pharma-ink-subtle);
 }
 .pharma-tab-close:hover {
-  color: #35485a;
-  background: #dce6ef;
+  color: var(--pharma-ink);
+  background: var(--pharma-hover);
 }
 .pharma-tab-actions {
   display: flex;
@@ -827,14 +928,14 @@ input[type='date']::-webkit-calendar-picker-indicator {
   height: 26px;
   margin: 0 1px 2px;
   padding: 0;
-  color: #6d8297;
+  color: var(--pharma-ink-muted);
   background: transparent;
   border: 0;
   border-radius: 6px;
 }
 .pharma-tab-add:hover {
-  color: #2f668d;
-  background: #e2eaf2;
+  color: var(--pharma-blue-ink);
+  background: var(--pharma-hover);
 }
 .pharma-tab-utility {
   display: grid;
@@ -842,22 +943,22 @@ input[type='date']::-webkit-calendar-picker-indicator {
   height: 26px;
   place-items: center;
   padding: 0;
-  color: #6d8297;
+  color: var(--pharma-ink-muted);
   background: transparent;
   border: 0;
   border-radius: 6px;
   cursor: pointer;
 }
 .pharma-tab-utility:hover:not(:disabled) {
-  color: #2f668d;
-  background: #e2eaf2;
+  color: var(--pharma-blue-ink);
+  background: var(--pharma-hover);
 }
 .pharma-tab-utility:disabled {
   cursor: not-allowed;
   opacity: 0.4;
 }
 .pharma-tab-utility:focus-visible {
-  outline: 2px solid #8caec8;
+  outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
 .pharma-tab-font-size {
@@ -866,16 +967,14 @@ input[type='date']::-webkit-calendar-picker-indicator {
   line-height: 1;
 }
 .pharma-tabs-context-menu {
+  position: fixed;
   z-index: 60;
   min-width: 190px;
   padding: 5px;
-  background: #fff;
-  border: 1px solid #dbe4ec;
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line);
   border-radius: 8px;
-  box-shadow: 0 12px 28px rgb(39 63 86 / 16%);
-}
-.pharma-tabs-context-menu {
-  position: fixed;
+  box-shadow: var(--pharma-shadow-md);
 }
 .pharma-tabs-context-menu button {
   display: flex;
@@ -884,7 +983,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 9px;
-  color: #526579;
+  color: var(--pharma-ink-secondary);
   text-align: start;
   background: transparent;
   border: 0;
@@ -894,8 +993,8 @@ input[type='date']::-webkit-calendar-picker-indicator {
   font-size: 11px;
 }
 .pharma-tabs-context-menu button:hover {
-  color: #2f668d;
-  background: #edf5fa;
+  color: var(--pharma-blue-ink);
+  background: var(--pharma-blue);
 }
 
 .pharma-native-controls {
@@ -911,7 +1010,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   width: 35px;
   height: 28px;
   place-items: center;
-  color: #647386;
+  color: var(--pharma-ink-muted);
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -919,14 +1018,14 @@ input[type='date']::-webkit-calendar-picker-indicator {
   line-height: 1;
 }
 .pharma-native-controls button:hover {
-  background: #e8eff5;
+  background: var(--pharma-hover);
 }
 .pharma-native-controls button.is-close:hover {
-  color: #fff;
-  background: #d9534f;
+  color: var(--danger-foreground);
+  background: var(--danger);
 }
 .pharma-native-controls button:focus-visible {
-  outline: 2px solid #8caec8;
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -942,16 +1041,16 @@ input[type='date']::-webkit-calendar-picker-indicator {
   margin-top: 14px;
   padding: 7px 12px;
   overflow: hidden;
-  color: #945b55;
-  background: #fff4f1;
-  border: 1px solid #f0d6d0;
+  color: var(--pharma-alert-ink);
+  background: var(--pharma-alert-bg);
+  border: 1px solid var(--pharma-alert-border);
   border-radius: 9px;
   font-size: 11px;
   line-height: 1.7;
 }
 .pharma-alert-banner strong {
   flex: none;
-  color: #925b55;
+  color: var(--pharma-alert-ink);
 }
 .pharma-alert-banner span {
   flex: 1;
@@ -976,27 +1075,27 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 7px;
   margin-bottom: 7px;
-  color: #353a40;
+  color: var(--pharma-ink);
 }
 .pharma-pharmacy-name strong {
   font-size: 18px;
   font-weight: 800;
 }
 .pharma-pharmacy-name > span:last-child {
-  color: #737c84;
+  color: var(--pharma-ink-muted);
   font-size: 11px;
 }
 .pharma-online-dot {
   width: 6px;
   height: 6px;
-  background: #41a47f;
+  background: var(--pharma-online);
   border-radius: 50%;
 }
 .pharma-online-dot.is-offline {
-  background: #d97706;
+  background: var(--warning);
 }
 .pharma-separator {
-  color: #b6bcc2;
+  color: var(--pharma-ink-subtle);
 }
 
 .pharma-search-wrap {
@@ -1010,21 +1109,21 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 11px;
   padding: 0 16px;
-  background: #fff;
-  border: 1px solid #e4e7eb;
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line);
   border-radius: 15px;
-  box-shadow: 0 2px 5px rgb(39 56 73 / 4%);
+  box-shadow: var(--pharma-shadow-xs);
   transition:
     border-color 0.2s ease,
     box-shadow 0.2s ease;
 }
 .pharma-search-box:focus-within {
-  border-color: #b8ccdd;
-  box-shadow: 0 0 0 3px rgb(111 154 190 / 10%);
+  border-color: var(--primary-200);
+  box-shadow: 0 0 0 3px var(--pharma-focus-ring);
 }
 .pharma-search-box kbd {
   order: 2;
-  color: #6d747a;
+  color: var(--pharma-ink-muted);
   font:
     10px ui-monospace,
     SFMono-Regular,
@@ -1036,7 +1135,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   min-width: 0;
   flex: 1;
   order: 1;
-  color: #444e58;
+  color: var(--pharma-ink);
   text-align: start;
   background: transparent;
   border: 0;
@@ -1044,12 +1143,12 @@ input[type='date']::-webkit-calendar-picker-indicator {
   font-size: 12px;
 }
 .pharma-search-box input::placeholder {
-  color: #848b93;
+  color: var(--pharma-ink-subtle);
   opacity: 1;
 }
 .pharma-search-box svg {
   order: 0;
-  color: #373d43;
+  color: var(--pharma-ink-secondary);
 }
 .pharma-search-results {
   position: absolute;
@@ -1059,10 +1158,10 @@ input[type='date']::-webkit-calendar-picker-indicator {
   max-height: 300px;
   overflow-y: auto;
   padding: 5px;
-  background: #fff;
-  border: 1px solid #dbe4ec;
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line);
   border-radius: 11px;
-  box-shadow: 0 12px 28px rgb(39 63 86 / 14%);
+  box-shadow: var(--pharma-shadow-md);
 }
 .pharma-search-result {
   display: flex;
@@ -1070,7 +1169,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 9px;
   padding: 9px 10px;
-  color: #526579;
+  color: var(--pharma-ink-secondary);
   text-align: start;
   background: transparent;
   border: 0;
@@ -1094,7 +1193,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 .pharma-search-result small {
   overflow: hidden;
-  color: #8a959f;
+  color: var(--pharma-ink-subtle);
   direction: ltr;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1103,14 +1202,14 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 .pharma-search-result:hover,
 .pharma-search-result:focus-visible {
-  color: #2f668d;
-  background: #edf5fa;
+  color: var(--pharma-blue-ink);
+  background: var(--pharma-blue);
   outline: 0;
 }
 .pharma-search-empty {
   margin: 0;
   padding: 10px;
-  color: #818b95;
+  color: var(--pharma-ink-muted);
   font-size: 11px;
   text-align: center;
 }
@@ -1122,17 +1221,17 @@ input[type='date']::-webkit-calendar-picker-indicator {
   z-index: 90;
   width: min(300px, calc(100vw - 70px));
   padding: 12px;
-  background: #fff;
-  border: 1px solid #dbe4ec;
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line);
   border-radius: 10px;
-  box-shadow: 0 14px 34px rgb(39 63 86 / 18%);
+  box-shadow: var(--pharma-shadow-lg);
 }
 .pharma-rail-customizer-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  color: #2f4052;
+  color: var(--pharma-ink);
   font-size: 12px;
 }
 .pharma-rail-customizer-heading button {
@@ -1140,19 +1239,19 @@ input[type='date']::-webkit-calendar-picker-indicator {
   width: 26px;
   height: 26px;
   place-items: center;
-  color: #788797;
+  color: var(--pharma-ink-muted);
   background: transparent;
   border: 0;
   border-radius: 5px;
   cursor: pointer;
 }
 .pharma-rail-customizer-heading button:hover {
-  color: #2f668d;
-  background: #edf5fa;
+  color: var(--pharma-blue-ink);
+  background: var(--pharma-blue);
 }
 .pharma-rail-customizer > p {
   margin: 6px 0 10px;
-  color: #7a8794;
+  color: var(--pharma-ink-muted);
   font-size: 10px;
   line-height: 1.7;
 }
@@ -1167,13 +1266,13 @@ input[type='date']::-webkit-calendar-picker-indicator {
   align-items: center;
   gap: 8px;
   padding: 7px 8px;
-  color: #526579;
+  color: var(--pharma-ink-secondary);
   border-radius: 6px;
   cursor: pointer;
   font-size: 11px;
 }
 .pharma-rail-option:hover {
-  background: #edf5fa;
+  background: var(--pharma-blue);
 }
 .pharma-rail-option.is-selected {
   cursor: grab;
@@ -1182,7 +1281,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   cursor: grabbing;
 }
 .pharma-rail-option input {
-  accent-color: #397ca7;
+  accent-color: var(--primary-600);
 }
 .pharma-rail-option-actions {
   display: inline-flex;
@@ -1192,16 +1291,16 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .pharma-rail-option-actions button {
   width: 22px;
   height: 22px;
-  color: #62778a;
-  background: #fff;
-  border: 1px solid #d7e3ec;
+  color: var(--pharma-ink-muted);
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line);
   border-radius: 4px;
   cursor: pointer;
   line-height: 1;
 }
 .pharma-rail-option-actions button:hover:not(:disabled) {
-  color: #2f668d;
-  background: #edf5fa;
+  color: var(--pharma-blue-ink);
+  background: var(--pharma-blue);
 }
 .pharma-rail-option-actions button:disabled {
   cursor: not-allowed;
@@ -1209,28 +1308,28 @@ input[type='date']::-webkit-calendar-picker-indicator {
 }
 .pharma-rail-fixed-label {
   margin-inline-start: auto;
-  color: #8a98a6;
+  color: var(--pharma-ink-subtle);
   font-size: 9px;
 }
 .pharma-rail-empty {
   margin: 0;
   padding: 8px;
-  color: #7a8794;
+  color: var(--pharma-ink-muted);
   font-size: 11px;
 }
 .pharma-rail-reset {
   width: 100%;
   margin-top: 9px;
   padding: 7px 8px;
-  color: #39739a;
-  background: #f3f8fc;
-  border: 1px solid #d7e6f0;
+  color: var(--primary-700);
+  background: var(--primary-50);
+  border: 1px solid var(--primary-200);
   border-radius: 6px;
   cursor: pointer;
   font-size: 10px;
 }
 .pharma-rail-reset:hover {
-  background: #e8f2f8;
+  filter: brightness(0.97);
 }
 .pharma-account-strip {
   display: flex;
@@ -1238,38 +1337,38 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 13px;
   margin-top: 10px;
   padding: 7px 14px;
-  color: #647386;
-  background: #fff;
-  border: 1px solid #e0e8ef;
+  color: var(--pharma-ink-muted);
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line);
   border-radius: 999px;
-  box-shadow: 0 2px 8px rgb(41 69 97 / 4%);
+  box-shadow: var(--pharma-shadow-xs);
   font-size: 11px;
 }
 .pharma-account-name {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #34465a;
+  color: var(--pharma-ink);
   font-weight: 700;
 }
 .pharma-profile-dot {
   width: 7px;
   height: 7px;
-  background: #6483a1;
+  background: var(--pharma-ink-muted);
   border-radius: 50%;
 }
 .pharma-account-divider {
   width: 1px;
   height: 15px;
-  background: #dce4eb;
+  background: var(--pharma-line);
 }
 .pharma-account-strip strong {
-  color: #26725d;
+  color: var(--success-text);
   font-weight: 800;
 }
 .pharma-search-hint {
   margin: 5px 0 0;
-  color: #7b8793;
+  color: var(--pharma-ink-subtle);
   font-size: 10px;
 }
 
@@ -1282,10 +1381,10 @@ input[type='date']::-webkit-calendar-picker-indicator {
 .pharma-panel {
   min-width: 0;
   overflow: hidden;
-  background: #fff;
-  border: 1px solid #dde5ed;
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line);
   border-radius: 10px;
-  box-shadow: 0 2px 7px rgb(44 71 98 / 3%);
+  box-shadow: var(--pharma-shadow-sm);
 }
 .pharma-panel-heading {
   display: flex;
@@ -1294,9 +1393,9 @@ input[type='date']::-webkit-calendar-picker-indicator {
   justify-content: flex-start;
   gap: 8px;
   padding: 0 14px;
-  color: #2f4052;
-  background: linear-gradient(90deg, #fff, #fbfdff);
-  border-bottom: 1px solid #edf0f2;
+  color: var(--pharma-ink);
+  background: linear-gradient(90deg, var(--surface-elevated), var(--pharma-surface));
+  border-bottom: 1px solid var(--pharma-line-soft);
 }
 .pharma-panel-heading h2 {
   margin: 0;
@@ -1317,9 +1416,9 @@ input[type='date']::-webkit-calendar-picker-indicator {
   justify-content: space-between;
   gap: 6px;
   padding: 0 11px;
-  color: #64758a;
-  background: #fff;
-  border: 1px solid #e6edf3;
+  color: var(--pharma-ink-secondary);
+  background: var(--surface-elevated);
+  border: 1px solid var(--pharma-line-soft);
   border-radius: 20px;
   font-size: 11px;
   text-decoration: none;
@@ -1335,20 +1434,20 @@ input[type='date']::-webkit-calendar-picker-indicator {
   white-space: nowrap;
 }
 .pharma-action:hover {
-  color: #315f83;
-  background: #f5f9fc;
-  border-color: #c8d8e6;
+  color: var(--pharma-blue-ink);
+  background: var(--pharma-blue);
+  border-color: var(--pharma-blue-line);
   transform: translateY(-1px);
 }
 .pharma-footer {
   padding-top: 13px;
-  color: #a9afb6;
+  color: var(--pharma-ink-subtle);
   text-align: center;
   font-size: 10px;
 }
 .pharma-footer span {
   padding: 0 5px;
-  color: #bcc3ca;
+  color: var(--pharma-ink-subtle);
 }
 
 @media (max-width: 1050px) {
@@ -1480,8 +1579,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   }
 }
 
-/* Dense operational tables: spreadsheet-like density without leaving the
- * PharmaOS tokens, typography, focus states, or RTL table semantics. */
+/* Dense operational tables */
 .data-grid-container {
   max-height: min(68vh, 720px);
   overflow: auto;
@@ -1500,7 +1598,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   z-index: 2;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  box-shadow: 0 1px 0 rgb(15 23 42 / 5%);
+  box-shadow: var(--pharma-shadow-xs);
 }
 
 .data-grid-spreadsheet tbody tr:nth-child(even) {
@@ -1561,9 +1659,9 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 12px;
   margin-bottom: 12px;
   padding: 8px 14px;
-  color: var(--warning);
+  color: var(--warning-text);
   background: var(--warning-soft) !important;
-  border-color: color-mix(in srgb, var(--warning) 35%, var(--border)) !important;
+  border-color: var(--warning-border) !important;
   border-radius: var(--radius-md) !important;
   font-size: 13px;
 }
@@ -1617,7 +1715,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  box-shadow: 0 10px 25px rgb(15 23 42 / 14%);
+  box-shadow: var(--pharma-shadow-md);
 }
 .pos-more-popover button {
   padding: 9px 10px;
@@ -1650,7 +1748,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 3%);
+  box-shadow: var(--pharma-shadow-xs);
 }
 .pos-cart-body {
   padding: 0 !important;
@@ -1664,8 +1762,8 @@ input[type='date']::-webkit-calendar-picker-indicator {
   gap: 6px;
   margin: 12px;
   padding: 20px;
-  background: #fbfcfd;
-  border: 1px dashed #dfe5eb;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
   border-radius: 10px;
   text-align: center;
 }
@@ -1675,8 +1773,8 @@ input[type='date']::-webkit-calendar-picker-indicator {
   height: 34px;
   place-items: center;
   margin-bottom: 2px;
-  color: #2563a6;
-  background: #eef6ff;
+  color: var(--primary-600);
+  background: var(--primary-50);
   border-radius: 9px;
 }
 .pos-empty-cart-title {
@@ -1735,7 +1833,7 @@ input[type='date']::-webkit-calendar-picker-indicator {
   border: 0 !important;
   border-top: 1px solid var(--border) !important;
   border-radius: 0 !important;
-  box-shadow: 0 -4px 18px rgb(15 23 42 / 7%);
+  box-shadow: var(--pharma-shadow-md);
 }
 .pos-pay-bar > div:first-child {
   display: flex;

@@ -160,7 +160,7 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
       <div className="space-y-4">
         {/* always visible (operational note from review): a large import holds
             inventory row locks for minutes — schedule it for quiet hours */}
-        <p className="rounded-[var(--radius-sm)] bg-amber-50 p-2.5 text-xs leading-5 text-amber-800">
+        <p className="rounded-[var(--radius-sm)] bg-warning-soft p-2.5 text-xs leading-5 text-warning-text">
           ⚠ {t('catalog.import_timing_warning')}
         </p>
         <button
@@ -171,7 +171,7 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
           {showHelp ? '▾' : '▸'} {t('catalog.import_help_title')}
         </button>
         {showHelp && (
-          <div className="space-y-2 rounded-[var(--radius-md)] bg-slate-50 p-3 text-sm leading-6 text-slate-700">
+          <div className="space-y-2 rounded-[var(--radius-md)] bg-surface p-3 text-sm leading-6 text-text-secondary">
             <p>{t('catalog.import_help_body')}</p>
             <a
               href={catalogImportTemplateUrl()}
@@ -214,7 +214,7 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                 {t('catalog.import_pick_file')}
               </Button>
               {file && (
-                <span className="truncate text-xs text-slate-500" title={file.name}>
+                <span className="truncate text-xs text-muted-text" title={file.name}>
                   {file.name}
                 </span>
               )}
@@ -234,7 +234,7 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
         {report && (
           <div className="space-y-3 rounded-[var(--radius-md)] border border-border p-3 text-sm">
             {report.dry_run && (
-              <p className="rounded-[var(--radius-sm)] bg-amber-50 p-2 text-xs text-amber-800">
+              <p className="rounded-[var(--radius-sm)] bg-warning-soft p-2 text-xs text-warning-text">
                 {t('catalog.import_dry_note')}
               </p>
             )}
@@ -261,12 +261,12 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
               <Stat label={t('catalog.import_qty_total')} value={report.quantity_total} />
             </div>
             {(report.requires_prescription_defaulted ?? 0) > 0 && (
-              <p className="rounded-[var(--radius-sm)] bg-amber-50 p-2 text-xs leading-5 text-amber-800">
+              <p className="rounded-[var(--radius-sm)] bg-warning-soft p-2 text-xs leading-5 text-warning-text">
                 {t('catalog.import_rx_defaulted')}: {report.requires_prescription_defaulted}
               </p>
             )}
             {(report.flag_mismatch_count ?? 0) > 0 && (
-              <p className="rounded-[var(--radius-sm)] bg-amber-50 p-2 text-xs leading-5 text-amber-800">
+              <p className="rounded-[var(--radius-sm)] bg-warning-soft p-2 text-xs leading-5 text-warning-text">
                 {t('catalog.import_flag_mismatch')}: {report.flag_mismatch_count}
               </p>
             )}
@@ -276,7 +276,7 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                   {t('catalog.import_rejected')} ({report.rejected.length}
                   {report.rejected.length >= 50 ? '+' : ''})
                 </p>
-                <p className="mb-1 text-xs leading-5 text-slate-600">
+                <p className="mb-1 text-xs leading-5 text-text-secondary">
                   {/* Rows per reason. A row can carry more than one reason, so these
                       counts can add up past the ROW count printed above — the number
                       above the table stays the number of rejected rows. */}
@@ -299,7 +299,7 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                 <div className="max-h-48 overflow-y-auto rounded-[var(--radius-sm)] border border-border">
                   <table className="w-full text-xs">
                     <thead>
-                      <tr className="border-b border-border text-slate-500">
+                      <tr className="border-b border-border text-muted-text">
                         <th className="p-1.5 text-start">{t('catalog.import_row')}</th>
                         <th className="p-1.5 text-start">{t('catalog.import_name')}</th>
                         <th className="p-1.5 text-start">{t('catalog.import_column')}</th>
@@ -313,10 +313,10 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
                             {r.row}
                           </td>
                           <td className="max-w-40 truncate p-1.5">{r.trade_name ?? '—'}</td>
-                          <td className="p-1.5 font-mono text-[11px] text-slate-500" dir="ltr">
+                          <td className="p-1.5 font-mono text-[11px] text-muted-text" dir="ltr">
                             {columnsOf(r)}
                           </td>
-                          <td className="p-1.5 text-slate-600">
+                          <td className="p-1.5 text-text-secondary">
                             {reasonsOf(r)
                               .map((x) => t(`catalog.reject.${x}`))
                               .join(' · ')}
@@ -354,9 +354,9 @@ export function CatalogImportModal({ open, onClose }: { open: boolean; onClose: 
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-[var(--radius-sm)] bg-slate-50 p-2">
-      <p className="text-xs text-slate-500">{label}</p>
-      <p className="font-semibold text-slate-900" dir="ltr">
+    <div className="rounded-[var(--radius-sm)] bg-surface p-2">
+      <p className="text-xs text-muted-text">{label}</p>
+      <p className="font-semibold text-text" dir="ltr">
         {value}
       </p>
     </div>

@@ -107,7 +107,7 @@ export default function NotificationsPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   // Client-side guard too: older API builds ignore the channel param and
@@ -118,7 +118,7 @@ export default function NotificationsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">
+        <h1 className="text-2xl font-bold text-text">
           {t('notifications.title')}
           {unreadCount > 0 && (
             <span className="ms-3 align-middle text-sm font-semibold text-primary-600 tabular-nums">
@@ -167,8 +167,8 @@ export default function NotificationsPage() {
                   {t(`notifications.priority_${row.priority}`)}
                 </Badge>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-slate-900">{renderBody(row)}</p>
-                  <p className="text-xs text-slate-400">
+                  <p className="text-sm font-medium text-text">{renderBody(row)}</p>
+                  <p className="text-xs text-text-subtle">
                     {formatDateTime(row.created_at)}
                     {row.channel === 'email' && !row.sent_at && (
                       <span className="ms-2">{t('notifications.pending_email')}</span>

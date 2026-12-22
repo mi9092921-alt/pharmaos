@@ -134,7 +134,7 @@ export default function CatalogPage() {
         }
       />
       {canExport && exportBranches.length === 0 && (
-        <p className="text-xs text-slate-500">{t('catalog.export_no_branch')}</p>
+        <p className="text-xs text-muted-text">{t('catalog.export_no_branch')}</p>
       )}
 
       {/* Arabic search — Enter submits; same normalization applied server-side */}
@@ -261,7 +261,7 @@ export default function CatalogPage() {
               ]}
             />
           </QueryState>
-          <div className="flex items-center justify-between pt-3 text-sm text-slate-600">
+          <div className="flex items-center justify-between pt-3 text-sm text-text-secondary">
             <span>{t('catalog.showing_first').replace('{n}', String(PAGE_SIZE))}</span>
             <span className="flex gap-2">
               <Button

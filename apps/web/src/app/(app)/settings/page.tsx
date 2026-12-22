@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge, Card, CardContent, CardHeader, CardTitle, Spinner } from '@pharmaos/ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Spinner } from '@pharmaos/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -50,8 +50,8 @@ export default function ApplicationSettingsPage() {
     <div className="mx-auto max-w-4xl space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">{t('app_settings.title')}</h1>
-          <p className="mt-1 text-sm text-slate-500">{t('app_settings.subtitle')}</p>
+          <h1 className="text-2xl font-bold text-text">{t('app_settings.title')}</h1>
+          <p className="mt-1 text-sm text-muted-text">{t('app_settings.subtitle')}</p>
         </div>
         <Link
           href="/settings/branch"
@@ -68,8 +68,8 @@ export default function ApplicationSettingsPage() {
         <CardContent className="space-y-6 pt-0">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-sm font-semibold text-slate-800">{t('app_settings.theme')}</h2>
-              <p className="mt-1 text-xs text-slate-500">{t('app_settings.theme_hint')}</p>
+              <h2 className="text-sm font-semibold text-text">{t('app_settings.theme')}</h2>
+              <p className="mt-1 text-xs text-muted-text">{t('app_settings.theme_hint')}</p>
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -78,7 +78,7 @@ export default function ApplicationSettingsPage() {
                 className={`rounded-[var(--radius-md)] border px-3 py-2 text-sm font-semibold transition-colors ${
                   theme === 'light'
                     ? 'border-primary-500 bg-primary-50 text-primary-700'
-                    : 'border-border bg-surface-elevated text-slate-600 hover:bg-primary-50'
+                    : 'border-border bg-surface-elevated text-text-secondary hover:bg-primary-50'
                 }`}
               >
                 {t('app_settings.theme_light')}
@@ -89,7 +89,7 @@ export default function ApplicationSettingsPage() {
                 className={`rounded-[var(--radius-md)] border px-3 py-2 text-sm font-semibold transition-colors ${
                   theme === 'dark'
                     ? 'border-primary-500 bg-primary-50 text-primary-700'
-                    : 'border-border bg-surface-elevated text-slate-600 hover:bg-primary-50'
+                    : 'border-border bg-surface-elevated text-text-secondary hover:bg-primary-50'
                 }`}
               >
                 {t('app_settings.theme_dark')}
@@ -99,9 +99,9 @@ export default function ApplicationSettingsPage() {
           </div>
 
           <div className="border-t border-border pt-5">
-            <h2 className="text-sm font-semibold text-slate-800">{t('app_settings.colors')}</h2>
-            <p className="mt-1 text-xs text-slate-500">{t('app_settings.colors_hint')}</p>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <h2 className="text-sm font-semibold text-text">{t('app_settings.colors')}</h2>
+            <p className="mt-1 text-xs text-muted-text">{t('app_settings.colors_hint')}</p>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {(Object.keys(ACCENTS) as Accent[]).map((item) => {
                 const selected = item === accent;
                 return (
@@ -109,21 +109,45 @@ export default function ApplicationSettingsPage() {
                     key={item}
                     type="button"
                     onClick={() => selectAccent(item)}
-                    className={`flex items-center gap-2 rounded-[var(--radius-md)] border p-3 text-start text-sm font-semibold transition-colors ${
+                    className={`flex items-center gap-3 rounded-[var(--radius-md)] border p-3 text-start text-sm font-semibold transition-colors ${
                       selected
                         ? 'border-primary-500 bg-primary-50 text-primary-700'
-                        : 'border-border bg-surface-elevated text-slate-600 hover:bg-primary-50'
+                        : 'border-border bg-surface-elevated text-text-secondary hover:bg-primary-50'
                     }`}
                     aria-pressed={selected}
                   >
                     <span
-                      className="size-5 shrink-0 rounded-full border-2 border-white shadow-sm"
-                      style={{ backgroundColor: ACCENTS[item].color }}
+                      data-accent-swatch={item}
+                      className="accent-swatch size-7 shrink-0 rounded-full border-2 border-surface-elevated shadow-sm"
                     />
-                    {t(ACCENTS[item].label)}
+                    <span className="flex-1">{t(ACCENTS[item].label)}</span>
+                    {selected && (
+                      <span
+                        aria-hidden="true"
+                        className="size-2 shrink-0 rounded-full bg-secondary-600"
+                      />
+                    )}
                   </button>
                 );
               })}
+            </div>
+
+            <div className="mt-4 rounded-[var(--radius-md)] border border-border bg-surface p-3">
+              <div className="mb-2 text-xs font-medium text-muted-text">
+                {t('app_settings.colors_preview')}
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <Button size="sm" variant="primary">
+                  {t('app_settings.colors_primary_action')}
+                </Button>
+                <Button size="sm" variant="secondary">
+                  {t('app_settings.colors_secondary_action')}
+                </Button>
+                <Badge tone="secondary">{t('app_settings.colors_secondary_badge')}</Badge>
+                <span className="text-sm font-semibold text-primary-700 underline underline-offset-4">
+                  {t('app_settings.colors_link')}
+                </span>
+              </div>
             </div>
           </div>
         </CardContent>
@@ -135,10 +159,10 @@ export default function ApplicationSettingsPage() {
         </CardHeader>
         <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-0">
           <div>
-            <h2 className="text-sm font-semibold text-slate-800">
+            <h2 className="text-sm font-semibold text-text">
               {locale === 'ar' ? t('app_settings.arabic') : t('app_settings.english')}
             </h2>
-            <p className="mt-1 text-xs text-slate-500">{t('app_settings.language_hint')}</p>
+            <p className="mt-1 text-xs text-muted-text">{t('app_settings.language_hint')}</p>
           </div>
           <LocaleToggle />
         </CardContent>
@@ -175,8 +199,8 @@ function SoftwareLicenseCard() {
                 role="alert"
                 className={`rounded-[var(--radius-md)] border p-3 text-sm ${
                   status === 'grace' || showExpiring
-                    ? 'border-warning/40 bg-amber-50 text-slate-700'
-                    : 'border-danger/30 bg-red-50 text-danger'
+                    ? 'border-warning/40 bg-warning-soft text-text-secondary'
+                    : 'border-danger/30 bg-danger-soft text-danger'
                 }`}
               >
                 {status === 'grace'
@@ -188,7 +212,7 @@ function SoftwareLicenseCard() {
             )}
             <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
               <div>
-                <div className="text-xs text-slate-500">
+                <div className="text-xs text-muted-text">
                   {t('settings.software_license.status')}
                 </div>
                 <div className="mt-1">
@@ -216,7 +240,7 @@ function SoftwareLicenseCard() {
         )}
 
         <div className="space-y-2">
-          <p className="text-xs text-slate-500">{t('settings.software_license.hint')}</p>
+          <p className="text-xs text-muted-text">{t('settings.software_license.hint')}</p>
           <LicenseUploadButton
             onActivated={() => qc.invalidateQueries({ queryKey: ['license-status'] })}
           />
@@ -229,8 +253,8 @@ function SoftwareLicenseCard() {
 function LicenseInfo({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className="font-medium text-slate-800">{value}</div>
+      <div className="text-xs text-muted-text">{label}</div>
+      <div className="font-medium text-text">{value}</div>
     </div>
   );
 }

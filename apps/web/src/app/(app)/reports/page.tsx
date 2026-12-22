@@ -129,15 +129,15 @@ export default function ReportsPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   // No report tier at all → actionable unauthorized state (not a blank body).
   if (availableTabs.length === 0) {
     return (
       <div className="mx-auto max-w-md space-y-3 py-16 text-center">
-        <p className="text-lg font-semibold text-slate-800">{t('errors.E-AUTH-002')}</p>
-        <p className="text-sm text-slate-500">{t('require_permission.hint')}</p>
+        <p className="text-lg font-semibold text-text">{t('errors.E-AUTH-002')}</p>
+        <p className="text-sm text-muted-text">{t('require_permission.hint')}</p>
       </div>
     );
   }
@@ -211,11 +211,10 @@ function KpiCard({ label, value, tone }: { label: string; value: string; tone?: 
   return (
     <Card>
       <CardContent className="space-y-1 pt-5">
-        <div className="text-xs text-slate-500">{label}</div>
+        <div className="text-xs text-muted-text">{label}</div>
         <div
           className={
-            'text-2xl font-bold tabular-nums ' +
-            (tone === 'danger' ? 'text-red-700' : 'text-slate-900')
+            'text-2xl font-bold tabular-nums ' + (tone === 'danger' ? 'text-danger' : 'text-text')
           }
         >
           {value}
@@ -296,7 +295,7 @@ function SalesTab({ branchId, canExport }: { branchId: string; canExport: boolea
       ) : reportQuery.data ? (
         <SalesReportBody data={reportQuery.data} />
       ) : (
-        <p className="py-6 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+        <p className="py-6 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
       )}
     </div>
   );
@@ -319,16 +318,16 @@ function SalesReportBody({ data }: { data: SalesReport }) {
 
       <Card>
         <CardContent className="pt-6">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800">{t('reports.trend')}</h2>
+          <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.trend')}</h2>
           {chartData.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+            <p className="py-6 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
           ) : (
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="bucket" fontSize={12} stroke="#64748b" />
-                  <YAxis fontSize={12} stroke="#64748b" />
+                  <XAxis dataKey="bucket" fontSize={12} stroke="var(--muted-text)" />
+                  <YAxis fontSize={12} stroke="var(--muted-text)" />
                   <Tooltip />
                   <Line
                     type="monotone"
@@ -347,7 +346,7 @@ function SalesReportBody({ data }: { data: SalesReport }) {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardContent className="pt-6">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">
+            <h2 className="mb-3 text-sm font-semibold text-text">
               {t('reports.by_payment_method')}
             </h2>
             <MethodTable rows={by_payment_method} />
@@ -355,7 +354,7 @@ function SalesReportBody({ data }: { data: SalesReport }) {
         </Card>
         <Card>
           <CardContent className="pt-6">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">
+            <h2 className="mb-3 text-sm font-semibold text-text">
               {t('reports.by_refund_method')}
             </h2>
             <MethodTable rows={by_refund_method} />
@@ -365,13 +364,13 @@ function SalesReportBody({ data }: { data: SalesReport }) {
 
       <Card>
         <CardContent className="pt-6">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800">{t('reports.top_items')}</h2>
+          <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.top_items')}</h2>
           {top_items.length === 0 ? (
-            <p className="py-4 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+            <p className="py-4 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('reports.medication')}</th>
                   <th className="p-2 text-start">{t('reports.revenue')}</th>
                   <th className="p-2 text-start">{t('reports.qty_sold')}</th>
@@ -380,9 +379,11 @@ function SalesReportBody({ data }: { data: SalesReport }) {
               <tbody>
                 {top_items.map((row) => (
                   <tr key={row.medication_id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">{row.name_ar ?? row.name}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.revenue}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{fmt(row.qty_smallest)}</td>
+                    <td className="p-2 font-medium text-text">{row.name_ar ?? row.name}</td>
+                    <td className="p-2 tabular-nums text-text">{row.revenue}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">
+                      {fmt(row.qty_smallest)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -396,12 +397,12 @@ function SalesReportBody({ data }: { data: SalesReport }) {
 
 function MethodTable({ rows }: { rows: { method: string; count: number; total: string }[] }) {
   if (rows.length === 0) {
-    return <p className="py-4 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>;
+    return <p className="py-4 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>;
   }
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="border-b border-border text-xs text-slate-500">
+        <tr className="border-b border-border text-xs text-muted-text">
           <th className="p-2 text-start">{t('reports.method')}</th>
           <th className="p-2 text-start">{t('reports.count')}</th>
           <th className="p-2 text-start">{t('reports.total')}</th>
@@ -410,9 +411,9 @@ function MethodTable({ rows }: { rows: { method: string; count: number; total: s
       <tbody>
         {rows.map((row) => (
           <tr key={row.method} className="border-b border-border/60">
-            <td className="p-2 text-slate-800">{t(`reports.method_${row.method}`)}</td>
-            <td className="p-2 tabular-nums text-slate-600">{row.count}</td>
-            <td className="p-2 tabular-nums text-slate-800">{row.total}</td>
+            <td className="p-2 text-text">{t(`reports.method_${row.method}`)}</td>
+            <td className="p-2 tabular-nums text-text-secondary">{row.count}</td>
+            <td className="p-2 tabular-nums text-text">{row.total}</td>
           </tr>
         ))}
       </tbody>
@@ -491,7 +492,7 @@ function ProfitTab({ branchId, canExport }: { branchId: string; canExport: boole
       ) : reportQuery.data ? (
         <ProfitReportBody data={reportQuery.data} />
       ) : (
-        <p className="py-6 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+        <p className="py-6 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
       )}
     </div>
   );
@@ -532,16 +533,16 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
 
       <Card>
         <CardContent className="pt-6">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800">{t('reports.pl_trend')}</h2>
+          <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.pl_trend')}</h2>
           {chartData.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+            <p className="py-6 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
           ) : (
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="bucket" fontSize={12} stroke="#64748b" />
-                  <YAxis fontSize={12} stroke="#64748b" />
+                  <XAxis dataKey="bucket" fontSize={12} stroke="var(--muted-text)" />
+                  <YAxis fontSize={12} stroke="var(--muted-text)" />
                   <Tooltip />
                   <Legend />
                   <Bar dataKey="revenue" name={t('reports.pl_revenue')} fill="var(--primary-600)" />
@@ -550,7 +551,7 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
                     type="monotone"
                     dataKey="gross_profit"
                     name={t('reports.pl_gross_profit')}
-                    stroke="#15803d"
+                    stroke="var(--success)"
                     strokeWidth={2}
                     dot={false}
                   />
@@ -564,15 +565,13 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card>
           <CardContent className="pt-6">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">
-              {t('reports.pl_by_category')}
-            </h2>
+            <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.pl_by_category')}</h2>
             {by_category.length === 0 ? (
-              <p className="py-4 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+              <p className="py-4 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-xs text-slate-500">
+                  <tr className="border-b border-border text-xs text-muted-text">
                     <th className="p-2 text-start">{t('reports.pl_category')}</th>
                     <th className="p-2 text-start">{t('reports.pl_profit')}</th>
                     <th className="p-2 text-start">{t('reports.pl_margin')}</th>
@@ -584,11 +583,11 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
                       key={row.category_id ?? 'uncategorized'}
                       className="border-b border-border/60"
                     >
-                      <td className="p-2 font-medium text-slate-800">
+                      <td className="p-2 font-medium text-text">
                         {row.name_ar ?? t('reports.pl_uncategorized')}
                       </td>
-                      <td className="p-2 tabular-nums text-slate-800">{row.profit}</td>
-                      <td className="p-2 tabular-nums text-slate-600">
+                      <td className="p-2 tabular-nums text-text">{row.profit}</td>
+                      <td className="p-2 tabular-nums text-text-secondary">
                         {row.margin_percent ? `${row.margin_percent}%` : '—'}
                       </td>
                     </tr>
@@ -601,17 +600,17 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
 
         <Card>
           <CardContent className="pt-6">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">
+            <h2 className="mb-3 text-sm font-semibold text-text">
               {t('reports.pl_expense_categories')}
             </h2>
             {by_expense_category.length === 0 ? (
-              <p className="py-4 text-center text-sm text-slate-500">
+              <p className="py-4 text-center text-sm text-muted-text">
                 {t('reports.pl_no_expenses')}
               </p>
             ) : (
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-xs text-slate-500">
+                  <tr className="border-b border-border text-xs text-muted-text">
                     <th className="p-2 text-start">{t('reports.pl_category')}</th>
                     <th className="p-2 text-start">{t('reports.total')}</th>
                   </tr>
@@ -619,8 +618,8 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
                 <tbody>
                   {by_expense_category.map((row) => (
                     <tr key={row.expense_category_id} className="border-b border-border/60">
-                      <td className="p-2 font-medium text-slate-800">{row.name_ar}</td>
-                      <td className="p-2 tabular-nums text-slate-800">{row.total}</td>
+                      <td className="p-2 font-medium text-text">{row.name_ar}</td>
+                      <td className="p-2 tabular-nums text-text">{row.total}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -632,13 +631,13 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
 
       <Card>
         <CardContent className="pt-6">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800">{t('reports.pl_top_items')}</h2>
+          <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.pl_top_items')}</h2>
           {top_items.length === 0 ? (
-            <p className="py-4 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+            <p className="py-4 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('reports.medication')}</th>
                   <th className="p-2 text-start">{t('reports.revenue')}</th>
                   <th className="p-2 text-start">{t('reports.pl_cogs')}</th>
@@ -649,13 +648,13 @@ function ProfitReportBody({ data }: { data: ProfitLossReport }) {
               <tbody>
                 {top_items.map((row) => (
                   <tr key={row.medication_id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">
+                    <td className="p-2 font-medium text-text">
                       {row.name_ar ?? row.name ?? t('reports.pl_uncategorized')}
                     </td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.revenue}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{row.cogs}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.profit}</td>
-                    <td className="p-2 tabular-nums text-slate-600">
+                    <td className="p-2 tabular-nums text-text">{row.revenue}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">{row.cogs}</td>
+                    <td className="p-2 tabular-nums text-text">{row.profit}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">
                       {row.margin_percent ? `${row.margin_percent}%` : '—'}
                     </td>
                   </tr>
@@ -725,7 +724,7 @@ function SuppliersTab({ branchId, canExport }: { branchId: string; canExport: bo
       ) : reportQuery.data ? (
         <SuppliersReportBody data={reportQuery.data} />
       ) : (
-        <p className="py-6 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+        <p className="py-6 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
       )}
     </div>
   );
@@ -759,13 +758,13 @@ function SuppliersReportBody({ data }: { data: SupplierPerformanceReport }) {
       {chartData.length > 0 && (
         <Card>
           <CardContent className="pt-6">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">{t('reports.sup_chart')}</h2>
+            <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.sup_chart')}</h2>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="name" fontSize={11} stroke="#64748b" />
-                  <YAxis fontSize={12} stroke="#64748b" />
+                  <XAxis dataKey="name" fontSize={11} stroke="var(--muted-text)" />
+                  <YAxis fontSize={12} stroke="var(--muted-text)" />
                   <Tooltip />
                   <Legend />
                   <Bar
@@ -773,7 +772,11 @@ function SuppliersReportBody({ data }: { data: SupplierPerformanceReport }) {
                     name={t('reports.sup_chart_ordered')}
                     fill="var(--primary-600)"
                   />
-                  <Bar dataKey="received" name={t('reports.sup_chart_received')} fill="#15803d" />
+                  <Bar
+                    dataKey="received"
+                    name={t('reports.sup_chart_received')}
+                    fill="var(--success)"
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -784,11 +787,11 @@ function SuppliersReportBody({ data }: { data: SupplierPerformanceReport }) {
       <Card>
         <CardContent className="pt-6">
           {suppliers.length === 0 ? (
-            <p className="py-4 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+            <p className="py-4 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('reports.supplier')}</th>
                   <th className="p-2 text-start">{t('reports.sup_po_count')}</th>
                   <th className="p-2 text-start">{t('reports.sup_ordered_value')}</th>
@@ -801,17 +804,17 @@ function SuppliersReportBody({ data }: { data: SupplierPerformanceReport }) {
               <tbody>
                 {suppliers.map((row) => (
                   <tr key={row.supplier_id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">{row.name}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{row.po_count}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.ordered_value}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{row.received_value}</td>
-                    <td className="p-2 tabular-nums text-slate-800">
+                    <td className="p-2 font-medium text-text">{row.name}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">{row.po_count}</td>
+                    <td className="p-2 tabular-nums text-text">{row.ordered_value}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">{row.received_value}</td>
+                    <td className="p-2 tabular-nums text-text">
                       {row.fill_rate_percent ? `${row.fill_rate_percent}%` : '—'}
                     </td>
-                    <td className="p-2 tabular-nums text-slate-800">
+                    <td className="p-2 tabular-nums text-text">
                       {row.full_supply_rate_percent ? `${row.full_supply_rate_percent}%` : '—'}
                     </td>
-                    <td className="p-2 tabular-nums text-slate-600">
+                    <td className="p-2 tabular-nums text-text-secondary">
                       {row.avg_lead_time_days ?? '—'}
                     </td>
                   </tr>
@@ -881,7 +884,7 @@ function CustomersTab({ branchId, canExport }: { branchId: string; canExport: bo
       ) : reportQuery.data ? (
         <CustomersReportBody data={reportQuery.data} />
       ) : (
-        <p className="py-6 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+        <p className="py-6 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
       )}
     </div>
   );
@@ -907,14 +910,14 @@ function CustomersReportBody({ data }: { data: CustomerAnalyticsReport }) {
 
       <Card>
         <CardContent className="pt-6">
-          <h2 className="mb-1 text-sm font-semibold text-slate-800">{t('reports.cust_top')}</h2>
-          <p className="mb-3 text-xs text-slate-500">{t('reports.rfm_note')}</p>
+          <h2 className="mb-1 text-sm font-semibold text-text">{t('reports.cust_top')}</h2>
+          <p className="mb-3 text-xs text-muted-text">{t('reports.rfm_note')}</p>
           {customers.length === 0 ? (
-            <p className="py-4 text-center text-sm text-slate-500">{t('reports.no_customers')}</p>
+            <p className="py-4 text-center text-sm text-muted-text">{t('reports.no_customers')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('reports.customer')}</th>
                   <th className="p-2 text-start">{t('reports.cust_invoices')}</th>
                   <th className="p-2 text-start">{t('reports.cust_refunds')}</th>
@@ -927,20 +930,24 @@ function CustomersReportBody({ data }: { data: CustomerAnalyticsReport }) {
               <tbody>
                 {customers.map((row) => (
                   <tr key={row.customer_id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">
+                    <td className="p-2 font-medium text-text">
                       {row.name ?? '—'}
                       {row.phone && (
-                        <span className="ms-2 text-xs text-slate-500">{row.phone}</span>
+                        <span className="ms-2 text-xs text-muted-text">{row.phone}</span>
                       )}
                     </td>
-                    <td className="p-2 tabular-nums text-slate-600">{row.invoice_count}</td>
-                    <td className="p-2 tabular-nums text-slate-600">
+                    <td className="p-2 tabular-nums text-text-secondary">{row.invoice_count}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">
                       {row.refund_count > 0 ? row.refund_count : '—'}
                     </td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.net_spend}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{row.last_purchase ?? '—'}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{row.recency_days ?? '—'}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.loyalty_points}</td>
+                    <td className="p-2 tabular-nums text-text">{row.net_spend}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">
+                      {row.last_purchase ?? '—'}
+                    </td>
+                    <td className="p-2 tabular-nums text-text-secondary">
+                      {row.recency_days ?? '—'}
+                    </td>
+                    <td className="p-2 tabular-nums text-text">{row.loyalty_points}</td>
                   </tr>
                 ))}
               </tbody>
@@ -952,15 +959,13 @@ function CustomersReportBody({ data }: { data: CustomerAnalyticsReport }) {
       {chartData.length > 0 && (
         <Card>
           <CardContent className="pt-6">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">
-              {t('reports.cust_net_spend')}
-            </h2>
+            <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.cust_net_spend')}</h2>
             <div className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis dataKey="name" fontSize={11} stroke="#64748b" />
-                  <YAxis fontSize={12} stroke="#64748b" />
+                  <XAxis dataKey="name" fontSize={11} stroke="var(--muted-text)" />
+                  <YAxis fontSize={12} stroke="var(--muted-text)" />
                   <Tooltip />
                   <Bar dataKey="net" fill="var(--primary-600)" />
                 </BarChart>
@@ -1018,7 +1023,7 @@ function StockLevelSubTab({ branchId, canExport }: { branchId: string; canExport
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="flex items-center gap-2 text-sm text-slate-700">
+        <label className="flex items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
             checked={lowStockOnly}
@@ -1060,13 +1065,13 @@ function StockLevelSubTab({ branchId, canExport }: { branchId: string; canExport
           <Card>
             <CardContent className="pt-6">
               {query.data.items.length === 0 ? (
-                <p className="py-4 text-center text-sm text-slate-500">
+                <p className="py-4 text-center text-sm text-muted-text">
                   {t('reports.empty_range')}
                 </p>
               ) : (
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border text-xs text-slate-500">
+                    <tr className="border-b border-border text-xs text-muted-text">
                       <th className="p-2 text-start">{t('reports.medication')}</th>
                       <th className="p-2 text-start">{t('reports.on_hand')}</th>
                       <th className="p-2 text-start">{t('reports.reorder_point')}</th>
@@ -1076,13 +1081,11 @@ function StockLevelSubTab({ branchId, canExport }: { branchId: string; canExport
                   <tbody>
                     {query.data.items.map((row) => (
                       <tr key={row.medication_id} className="border-b border-border/60">
-                        <td className="p-2 font-medium text-slate-800">
+                        <td className="p-2 font-medium text-text">
                           {row.trade_name_ar ?? row.trade_name}
                         </td>
-                        <td className="p-2 tabular-nums text-slate-800">
-                          {fmt(row.cached_quantity)}
-                        </td>
-                        <td className="p-2 tabular-nums text-slate-600">
+                        <td className="p-2 tabular-nums text-text">{fmt(row.cached_quantity)}</td>
+                        <td className="p-2 tabular-nums text-text-secondary">
                           {row.reorder_point ? fmt(row.reorder_point) : '—'}
                         </td>
                         <td className="p-2">
@@ -1129,11 +1132,11 @@ function ValuationSubTab({ branchId }: { branchId: string }) {
       <Card>
         <CardContent className="pt-6">
           {data.items.length === 0 ? (
-            <p className="py-4 text-center text-sm text-slate-500">{t('reports.empty_range')}</p>
+            <p className="py-4 text-center text-sm text-muted-text">{t('reports.empty_range')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('reports.medication')}</th>
                   <th className="p-2 text-start">{t('reports.quantity')}</th>
                   <th className="p-2 text-start">{t('reports.value')}</th>
@@ -1142,11 +1145,11 @@ function ValuationSubTab({ branchId }: { branchId: string }) {
               <tbody>
                 {data.items.map((row) => (
                   <tr key={row.medication_id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">
+                    <td className="p-2 font-medium text-text">
                       {row.trade_name_ar ?? row.trade_name}
                     </td>
-                    <td className="p-2 tabular-nums text-slate-600">{fmt(row.quantity)}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.value}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">{fmt(row.quantity)}</td>
+                    <td className="p-2 tabular-nums text-text">{row.value}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1212,10 +1215,10 @@ function MovementSubTab({ branchId }: { branchId: string }) {
 
           <Card>
             <CardContent className="pt-6">
-              <h2 className="mb-3 text-sm font-semibold text-slate-800">{t('reports.by_type')}</h2>
+              <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.by_type')}</h2>
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-xs text-slate-500">
+                  <tr className="border-b border-border text-xs text-muted-text">
                     <th className="p-2 text-start">{t('reports.by_type')}</th>
                     <th className="p-2 text-start">{t('reports.count')}</th>
                     <th className="p-2 text-start">{t('reports.quantity')}</th>
@@ -1226,9 +1229,9 @@ function MovementSubTab({ branchId }: { branchId: string }) {
                     const row = query.data.by_type[mt];
                     return (
                       <tr key={mt} className="border-b border-border/60">
-                        <td className="p-2 text-slate-800">{t(`reports.movement_${mt}`)}</td>
-                        <td className="p-2 tabular-nums text-slate-600">{row.count}</td>
-                        <td className="p-2 tabular-nums text-slate-800">{fmt(row.net_quantity)}</td>
+                        <td className="p-2 text-text">{t(`reports.movement_${mt}`)}</td>
+                        <td className="p-2 tabular-nums text-text-secondary">{row.count}</td>
+                        <td className="p-2 tabular-nums text-text">{fmt(row.net_quantity)}</td>
                       </tr>
                     );
                   })}
@@ -1240,17 +1243,13 @@ function MovementSubTab({ branchId }: { branchId: string }) {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <Card>
               <CardContent className="pt-6">
-                <h2 className="mb-3 text-sm font-semibold text-slate-800">
-                  {t('reports.fast_movers')}
-                </h2>
+                <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.fast_movers')}</h2>
                 <MoverTable rows={query.data.fast_movers} />
               </CardContent>
             </Card>
             <Card>
               <CardContent className="pt-6">
-                <h2 className="mb-3 text-sm font-semibold text-slate-800">
-                  {t('reports.slow_movers')}
-                </h2>
+                <h2 className="mb-3 text-sm font-semibold text-text">{t('reports.slow_movers')}</h2>
                 <MoverTable rows={query.data.slow_movers} />
               </CardContent>
             </Card>
@@ -1319,15 +1318,15 @@ function ExpiryWasteSubTab({
                 <Card key={key}>
                   <CardContent className="space-y-1 pt-5">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs text-slate-500">{t(`inventory.bucket_${key}`)}</span>
+                      <span className="text-xs text-muted-text">
+                        {t(`inventory.bucket_${key}`)}
+                      </span>
                       <Badge tone={SEV_TONE[bucket.severity]}>
                         {t(`inventory.severity_${bucket.severity}`)}
                       </Badge>
                     </div>
-                    <div className="text-2xl font-bold tabular-nums text-slate-900">
-                      {bucket.count}
-                    </div>
-                    <div className="text-xs tabular-nums text-slate-500">
+                    <div className="text-2xl font-bold tabular-nums text-text">{bucket.count}</div>
+                    <div className="text-xs tabular-nums text-muted-text">
                       {canFinancial ? `${bucket.total_value} — ` : ''}
                       {fmt(bucket.total_quantity)}
                     </div>
@@ -1356,7 +1355,7 @@ function ExpiryWasteSubTab({
                   value={query.data.waste_swept.value}
                 />
                 {query.data.waste_swept.count > 0 && (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted-text">
                     {t('reports.waste_count')}: {query.data.waste_swept.count}
                   </p>
                 )}
@@ -1367,7 +1366,7 @@ function ExpiryWasteSubTab({
           {canFinancial && (
             <Card>
               <CardContent className="pt-6">
-                <h2 className="mb-3 text-sm font-semibold text-slate-800">
+                <h2 className="mb-3 text-sm font-semibold text-text">
                   {t('reports.expiry_trend')}
                 </h2>
                 <div className="h-64">
@@ -1379,8 +1378,8 @@ function ExpiryWasteSubTab({
                       }))}
                     >
                       <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                      <XAxis dataKey="label" fontSize={11} stroke="#64748b" />
-                      <YAxis fontSize={12} stroke="#64748b" />
+                      <XAxis dataKey="label" fontSize={11} stroke="var(--muted-text)" />
+                      <YAxis fontSize={12} stroke="var(--muted-text)" />
                       <Tooltip />
                       <Bar dataKey="value" fill="var(--warning)" />
                     </BarChart>
@@ -1396,12 +1395,12 @@ function ExpiryWasteSubTab({
             return (
               <Card key={key}>
                 <CardContent className="pt-6">
-                  <h2 className="mb-3 text-sm font-semibold text-slate-800">
+                  <h2 className="mb-3 text-sm font-semibold text-text">
                     {t(`inventory.bucket_${key}`)}
                   </h2>
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-border text-xs text-slate-500">
+                      <tr className="border-b border-border text-xs text-muted-text">
                         <th className="p-2 text-start">{t('inventory.medication')}</th>
                         <th className="p-2 text-start">{t('inventory.batch_number')}</th>
                         <th className="p-2 text-start">{t('inventory.expiry')}</th>
@@ -1413,15 +1412,17 @@ function ExpiryWasteSubTab({
                     <tbody>
                       {bucket.batches.map((row) => (
                         <tr key={row.batch_id} className="border-b border-border/60">
-                          <td className="p-2 font-medium text-slate-800">
+                          <td className="p-2 font-medium text-text">
                             {row.trade_name_ar ?? row.trade_name}
                           </td>
-                          <td className="p-2 text-slate-600">{row.batch_number}</td>
-                          <td className="p-2 tabular-nums text-slate-600">{row.expiry_date}</td>
-                          <td className="p-2 tabular-nums text-slate-600">{row.days_left}</td>
-                          <td className="p-2 tabular-nums text-slate-800">{fmt(row.quantity)}</td>
+                          <td className="p-2 text-text-secondary">{row.batch_number}</td>
+                          <td className="p-2 tabular-nums text-text-secondary">
+                            {row.expiry_date}
+                          </td>
+                          <td className="p-2 tabular-nums text-text-secondary">{row.days_left}</td>
+                          <td className="p-2 tabular-nums text-text">{fmt(row.quantity)}</td>
                           {canFinancial && (
-                            <td className="p-2 tabular-nums text-slate-800">{row.value}</td>
+                            <td className="p-2 tabular-nums text-text">{row.value}</td>
                           )}
                         </tr>
                       ))}
@@ -1448,12 +1449,12 @@ function MoverTable({
   }[];
 }) {
   if (rows.length === 0) {
-    return <p className="py-4 text-center text-sm text-slate-500">{t('reports.no_movers')}</p>;
+    return <p className="py-4 text-center text-sm text-muted-text">{t('reports.no_movers')}</p>;
   }
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="border-b border-border text-xs text-slate-500">
+        <tr className="border-b border-border text-xs text-muted-text">
           <th className="p-2 text-start">{t('reports.medication')}</th>
           <th className="p-2 text-start">{t('reports.qty_sold')}</th>
         </tr>
@@ -1461,10 +1462,8 @@ function MoverTable({
       <tbody>
         {rows.map((row) => (
           <tr key={row.medication_id} className="border-b border-border/60">
-            <td className="p-2 font-medium text-slate-800">
-              {row.trade_name_ar ?? row.trade_name}
-            </td>
-            <td className="p-2 tabular-nums text-slate-800">{fmt(row.qty_sold)}</td>
+            <td className="p-2 font-medium text-text">{row.trade_name_ar ?? row.trade_name}</td>
+            <td className="p-2 tabular-nums text-text">{fmt(row.qty_sold)}</td>
           </tr>
         ))}
       </tbody>

@@ -268,7 +268,7 @@ export default function UsersPage() {
           ) : (
             <table className="w-full text-start text-sm">
               <thead>
-                <tr className="border-b border-border text-start text-xs text-slate-500">
+                <tr className="border-b border-border text-start text-xs text-muted-text">
                   <th className="p-2 text-start">{t('users.username')}</th>
                   <th className="p-2 text-start">{t('users.full_name')}</th>
                   <th className="p-2 text-start">{t('users.role')}</th>
@@ -281,7 +281,7 @@ export default function UsersPage() {
                   const isSelf = u.id === currentUser?.id || u.username === currentUser?.username;
                   return (
                     <tr key={u.id} className="border-b border-border/60">
-                      <td className="p-2 font-medium text-slate-800">
+                      <td className="p-2 font-medium text-text">
                         <div className="flex items-center gap-2">
                           <span>{u.username}</span>
                           {isSelf && (
@@ -291,7 +291,7 @@ export default function UsersPage() {
                           )}
                         </div>
                       </td>
-                      <td className="p-2 text-slate-700">{u.full_name}</td>
+                      <td className="p-2 text-text-secondary">{u.full_name}</td>
                       <td className="p-2">
                         <Select
                           className="h-8"
@@ -356,7 +356,7 @@ export default function UsersPage() {
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="text-danger hover:bg-red-50 hover:text-danger"
+                            className="text-danger hover:bg-danger-soft hover:text-danger"
                             onClick={() => setDeleteTarget(u)}
                           >
                             {t('users.delete')}
@@ -465,7 +465,7 @@ export default function UsersPage() {
             sessionsMut.mutate();
           }}
         >
-          <p className="text-sm text-slate-700">{t('users.revoke_sessions_hint')}</p>
+          <p className="text-sm text-text-secondary">{t('users.revoke_sessions_hint')}</p>
           <Field label={t('users.status_reason')}>
             <Input
               value={sessionReason}
@@ -499,10 +499,10 @@ export default function UsersPage() {
           </div>
         ) : accessQuery.data ? (
           <div className="space-y-4">
-            <div className="rounded-[var(--radius-md)] bg-slate-50 p-3 text-sm">
-              <p className="font-semibold text-slate-900">{t('users.access_title')}</p>
-              <p className="text-slate-600">{t('users.access_hint')}</p>
-              <p className="mt-1 text-xs text-slate-500">
+            <div className="rounded-[var(--radius-md)] bg-surface p-3 text-sm">
+              <p className="font-semibold text-text">{t('users.access_title')}</p>
+              <p className="text-text-secondary">{t('users.access_hint')}</p>
+              <p className="mt-1 text-xs text-muted-text">
                 {t('users.access_version')}: {accessQuery.data.version}
               </p>
             </div>
@@ -607,10 +607,10 @@ export default function UsersPage() {
         title={t('users.delete')}
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-700">{t('users.delete_confirm')}</p>
-          <div className="rounded-[var(--radius-md)] bg-slate-50 p-3 text-sm">
-            <p className="font-semibold text-slate-900">{deleteTarget?.full_name}</p>
-            <p className="font-mono text-xs text-slate-500">@{deleteTarget?.username}</p>
+          <p className="text-sm text-text-secondary">{t('users.delete_confirm')}</p>
+          <div className="rounded-[var(--radius-md)] bg-surface p-3 text-sm">
+            <p className="font-semibold text-text">{deleteTarget?.full_name}</p>
+            <p className="font-mono text-xs text-muted-text">@{deleteTarget?.username}</p>
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <Button
@@ -688,8 +688,8 @@ function PermissionRow({
         aria-label={item.code}
       />
       <div className="min-w-0 flex-1">
-        <p className="truncate font-mono text-sm text-slate-800">{item.code}</p>
-        <p className="text-xs text-slate-500">{t(`users.access_source_${source}`)}</p>
+        <p className="truncate font-mono text-sm text-text">{item.code}</p>
+        <p className="text-xs text-muted-text">{t(`users.access_source_${source}`)}</p>
       </div>
       {effect !== 'inherit' && (
         <Button size="sm" variant="ghost" onClick={() => onChange('inherit')}>

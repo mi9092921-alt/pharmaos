@@ -222,11 +222,11 @@ function DecisionCard({
         </div>
 
         {row.trade_name_en && row.trade_name_ar ? (
-          <p className="text-sm text-slate-600">{row.trade_name_en}</p>
+          <p className="text-sm text-text-secondary">{row.trade_name_en}</p>
         ) : null}
 
         {row.existing_product ? (
-          <p className="rounded-md bg-amber-50 p-3 text-sm text-slate-800">
+          <p className="rounded-md bg-warning-soft p-3 text-sm text-text">
             {t('trust.review.already_in_catalog', { name: row.existing_product })}
           </p>
         ) : null}
@@ -241,7 +241,7 @@ function DecisionCard({
               placeholder={t('trust.review.manufacturer_hint')}
               disabled={!canDecide || decide.isPending}
             />
-            <p className="text-xs text-slate-500">{t('trust.review.manufacturer_why')}</p>
+            <p className="text-xs text-muted-text">{t('trust.review.manufacturer_why')}</p>
           </div>
         ) : null}
 
@@ -319,7 +319,7 @@ function DecisionCard({
         </div>
 
         {!canDecide ? (
-          <p className="text-xs text-slate-500">{t('trust.review.needs_owner')}</p>
+          <p className="text-xs text-muted-text">{t('trust.review.needs_owner')}</p>
         ) : null}
       </CardContent>
     </Card>
@@ -350,7 +350,7 @@ function ReviewTab({ canDecide }: { canDecide: boolean }) {
               ? t('trust.review.headline', { count: heldCount })
               : t('trust.review.headline_none')}
           </p>
-          <p className="text-sm text-slate-600">{t('trust.review.intro')}</p>
+          <p className="text-sm text-text-secondary">{t('trust.review.intro')}</p>
         </CardContent>
       </Card>
 
@@ -406,15 +406,15 @@ function CoverageTab() {
             <Card>
               <CardContent className="grid gap-4 pt-4 sm:grid-cols-3">
                 <div>
-                  <p className="text-sm text-slate-600">{t('trust.coverage.products')}</p>
+                  <p className="text-sm text-text-secondary">{t('trust.coverage.products')}</p>
                   <p className="text-2xl font-bold">{data.products}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-slate-600">{t('trust.coverage.saleable')}</p>
+                  <p className="text-sm text-text-secondary">{t('trust.coverage.saleable')}</p>
                   <p className="text-2xl font-bold text-success">{data.saleable}</p>
                 </div>
                 <div>
-                  <p className="text-sm text-slate-600">{t('trust.coverage.not_saleable')}</p>
+                  <p className="text-sm text-text-secondary">{t('trust.coverage.not_saleable')}</p>
                   <p className="text-2xl font-bold text-danger">{data.not_saleable}</p>
                 </div>
               </CardContent>
@@ -445,7 +445,7 @@ function CoverageTab() {
             <Card>
               <CardContent className="space-y-2 pt-4">
                 <p className="font-semibold">{t('trust.coverage.gaps_title')}</p>
-                <p className="text-xs text-slate-500">{t('trust.coverage.gaps_hint')}</p>
+                <p className="text-xs text-muted-text">{t('trust.coverage.gaps_hint')}</p>
                 <div className="flex flex-wrap gap-2">
                   {data.gaps.map((gap) => (
                     <Button
@@ -500,7 +500,7 @@ function CoverageTab() {
                     <Badge tone="warning">{t('trust.coverage.unconfirmed')}</Badge>
                   ) : null}
                 </div>
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-text-secondary">
                   {item.missing.length === 0
                     ? t('trust.coverage.nothing_missing')
                     : t('trust.coverage.missing_list', {
@@ -524,7 +524,7 @@ export default function CatalogTrustPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-xl font-bold">{t('trust.title')}</h1>
-        <p className="text-sm text-slate-600">{t('trust.subtitle')}</p>
+        <p className="text-sm text-text-secondary">{t('trust.subtitle')}</p>
       </div>
       <Tabs
         value={tab}

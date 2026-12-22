@@ -6,8 +6,8 @@ import { cn } from '@pharmaos/ui';
 import { useToasts } from '@/lib/toast-store';
 
 const TONE_CLASSES: Record<string, string> = {
-  success: 'border-success/30 bg-green-50 text-success',
-  error: 'border-danger/30 bg-red-50 text-danger',
+  success: 'border-success/30 bg-success-soft text-success',
+  error: 'border-danger/30 bg-danger-soft text-danger',
   info: 'border-primary-500/30 bg-primary-50 text-primary-700',
 };
 

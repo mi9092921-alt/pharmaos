@@ -103,7 +103,7 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-overlay p-4"
       onMouseDown={() => {
         // Backdrop close belongs to THIS overlay only when it is the topmost
         // (the dialog content stopPropagation already shields inner clicks).
@@ -118,12 +118,12 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
         className={cn(
-          'w-full rounded-[var(--radius-lg)] border border-border bg-white p-6 shadow-xl outline-none',
+          'w-full rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-6 shadow-xl outline-none',
           SIZE_CLASS[size],
           className,
         )}
       >
-        {title && <h2 className="mb-4 text-lg font-bold text-slate-900">{title}</h2>}
+        {title && <h2 className="mb-4 text-lg font-bold text-text">{title}</h2>}
         {children}
       </div>
     </div>

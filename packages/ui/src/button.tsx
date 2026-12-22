@@ -10,11 +10,12 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 'bg-primary-600 text-white hover:bg-primary-700 shadow-sm',
+        primary: 'bg-primary-600 text-primary-foreground hover:bg-primary-700 shadow-sm',
+        secondary: 'bg-secondary-600 text-secondary-foreground hover:bg-secondary-700 shadow-sm',
         outline:
-          'border border-border bg-white text-slate-800 hover:bg-primary-50 hover:text-primary-700 shadow-xs',
-        danger: 'bg-danger text-white hover:opacity-90 shadow-sm',
-        ghost: 'text-slate-700 hover:bg-primary-50 hover:text-primary-700',
+          'border border-border bg-surface-elevated text-text hover:bg-primary-50 hover:text-primary-700 shadow-xs',
+        danger: 'bg-danger text-primary-foreground hover:opacity-90 shadow-sm',
+        ghost: 'text-text-secondary hover:bg-primary-50 hover:text-primary-700',
       },
       size: {
         // Heights come from the --control-h-* tokens (globals.css) — never

@@ -31,7 +31,7 @@ export function ChangePasswordScreen({ onDone }: { onDone: () => void }) {
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>{t('password.title')}</CardTitle>
-          <p className="text-sm text-slate-500">{t('password.body')}</p>
+          <p className="text-sm text-muted-text">{t('password.body')}</p>
         </CardHeader>
         <CardContent>
           <form

@@ -57,7 +57,7 @@ export default function CompliancePage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('compliance.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('compliance.no_branch')}</p>;
   }
 
   return (
@@ -78,7 +78,7 @@ export default function CompliancePage() {
         }
       />
 
-      <p className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+      <p className="rounded-[var(--radius-md)] border border-warning-border bg-warning-soft px-4 py-2 text-xs text-warning-text">
         {t('compliance.simulator_note')}
       </p>
 
@@ -100,7 +100,7 @@ export default function CompliancePage() {
       ) : canTt ? (
         <TtEventsTab branchId={branchId} />
       ) : (
-        <p className="py-10 text-center text-sm text-slate-500">{t('errors.E-AUTH-002')}</p>
+        <p className="py-10 text-center text-sm text-muted-text">{t('errors.E-AUTH-002')}</p>
       )}
     </div>
   );
@@ -129,8 +129,8 @@ function ComplianceServiceBanner() {
     <div
       className={
         blocked
-          ? 'rounded-[var(--radius-md)] border border-red-200 bg-red-50 px-4 py-2 text-xs text-red-900'
-          : 'rounded-[var(--radius-md)] border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-700'
+          ? 'rounded-[var(--radius-md)] border border-danger-border bg-danger-soft px-4 py-2 text-xs text-danger-text'
+          : 'rounded-[var(--radius-md)] border border-border bg-surface px-4 py-2 text-xs text-text-secondary'
       }
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -199,13 +199,13 @@ function EreceiptsTab({ branchId }: { branchId: string }) {
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">
+            <p className="py-6 text-center text-sm text-muted-text">
               {t('compliance.empty_ereceipts')}
             </p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('compliance.invoice')}</th>
                   <th className="p-2 text-start">{t('compliance.status')}</th>
                   <th className="p-2 text-start">{t('compliance.eta_uuid')}</th>
@@ -216,13 +216,17 @@ function EreceiptsTab({ branchId }: { branchId: string }) {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="border-b border-border/60">
-                    <td className="p-2 font-mono text-xs text-slate-800">
+                    <td className="p-2 font-mono text-xs text-text">
                       {r.invoice_number ?? r.invoice_id.slice(0, 8)}
                     </td>
                     <td className="p-2">{statusBadge(r.status)}</td>
-                    <td className="p-2 font-mono text-xs text-slate-600">{r.eta_uuid ?? '—'}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{r.submission_attempts}</td>
-                    <td className="p-2 text-xs text-slate-400">
+                    <td className="p-2 font-mono text-xs text-text-secondary">
+                      {r.eta_uuid ?? '—'}
+                    </td>
+                    <td className="p-2 tabular-nums text-text-secondary">
+                      {r.submission_attempts}
+                    </td>
+                    <td className="p-2 text-xs text-text-subtle">
                       {r.created_at.slice(0, 16).replace('T', ' ')}
                     </td>
                   </tr>
@@ -278,11 +282,11 @@ function TtEventsTab({ branchId }: { branchId: string }) {
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">{t('compliance.empty_tt')}</p>
+            <p className="py-6 text-center text-sm text-muted-text">{t('compliance.empty_tt')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('compliance.event_type')}</th>
                   <th className="p-2 text-start">{t('compliance.serial')}</th>
                   <th className="p-2 text-start">{t('compliance.status')}</th>
@@ -296,10 +300,10 @@ function TtEventsTab({ branchId }: { branchId: string }) {
                     <td className="p-2">
                       <Badge tone="neutral">{t(`compliance.evt_${r.event_type}`)}</Badge>
                     </td>
-                    <td className="p-2 font-mono text-xs text-slate-600">{r.serial_number}</td>
+                    <td className="p-2 font-mono text-xs text-text-secondary">{r.serial_number}</td>
                     <td className="p-2">{statusBadge(r.status)}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{r.report_attempts}</td>
-                    <td className="p-2 text-xs text-slate-400">
+                    <td className="p-2 tabular-nums text-text-secondary">{r.report_attempts}</td>
+                    <td className="p-2 text-xs text-text-subtle">
                       {r.created_at.slice(0, 16).replace('T', ' ')}
                     </td>
                   </tr>

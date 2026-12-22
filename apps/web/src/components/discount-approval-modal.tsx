@@ -58,8 +58,8 @@ export function DiscountApprovalModal({
           if (canSubmit) mut.mutate();
         }}
       >
-        <p className="text-sm text-slate-600">{t('pos.discount_approval_hint')}</p>
-        <p className="text-center text-lg font-bold tabular-nums text-slate-900">{percent}%</p>
+        <p className="text-sm text-text-secondary">{t('pos.discount_approval_hint')}</p>
+        <p className="text-center text-lg font-bold tabular-nums text-text">{percent}%</p>
         <div className="space-y-1">
           <Label>{t('pos.discount_approver_username')}</Label>
           <Input

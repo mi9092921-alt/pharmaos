@@ -79,7 +79,7 @@ export default function LoginPage() {
           />
           {/* <p>, not CardTitle (<h2>): the h1 below must stay the page's first
               and only heading — an h2 before h1 breaks the document outline. */}
-          <p className="text-base font-medium text-slate-500">{t('app.tagline')}</p>
+          <p className="text-base font-medium text-muted-text">{t('app.tagline')}</p>
         </CardHeader>
         <CardContent>
           <h1 className="mb-4 text-center text-lg font-bold">{t('login.title')}</h1>
@@ -88,7 +88,7 @@ export default function LoginPage() {
           {errorCode && (
             <div
               role="alert"
-              className="mb-4 rounded-[var(--radius-md)] border border-danger/30 bg-red-50 p-3 text-sm text-danger"
+              className="mb-4 rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-3 text-sm text-danger"
             >
               {localizedErrorMessage(errorCode, t('login.error_fallback'))}
             </div>
@@ -102,8 +102,10 @@ export default function LoginPage() {
           {licenseAttention && lic && (
             <div
               role={licenseDanger ? 'alert' : 'status'}
-              className={`mb-4 space-y-2 rounded-[var(--radius-md)] border p-3 text-sm text-slate-700 ${
-                licenseDanger ? 'border-danger/40 bg-red-50' : 'border-warning/70 bg-amber-50'
+              className={`mb-4 space-y-2 rounded-[var(--radius-md)] border p-3 text-sm text-text-secondary ${
+                licenseDanger
+                  ? 'border-danger/40 bg-danger-soft'
+                  : 'border-warning/70 bg-warning-soft'
               }`}
             >
               <div className="font-medium">
@@ -116,7 +118,7 @@ export default function LoginPage() {
                 <div>{t('login.license_days_left', { days: lic.days_left })}</div>
               )}
               {keystoreUnavailable ? (
-                <div className="rounded-[var(--radius-sm)] border border-danger/30 bg-red-50 p-2 text-xs text-danger">
+                <div className="rounded-[var(--radius-sm)] border border-danger/30 bg-danger-soft p-2 text-xs text-danger">
                   {t('shell.keystore_recovery')}
                 </div>
               ) : (
@@ -160,7 +162,7 @@ export default function LoginPage() {
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={t(showPassword ? 'login.hide_password' : 'login.show_password')}
                   aria-pressed={showPassword}
-                  className="absolute inset-y-0 end-0.5 my-auto flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] text-slate-500 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="absolute inset-y-0 end-0.5 my-auto flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] text-muted-text hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 >
                   <Icon name={showPassword ? 'eye_off' : 'eye'} size={16} />
                 </button>
@@ -174,7 +176,7 @@ export default function LoginPage() {
             <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
-                  <Spinner className="size-4 border-white/70" aria-hidden />
+                  <Spinner className="size-4 border-primary-foreground/70" aria-hidden />
                   {t('login.submitting')}
                 </>
               ) : (

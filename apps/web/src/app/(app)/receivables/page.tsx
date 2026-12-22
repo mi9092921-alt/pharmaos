@@ -68,7 +68,7 @@ export default function ReceivablesPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   const data = debtorsQuery.data;
@@ -78,8 +78,8 @@ export default function ReceivablesPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">{t('receivables.title')}</h1>
-          <p className="text-sm text-slate-500">{t('receivables.subtitle')}</p>
+          <h1 className="text-2xl font-bold text-text">{t('receivables.title')}</h1>
+          <p className="text-sm text-muted-text">{t('receivables.subtitle')}</p>
         </div>
         <div className="flex items-center gap-2">
           {canSetLimit && (
@@ -111,7 +111,7 @@ export default function ReceivablesPage() {
             <Card>
               <CardContent className="flex items-center gap-3 pt-4">
                 <span className="font-semibold">{t('receivables.total_outstanding')}</span>
-                <span className="text-xl font-bold tabular-nums text-slate-900">
+                <span className="text-xl font-bold tabular-nums text-text">
                   {formatMoney(data.total_outstanding, CURRENCY)}
                 </span>
               </CardContent>
@@ -119,7 +119,7 @@ export default function ReceivablesPage() {
             <Card>
               <CardContent className="overflow-x-auto p-0">
                 <table className="w-full text-sm">
-                  <thead className="bg-slate-50 text-slate-600">
+                  <thead className="bg-surface text-text-secondary">
                     <tr>
                       <th className="p-2 text-start">{t('receivables.customer')}</th>
                       <th className="p-2 text-start">{t('receivables.phone')}</th>
@@ -131,8 +131,8 @@ export default function ReceivablesPage() {
                   <tbody>
                     {data.debtors.map((d) => (
                       <tr key={d.customer_id} className="border-t border-border">
-                        <td className="p-2 font-medium text-slate-800">{d.name}</td>
-                        <td className="p-2 text-slate-600" dir="ltr">
+                        <td className="p-2 font-medium text-text">{d.name}</td>
+                        <td className="p-2 text-text-secondary" dir="ltr">
                           {d.phone ?? '—'}
                         </td>
                         <td className="p-2 text-end font-bold tabular-nums">
@@ -237,7 +237,7 @@ function CollectModal({
           if (!invalid && !mut.isPending) mut.mutate();
         }}
       >
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-text-secondary">
           {t('receivables.balance')}:{' '}
           <span className="font-bold tabular-nums">{formatMoney(debtor.balance, CURRENCY)}</span>
         </p>
@@ -250,7 +250,7 @@ function CollectModal({
             autoFocus
             className="h-12 text-center text-lg tabular-nums"
           />
-          <p className={`text-xs ${invalid ? 'text-danger' : 'text-slate-500'}`}>
+          <p className={`text-xs ${invalid ? 'text-danger' : 'text-muted-text'}`}>
             {t('receivables.collect_hint')}
           </p>
         </div>
@@ -313,7 +313,7 @@ function StatementModal({ customerId, onClose }: { customerId: string; onClose: 
       >
         {data && (
           <div className="space-y-3">
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-text-secondary">
               {t('receivables.balance')}:{' '}
               <span className="font-bold tabular-nums">{formatMoney(data.balance, CURRENCY)}</span>
               {data.credit_limit !== null && (
@@ -333,7 +333,7 @@ function StatementModal({ customerId, onClose }: { customerId: string; onClose: 
             </p>
             <div className="max-h-80 overflow-y-auto">
               <table className="w-full text-sm">
-                <thead className="text-slate-500">
+                <thead className="text-muted-text">
                   <tr>
                     <th className="p-1.5 text-start">{t('receivables.date')}</th>
                     <th className="p-1.5 text-start">{t('receivables.type')}</th>
@@ -343,7 +343,7 @@ function StatementModal({ customerId, onClose }: { customerId: string; onClose: 
                 <tbody>
                   {data.entries.map((e) => (
                     <tr key={e.id} className="border-t border-border">
-                      <td className="p-1.5 text-slate-600">{formatDateTime(e.created_at)}</td>
+                      <td className="p-1.5 text-text-secondary">{formatDateTime(e.created_at)}</td>
                       <td className="p-1.5">{t(`receivables.entry_${e.entry_type}`)}</td>
                       <td
                         className={`p-1.5 text-end font-semibold tabular-nums ${
@@ -409,10 +409,10 @@ function LimitModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
                 <li key={c.id}>
                   <button
                     type="button"
-                    className="w-full p-2 text-start hover:bg-slate-50"
+                    className="w-full p-2 text-start hover:bg-surface"
                     onClick={() => setPicked({ id: c.id, name: c.name })}
                   >
-                    {c.name} {c.phone && <span className="text-slate-500">· {c.phone}</span>}
+                    {c.name} {c.phone && <span className="text-muted-text">· {c.phone}</span>}
                   </button>
                 </li>
               ))}
@@ -426,9 +426,9 @@ function LimitModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
               if (!invalid && !mut.isPending) mut.mutate();
             }}
           >
-            <p className="font-semibold text-slate-800">{picked.name}</p>
+            <p className="font-semibold text-text">{picked.name}</p>
             {current.data && (
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-text-secondary">
                 {t('receivables.balance')}:{' '}
                 <span className="font-bold tabular-nums">
                   {formatMoney(current.data.balance, CURRENCY)}
@@ -443,7 +443,7 @@ function LimitModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => 
                 onChange={(e) => setLimit(e.target.value)}
                 className="h-12 text-center text-lg tabular-nums"
               />
-              <p className="text-xs text-slate-500">{t('receivables.limit_help')}</p>
+              <p className="text-xs text-muted-text">{t('receivables.limit_help')}</p>
             </div>
             <div className="flex justify-end gap-2 border-t border-border pt-4">
               <Button type="button" variant="outline" onClick={() => setPicked(null)}>

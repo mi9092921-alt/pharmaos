@@ -58,7 +58,7 @@ export default function ReturnsPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('returns.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('returns.no_branch')}</p>;
   }
 
   return (
@@ -236,7 +236,7 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
         <Card>
           <CardContent className="space-y-4 pt-6">
             <div className="flex items-center justify-between">
-              <div className="text-sm text-slate-600">
+              <div className="text-sm text-text-secondary">
                 {t('returns.invoice_number')}:{' '}
                 <span className="font-mono">{invoice.invoice_number}</span>
               </div>
@@ -261,7 +261,7 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
               <>
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border text-xs text-slate-500">
+                    <tr className="border-b border-border text-xs text-muted-text">
                       <th className="p-2 text-start">{t('returns.medication')}</th>
                       <th className="p-2 text-start">{t('returns.sold')}</th>
                       <th className="p-2 text-start">{t('returns.already_returned')}</th>
@@ -274,15 +274,17 @@ function CreateReturnTab({ branchId }: { branchId: string }) {
                       const max = Number(line.returnable_qty);
                       return (
                         <tr key={line.invoice_item_id} className="border-b border-border/60">
-                          <td className="p-2 font-medium text-slate-800">
+                          <td className="p-2 font-medium text-text">
                             {line.trade_name_ar ?? line.trade_name}
-                            <span className="ms-1 text-xs text-slate-400">
+                            <span className="ms-1 text-xs text-text-subtle">
                               ({line.packaging_name_ar})
                             </span>
                           </td>
-                          <td className="p-2 tabular-nums text-slate-600">{line.sold_qty}</td>
-                          <td className="p-2 tabular-nums text-slate-600">{line.returned_qty}</td>
-                          <td className="p-2 tabular-nums text-slate-800">{line.returnable_qty}</td>
+                          <td className="p-2 tabular-nums text-text-secondary">{line.sold_qty}</td>
+                          <td className="p-2 tabular-nums text-text-secondary">
+                            {line.returned_qty}
+                          </td>
+                          <td className="p-2 tabular-nums text-text">{line.returnable_qty}</td>
                           <td className="p-2">
                             <Input
                               ref={(el) => {
@@ -392,11 +394,11 @@ function HistoryTab({ branchId }: { branchId: string }) {
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">{t('returns.empty')}</p>
+            <p className="py-6 text-center text-sm text-muted-text">{t('returns.empty')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('returns.return_number')}</th>
                   <th className="p-2 text-start">{t('returns.against_invoice')}</th>
                   <th className="p-2 text-start">{t('returns.refund_total')}</th>
@@ -408,15 +410,15 @@ function HistoryTab({ branchId }: { branchId: string }) {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="border-b border-border/60">
-                    <td className="p-2 font-mono text-slate-700">{r.return_number}</td>
-                    <td className="p-2 font-mono text-slate-500">{r.original_invoice_number}</td>
-                    <td className="p-2 tabular-nums text-slate-800">
+                    <td className="p-2 font-mono text-text-secondary">{r.return_number}</td>
+                    <td className="p-2 font-mono text-muted-text">{r.original_invoice_number}</td>
+                    <td className="p-2 tabular-nums text-text">
                       {r.total} {r.currency_code}
                     </td>
                     <td className="p-2">
                       <Badge tone="neutral">{t(`returns.method_${r.refund_method}`)}</Badge>
                     </td>
-                    <td className="p-2 text-xs text-slate-400">{r.created_at.slice(0, 10)}</td>
+                    <td className="p-2 text-xs text-text-subtle">{r.created_at.slice(0, 10)}</td>
                     <td className="p-2 text-end">
                       <Button size="sm" variant="ghost" onClick={() => setDetailId(r.id)}>
                         {t('returns.view')}
@@ -470,8 +472,8 @@ function CreditNoteView({ detail }: { detail: ReturnDetail }) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-lg font-bold text-slate-900">{detail.return_number}</div>
-          <div className="text-xs text-slate-500">
+          <div className="text-lg font-bold text-text">{detail.return_number}</div>
+          <div className="text-xs text-muted-text">
             {t('returns.against_invoice')}:{' '}
             <span className="font-mono">{detail.original_invoice_number}</span>
           </div>
@@ -480,7 +482,7 @@ function CreditNoteView({ detail }: { detail: ReturnDetail }) {
       </div>
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-border text-xs text-slate-500">
+          <tr className="border-b border-border text-xs text-muted-text">
             <th className="p-2 text-start">{t('returns.medication')}</th>
             <th className="p-2 text-start">{t('returns.quantity')}</th>
             <th className="p-2 text-start">{t('returns.line_total')}</th>
@@ -489,32 +491,32 @@ function CreditNoteView({ detail }: { detail: ReturnDetail }) {
         <tbody>
           {detail.items.map((item) => (
             <tr key={item.id} className="border-b border-border/60">
-              <td className="p-2 font-medium text-slate-800">
+              <td className="p-2 font-medium text-text">
                 {item.trade_name_ar ?? item.trade_name}
-                <span className="ms-1 text-xs text-slate-400">({item.packaging_name_ar})</span>
+                <span className="ms-1 text-xs text-text-subtle">({item.packaging_name_ar})</span>
               </td>
-              <td className="p-2 tabular-nums text-slate-600">{item.quantity}</td>
-              <td className="p-2 tabular-nums text-slate-800">{item.line_total}</td>
+              <td className="p-2 tabular-nums text-text-secondary">{item.quantity}</td>
+              <td className="p-2 tabular-nums text-text">{item.line_total}</td>
             </tr>
           ))}
         </tbody>
       </table>
       <div className="space-y-0.5 border-t border-border pt-2 text-sm">
-        <div className="flex justify-between text-slate-600">
+        <div className="flex justify-between text-text-secondary">
           <span>{t('returns.subtotal')}</span>
           <span className="tabular-nums">
             {detail.subtotal} {detail.currency_code}
           </span>
         </div>
         {Number(detail.tax_amount) > 0 && (
-          <div className="flex justify-between text-slate-600">
+          <div className="flex justify-between text-text-secondary">
             <span>{t('receipt.tax')}</span>
             <span className="tabular-nums">
               {detail.tax_amount} {detail.currency_code}
             </span>
           </div>
         )}
-        <div className="flex justify-between text-base font-bold text-slate-900">
+        <div className="flex justify-between text-base font-bold text-text">
           <span>{t('returns.refund_total')}</span>
           <span className="tabular-nums">
             {detail.total} {detail.currency_code}
@@ -522,7 +524,7 @@ function CreditNoteView({ detail }: { detail: ReturnDetail }) {
         </div>
       </div>
       {detail.reason && (
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-muted-text">
           {t('returns.reason')}: {detail.reason}
         </p>
       )}
@@ -536,9 +538,9 @@ function CreditNoteView({ detail }: { detail: ReturnDetail }) {
  */
 function PrintableCreditNote({ detail }: { detail: ReturnDetail }) {
   return (
-    <div className="receipt-print mx-auto max-w-[300px] bg-white p-4 text-center text-sm text-black">
+    <div className="receipt-print mx-auto max-w-[300px] bg-print-bg p-4 text-center text-sm text-print-ink">
       <p className="text-lg font-extrabold">{t('returns.credit_note')}</p>
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <div className="flex justify-between text-xs">
         <span className="font-mono">{detail.return_number}</span>
         <span className="tabular-nums">{detail.created_at.slice(0, 10)}</span>
@@ -547,14 +549,14 @@ function PrintableCreditNote({ detail }: { detail: ReturnDetail }) {
         {t('returns.against_invoice')}:{' '}
         <span className="font-mono">{detail.original_invoice_number}</span>
       </div>
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <table className="w-full text-xs">
         <tbody>
           {detail.items.map((item) => (
             <tr key={item.id}>
               <td className="py-0.5 text-start">
                 {item.trade_name_ar ?? item.trade_name}
-                <span className="text-[10px] text-slate-600">
+                <span className="text-[10px] text-text-secondary">
                   {' '}
                   ({Number(item.quantity)} × {item.packaging_name_ar})
                 </span>
@@ -564,7 +566,7 @@ function PrintableCreditNote({ detail }: { detail: ReturnDetail }) {
           ))}
         </tbody>
       </table>
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <div className="space-y-0.5 text-xs">
         <div className="flex justify-between">
           <span>{t('returns.subtotal')}</span>

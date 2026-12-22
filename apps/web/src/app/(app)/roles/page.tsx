@@ -165,13 +165,13 @@ export default function RolesPage() {
                   className={`w-full rounded-[var(--radius-md)] border p-3 text-start transition-colors ${
                     selectedRoleId === role.id
                       ? 'border-primary-500 bg-primary-50'
-                      : 'border-border hover:bg-slate-50'
+                      : 'border-border hover:bg-surface'
                   }`}
                 >
-                  <p className="font-semibold text-slate-900">
+                  <p className="font-semibold text-text">
                     {role.is_system ? t(`role.${role.code}`) : role.name_ar}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-muted-text">
                     {role.code} · {role.user_count} {t('roles.users')}
                   </p>
                 </button>
@@ -188,7 +188,7 @@ export default function RolesPage() {
               <>
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-lg font-semibold text-slate-900">
+                    <h2 className="text-lg font-semibold text-text">
                       {selectedRole.is_system
                         ? t(`role.${selectedRole.code}`)
                         : selectedRole.name_ar}
@@ -241,7 +241,7 @@ export default function RolesPage() {
                 {!selectedRole.is_system && (
                   <div className="space-y-3">
                     {preview && (
-                      <div className="rounded-[var(--radius-md)] bg-slate-50 p-3 text-sm">
+                      <div className="rounded-[var(--radius-md)] bg-surface p-3 text-sm">
                         <p className="font-semibold">{t('roles.preview_title')}</p>
                         <p>
                           {t('roles.preview_added')}: {preview.added.length}
@@ -278,7 +278,7 @@ export default function RolesPage() {
         <CardContent className="space-y-4 pt-6">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="font-semibold text-slate-900">{t('roles.compare')}</h2>
+              <h2 className="font-semibold text-text">{t('roles.compare')}</h2>
               <p className="text-sm text-muted-text">{t('roles.compare_hint')}</p>
             </div>
             <span className="text-xs text-muted-text">{compareIds.length}/6</span>
@@ -409,7 +409,7 @@ export default function RolesPage() {
         title={t('roles.delete')}
       >
         <div className="space-y-4">
-          <p className="text-sm text-slate-700">{t('roles.delete_confirm')}</p>
+          <p className="text-sm text-text-secondary">{t('roles.delete_confirm')}</p>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
               {t('users.cancel')}
@@ -459,8 +459,8 @@ function PermissionToggle({
         className="h-4 w-4 accent-primary"
       />
       <span className="min-w-0">
-        <span className="block truncate font-mono text-sm text-slate-800">{permission.code}</span>
-        <span className="block truncate text-xs text-slate-500">
+        <span className="block truncate font-mono text-sm text-text">{permission.code}</span>
+        <span className="block truncate text-xs text-muted-text">
           {permission.name_ar || permission.name_en || permission.code}
         </span>
       </span>

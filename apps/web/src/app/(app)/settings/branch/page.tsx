@@ -113,7 +113,7 @@ export default function BranchSettingsPage() {
   if (!branch) {
     return (
       <div className="mx-auto max-w-md py-12 text-center space-y-4">
-        <p className="text-slate-600 font-medium">{t('settings.no_branch')}</p>
+        <p className="text-text-secondary font-medium">{t('settings.no_branch')}</p>
         {canEdit ? (
           <div className="flex flex-col gap-3 max-w-xs mx-auto">
             <Input
@@ -129,7 +129,7 @@ export default function BranchSettingsPage() {
             </Button>
           </div>
         ) : (
-          <p className="text-xs text-slate-400">{t('settings.readonly')}</p>
+          <p className="text-xs text-text-subtle">{t('settings.readonly')}</p>
         )}
       </div>
     );
@@ -153,7 +153,7 @@ export default function BranchSettingsPage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-slate-900">{t('nav.branch_settings')}</h1>
+        <h1 className="text-2xl font-bold text-text">{t('nav.branch_settings')}</h1>
         {!canEdit && <span className="text-sm text-warning">{t('settings.readonly')}</span>}
       </div>
 
@@ -338,7 +338,7 @@ function BackupManagementCard({
         <CardTitle className="text-base">{t('settings.backup.title')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 pt-0">
-        <p className="text-sm text-slate-500">{t('settings.backup.hint')}</p>
+        <p className="text-sm text-muted-text">{t('settings.backup.hint')}</p>
         <div className="flex flex-wrap gap-3">
           <Button
             type="button"
@@ -374,8 +374,8 @@ function BackupManagementCard({
         </div>
 
         {showExportKey && (
-          <div className="space-y-4 rounded-[var(--radius-md)] border border-slate-200 bg-slate-50 p-4">
-            <p className="text-sm text-slate-600">{t('settings.backup.export_key_hint')}</p>
+          <div className="space-y-4 rounded-[var(--radius-md)] border border-border bg-surface p-4">
+            <p className="text-sm text-text-secondary">{t('settings.backup.export_key_hint')}</p>
             {!revealedKey ? (
               <form
                 className="space-y-3"
@@ -405,7 +405,7 @@ function BackupManagementCard({
               <div className="space-y-3">
                 <div
                   dir="ltr"
-                  className="break-all rounded-[var(--radius-md)] bg-slate-900 p-3 font-mono text-xs text-emerald-300 select-all"
+                  className="break-all rounded-[var(--radius-md)] bg-code-surface p-3 font-mono text-xs text-code-text select-all"
                 >
                   {revealedKey}
                 </div>
@@ -438,22 +438,22 @@ function BackupManagementCard({
                 </div>
 
                 {/* Printable recovery sheet (visible only inside @media print via .receipt-print). */}
-                <div className="receipt-print rounded-lg border-2 border-slate-800 p-6 text-slate-900">
+                <div className="receipt-print rounded-lg border-2 border-print-border bg-print-bg p-6 text-print-ink">
                   <h2 className="text-xl font-bold">{t('settings.backup.key_sheet_title')}</h2>
-                  <p className="mt-1 text-sm text-slate-600">
+                  <p className="mt-1 text-sm text-text-secondary">
                     {pharmacyName} — {branchName}
                   </p>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <p className="mt-1 text-xs text-muted-text">
                     {t('settings.backup.printed_at')}{' '}
                     {new Date().toLocaleString(`${getLocale()}-u-nu-latn`)}
                   </p>
                   <p className="mt-4 text-sm font-medium">{t('settings.backup.key_sheet_note')}</p>
-                  <p className="mt-4 text-xs font-semibold text-slate-700">
+                  <p className="mt-4 text-xs font-semibold text-text-secondary">
                     {t('settings.backup.key_label')}
                   </p>
                   <div
                     dir="ltr"
-                    className="mt-2 break-all rounded border border-slate-400 bg-slate-50 p-4 font-mono text-sm tracking-wider"
+                    className="mt-2 break-all rounded border border-border-strong bg-surface p-4 font-mono text-sm tracking-wider"
                   >
                     {revealedKey}
                   </div>
@@ -465,7 +465,7 @@ function BackupManagementCard({
 
         {showRestore && (
           <form
-            className="space-y-4 rounded-[var(--radius-md)] border border-danger/30 bg-red-50 p-4"
+            className="space-y-4 rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-4"
             onSubmit={(event) => {
               event.preventDefault();
               if (!restoreFile || confirmation !== 'RESTORE_BACKUP') return;
@@ -499,7 +499,7 @@ function BackupManagementCard({
                 autoComplete="off"
                 dir="ltr"
               />
-              <span className="text-xs text-slate-500">
+              <span className="text-xs text-muted-text">
                 {t('settings.backup.confirmation_hint')}
               </span>
             </div>
@@ -580,7 +580,7 @@ function TaxProfileCard({ branchId, canEdit }: { branchId: string; canEdit: bool
       </CardHeader>
       <CardContent className="pt-0">
         {!profile ? (
-          <p className="text-sm text-slate-500">{t('settings.tax_none')}</p>
+          <p className="text-sm text-muted-text">{t('settings.tax_none')}</p>
         ) : (
           <form
             className="grid grid-cols-1 gap-4 sm:grid-cols-2"
@@ -623,7 +623,7 @@ function TaxProfileCard({ branchId, canEdit }: { branchId: string; canEdit: bool
                 <option value="zatca">{t('settings.einvoice_zatca')}</option>
               </Select>
             </div>
-            <p className="text-xs text-slate-500 sm:col-span-2">
+            <p className="text-xs text-muted-text sm:col-span-2">
               {t('settings.medicine_vat_hint')}
             </p>
             {canEdit && (
@@ -643,8 +643,8 @@ function TaxProfileCard({ branchId, canEdit }: { branchId: string; canEdit: bool
 function Info({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className="font-medium text-slate-800">{value}</div>
+      <div className="text-xs text-muted-text">{label}</div>
+      <div className="font-medium text-text">{value}</div>
     </div>
   );
 }
@@ -693,7 +693,7 @@ function Checkbox({
   disabled?: boolean;
 }) {
   return (
-    <label className="flex items-center gap-2 text-sm text-slate-700">
+    <label className="flex items-center gap-2 text-sm text-text-secondary">
       <input
         type="checkbox"
         checked={checked}

@@ -872,7 +872,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   return (
@@ -895,7 +895,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
       </header>
 
       {noOpenSession && (
-        <div className="pos-notice flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+        <div className="pos-notice flex items-center justify-between rounded-[var(--radius-md)] border border-warning-border bg-warning-soft px-4 py-2 text-sm text-warning-text">
           <span>{t('pos.no_session_hint')}</span>
           <Link href="/cashier" className="font-semibold text-primary-700 hover:underline">
             {t('cashier.open')}
@@ -904,7 +904,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
       )}
 
       {resumedFrom && (
-        <div className="pos-notice flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+        <div className="pos-notice flex items-center justify-between rounded-[var(--radius-md)] border border-warning-border bg-warning-soft px-4 py-2 text-sm text-warning-text">
           <span>
             {resumedFrom.label
               ? t('parked.banner', { label: resumedFrom.label })
@@ -954,12 +954,12 @@ function PosWorkspace({ workspace }: { workspace: string }) {
             }
           }}
         />
-        {searching && <p className="absolute mt-1 text-xs text-slate-500">{t('pos.searching')}</p>}
+        {searching && <p className="absolute mt-1 text-xs text-muted-text">{t('pos.searching')}</p>}
         <p className="pos-scan-hint">{t('pos.scan_hint')}</p>
         {results && (
-          <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
+          <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-surface-elevated shadow-lg">
             {results.length === 0 ? (
-              <p className="px-3 py-2 text-sm text-slate-500">{t('pos.no_results')}</p>
+              <p className="px-3 py-2 text-sm text-muted-text">{t('pos.no_results')}</p>
             ) : (
               results.map((m, i) => (
                 <button
@@ -981,11 +981,11 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                       {m.shelf_location}
                     </Badge>
                   ) : (
-                    <span className="ms-2 text-xs text-slate-400">
+                    <span className="ms-2 text-xs text-text-subtle">
                       {t('inventory.no_location')}
                     </span>
                   )}
-                  <span className="ms-2 text-xs tabular-nums text-slate-400">{m.on_hand}</span>
+                  <span className="ms-2 text-xs tabular-nums text-text-subtle">{m.on_hand}</span>
                 </button>
               ))
             )}
@@ -1034,7 +1034,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
               <>
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border text-xs text-slate-500">
+                    <tr className="border-b border-border text-xs text-muted-text">
                       <th className="p-2 text-start">#</th>
                       <th className="p-2 text-start">{t('inventory.medication')}</th>
                       <th className="p-2 text-start">{t('pos.unit')}</th>
@@ -1054,14 +1054,14 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                           onClick={() => setSel(i)}
                           className={`cursor-default border-b border-border/60 ${
                             stockIssue?.insufficient
-                              ? 'bg-red-50/70'
+                              ? 'bg-danger-soft/70'
                               : i === sel
                                 ? 'bg-primary-50/70'
                                 : ''
                           }`}
                         >
-                          <td className="p-2 text-xs text-slate-400">{i + 1}</td>
-                          <td className="p-2 font-medium text-slate-800">
+                          <td className="p-2 text-xs text-text-subtle">{i + 1}</td>
+                          <td className="p-2 font-medium text-text">
                             {l.name}
                             {l.shelfLocation && (
                               <Badge
@@ -1086,7 +1086,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                                       ? `${t('prescriptions.remaining')}: ${l.prescriptionRemainingHint}`
                                       : undefined
                                   }
-                                  className="ms-2 inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-success hover:bg-green-200"
+                                  className="ms-2 inline-flex items-center gap-1 rounded-full bg-success-soft-strong px-2.5 py-0.5 text-xs font-medium text-success hover:bg-success-border"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setRxPickerFor(i);
@@ -1097,7 +1097,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                               ) : (
                                 <button
                                   type="button"
-                                  className="ms-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-warning hover:bg-amber-200"
+                                  className="ms-2 inline-flex items-center gap-1 rounded-full bg-warning-soft-strong px-2.5 py-0.5 text-xs font-medium text-warning hover:bg-warning-border"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     setRxPickerFor(i);
@@ -1135,7 +1135,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                               </Button>
                               <Input
                                 className={`h-8 w-16 text-center ${
-                                  stockIssue?.insufficient ? 'border-red-400 text-danger' : ''
+                                  stockIssue?.insufficient ? 'border-danger text-danger' : ''
                                 }`}
                                 inputMode="decimal"
                                 value={l.qty}
@@ -1146,8 +1146,8 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                               </Button>
                             </div>
                           </td>
-                          <td className="p-2 tabular-nums text-slate-600">{l.unitPrice}</td>
-                          <td className="p-2 tabular-nums font-semibold text-slate-800">
+                          <td className="p-2 tabular-nums text-text-secondary">{l.unitPrice}</td>
+                          <td className="p-2 tabular-nums font-semibold text-text">
                             {Number.isFinite(total) ? total.toFixed(2) : '—'}
                           </td>
                           <td className="p-2">
@@ -1168,7 +1168,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                 {hasInsufficientStock && (
                   <div
                     role="alert"
-                    className="mt-3 rounded-[var(--radius-md)] border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-danger"
+                    className="mt-3 rounded-[var(--radius-md)] border border-danger-border bg-danger-soft px-3 py-2 text-sm font-medium text-danger"
                   >
                     {t('errors.E-STK-001')}
                   </div>
@@ -1192,9 +1192,9 @@ function PosWorkspace({ workspace }: { workspace: string }) {
           {/* Loyalty redemption (only when a customer with points is attached) */}
           {customer && customer.loyalty_points > 0 && cart.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/50 p-3">
-              <Label className="text-sm text-slate-700">
+              <Label className="text-sm text-text-secondary">
                 {t('pos.redeem_points')}{' '}
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-muted-text">
                   ({t('customers.balance')}: {customer.loyalty_points})
                 </span>
               </Label>
@@ -1218,8 +1218,8 @@ function PosWorkspace({ workspace }: { workspace: string }) {
 
           {/* WAVE 2 / D-05 — manual discount (the server decides who may do it alone) */}
           {cart.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
-              <Label className="text-sm text-slate-700">{t('pos.discount_label')}</Label>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3">
+              <Label className="text-sm text-text-secondary">{t('pos.discount_label')}</Label>
               <div className="flex items-center gap-2">
                 {discountApproval && discountApproval.percent === discountPercentStr && (
                   <Badge tone="success">
@@ -1244,8 +1244,8 @@ function PosWorkspace({ workspace }: { workspace: string }) {
 
           {/* 2D pack-serial capture (optional; EDA track & trace) */}
           {cart.length > 0 && (
-            <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3">
-              <Label className="text-xs text-slate-500">{t('pos.serials_label')}</Label>
+            <div className="rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3">
+              <Label className="text-xs text-muted-text">{t('pos.serials_label')}</Label>
               <div className="mt-1 flex items-center gap-2">
                 <Input
                   id="pos-serial-scan"
@@ -1263,7 +1263,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
               </div>
               {posSerials.length > 0 && (
                 <div className="mt-2 space-y-1">
-                  <p className="text-xs font-medium text-slate-600">
+                  <p className="text-xs font-medium text-text-secondary">
                     {t('pos.serials_captured')}: {posSerials.length}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -1275,7 +1275,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                         {s}
                         <button
                           type="button"
-                          className="text-slate-400 hover:text-danger"
+                          className="text-text-subtle hover:text-danger"
                           onClick={() => setPosSerials((prev) => prev.filter((x) => x !== s))}
                         >
                           ✕
@@ -1285,34 +1285,34 @@ function PosWorkspace({ workspace }: { workspace: string }) {
                   </div>
                 </div>
               )}
-              <p className="mt-1 text-xs text-slate-400">{t('pos.serials_hint')}</p>
+              <p className="mt-1 text-xs text-text-subtle">{t('pos.serials_hint')}</p>
             </div>
           )}
         </aside>
       </div>
 
       {/* Totals + pay */}
-      <footer className="pos-pay-bar flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-white p-4">
-        <div className="text-sm text-slate-500">
+      <footer className="pos-pay-bar flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-4">
+        <div className="text-sm text-muted-text">
           {t('pos.items_count')}: <span className="tabular-nums">{cart.length}</span>
         </div>
         <div className="flex items-center gap-4">
           <div className="text-end">
             {manualDiscount > 0 && (
-              <div className="text-xs text-emerald-700">
+              <div className="text-xs text-success">
                 {t('pos.discount_amount')}: −{formatMoney(manualDiscount, currency)}
               </div>
             )}
             {effectiveRedeem > 0 && (
-              <div className="text-xs text-emerald-700">
+              <div className="text-xs text-success">
                 {t('pos.redeem_discount')}: −{formatMoney(redeemDiscount, currency)}
               </div>
             )}
-            <div className="text-xl font-bold text-slate-900">
+            <div className="text-xl font-bold text-text">
               {t('pos.total')}:{' '}
               <span className="tabular-nums">{formatMoney(netTotal, currency)}</span>
             </div>
-            <div className="text-xs text-slate-400">{t('pos.vat_inclusive')}</div>
+            <div className="text-xs text-text-subtle">{t('pos.vat_inclusive')}</div>
           </div>
           <Button
             size="lg"
@@ -1329,8 +1329,8 @@ function PosWorkspace({ workspace }: { workspace: string }) {
           </Button>
         </div>
       </footer>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
-        <div className="text-xs text-slate-500">{t('pos.ddi_hint')}</div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3">
+        <div className="text-xs text-muted-text">{t('pos.ddi_hint')}</div>
         <Button
           size="sm"
           variant="outline"
@@ -1341,9 +1341,9 @@ function PosWorkspace({ workspace }: { workspace: string }) {
         </Button>
       </div>
       {ddiResult && (
-        <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3 text-sm">
+        <div className="rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-slate-800">{t('pos.ddi_status')}</span>
+            <span className="font-semibold text-text">{t('pos.ddi_status')}</span>
             <Badge
               tone={
                 ddiResult.status === 'completed_no_approved_interactions' ? 'success' : 'warning'
@@ -1362,7 +1362,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
               )}
             </Badge>
           </div>
-          <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-500">
+          <div className="mt-2 flex flex-wrap gap-4 text-xs text-muted-text">
             <span>
               {t('pos.ddi_alerts')}: {ddiResult.alerts.length}
             </span>
@@ -1393,7 +1393,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
       {hasUnlinkedRx && (
         <p className="text-center text-xs text-danger">{t('pos.rx_missing_hint')}</p>
       )}
-      <p className="text-center text-xs text-slate-400">{t('pos.shortcuts')}</p>
+      <p className="text-center text-xs text-text-subtle">{t('pos.shortcuts')}</p>
 
       {ddiModalOpen && ddiResult && (
         <DdiConfirmModal
@@ -1539,27 +1539,27 @@ function PosWorkspace({ workspace }: { workspace: string }) {
       )}
 
       {done && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-border bg-white p-8 text-center shadow-xl">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4">
+          <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-8 text-center shadow-xl">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-success-soft-strong text-2xl">
               ✓
             </div>
-            <h2 className="mb-2 text-xl font-bold text-slate-900">{t('pos.sale_done')}</h2>
-            <p className="mb-1 text-sm text-slate-600">
+            <h2 className="mb-2 text-xl font-bold text-text">{t('pos.sale_done')}</h2>
+            <p className="mb-1 text-sm text-text-secondary">
               {t('pos.invoice_no')}: <span className="font-mono">{done.invoiceNumber}</span>
             </p>
             {done.pointsRedeemed > 0 && (
-              <p className="mb-1 text-xs text-emerald-700">
+              <p className="mb-1 text-xs text-success">
                 {t('pos.redeem_discount')}: −{formatMoney(done.discountAmount, done.currency)} (
                 {done.pointsRedeemed} {t('customers.points')})
               </p>
             )}
-            <p className="mb-1 text-lg font-semibold text-slate-900">
+            <p className="mb-1 text-lg font-semibold text-text">
               {t('pos.total')}:{' '}
               <span className="tabular-nums">{formatMoney(done.total, done.currency)}</span>
             </p>
             {Number(done.taxAmount) > 0 && (
-              <p className="mb-1 text-xs text-slate-500">
+              <p className="mb-1 text-xs text-muted-text">
                 {t('pos.vat_included')}:{' '}
                 <span className="tabular-nums">{formatMoney(done.taxAmount, done.currency)}</span>
               </p>
@@ -1573,7 +1573,7 @@ function PosWorkspace({ workspace }: { workspace: string }) {
               </p>
             )}
             {done.pointsEarned !== null && done.pointsEarned > 0 && (
-              <p className="mb-3 text-sm text-emerald-700">
+              <p className="mb-3 text-sm text-success">
                 ★ {t('pos.points_earned')}:{' '}
                 <span className="tabular-nums font-bold">{done.pointsEarned}</span>
               </p>
@@ -1582,14 +1582,14 @@ function PosWorkspace({ workspace }: { workspace: string }) {
             {/* Receipt print status (M9) */}
             <p className="mb-4 min-h-5 text-sm">
               {printState === 'printing' && (
-                <span className="text-slate-500">{t('pos.printing')}</span>
+                <span className="text-muted-text">{t('pos.printing')}</span>
               )}
               {printState === 'ok' && <span className="text-success">✓ {t('pos.printed_ok')}</span>}
               {printState === 'unconfigured' && (
-                <span className="text-slate-500">{t('pos.printer_missing')}</span>
+                <span className="text-muted-text">{t('pos.printer_missing')}</span>
               )}
               {printState === 'paper' && (
-                <span className="text-slate-500">{t('pos.paper_browser')}</span>
+                <span className="text-muted-text">{t('pos.paper_browser')}</span>
               )}
               {printState === 'failed' && (
                 <span className="text-danger">{t('pos.print_failed')}</span>
@@ -1632,7 +1632,9 @@ function PosWorkspace({ workspace }: { workspace: string }) {
 function PrintableReceipt({ receipt }: { receipt: InvoiceReceipt }) {
   const width = receipt.paper_size === '80mm' ? 'max-w-[300px]' : 'max-w-[420px]';
   return (
-    <div className={`receipt-print mx-auto ${width} bg-white p-4 text-center text-sm text-black`}>
+    <div
+      className={`receipt-print mx-auto ${width} bg-print-bg p-4 text-center text-sm text-print-ink`}
+    >
       <Image
         src="/brand/pharmaos-mark-mono.svg"
         alt="PharmaOS"
@@ -1659,21 +1661,21 @@ function PrintableReceipt({ receipt }: { receipt: InvoiceReceipt }) {
           {t('receipt.tax_no')}: {receipt.tax_registration_no}
         </p>
       )}
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <div className="flex justify-between text-xs">
         <span>
           {t('receipt.invoice')}: <span className="font-mono">{receipt.invoice_number}</span>
         </span>
         <span className="tabular-nums">{receipt.created_at_display}</span>
       </div>
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <table className="w-full text-xs">
         <tbody>
           {receipt.lines.map((line, i) => (
             <tr key={i}>
               <td className="py-0.5 text-start">
                 {line.name}
-                <span className="text-[10px] text-slate-600">
+                <span className="text-[10px] text-text-secondary">
                   {' '}
                   ({Number(line.quantity)} × {line.unit_name})
                 </span>
@@ -1683,7 +1685,7 @@ function PrintableReceipt({ receipt }: { receipt: InvoiceReceipt }) {
           ))}
         </tbody>
       </table>
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <div className="space-y-0.5 text-xs">
         <div className="flex justify-between">
           <span>{t('receipt.subtotal')}</span>
@@ -1781,8 +1783,8 @@ function CustomerPicker({
     return (
       <div className="pos-side-card pos-customer-card flex items-center justify-between rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/60 p-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="font-semibold text-slate-800">{customer.name}</span>
-          {customer.phone && <span className="text-slate-500">{customer.phone}</span>}
+          <span className="font-semibold text-text">{customer.name}</span>
+          {customer.phone && <span className="text-muted-text">{customer.phone}</span>}
           <Badge tone="primary">
             {t('customers.points')}: {customer.loyalty_points}
           </Badge>
@@ -1795,8 +1797,8 @@ function CustomerPicker({
   }
 
   return (
-    <div className="pos-side-card pos-customer-card rounded-[var(--radius-lg)] border border-border bg-white p-3">
-      <Label className="text-xs text-slate-500">{t('pos.customer')}</Label>
+    <div className="pos-side-card pos-customer-card rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3">
+      <Label className="text-xs text-muted-text">{t('pos.customer')}</Label>
       <div className="relative mt-1">
         <Input
           value={term}
@@ -1832,7 +1834,7 @@ function CustomerPicker({
           placeholder={t('pos.search_customer')}
         />
         {open && term.trim().length >= 2 && results.length > 0 && (
-          <div className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
+          <div className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-[var(--radius-md)] border border-border bg-surface-elevated shadow-lg">
             {results.map((c, i) => (
               <button
                 key={c.id}
@@ -1847,14 +1849,14 @@ function CustomerPicker({
                   setOpen(false);
                 }}
               >
-                <span className="text-slate-800">{c.name}</span>
-                <span className="text-xs text-slate-400">{c.phone ?? ''}</span>
+                <span className="text-text">{c.name}</span>
+                <span className="text-xs text-text-subtle">{c.phone ?? ''}</span>
               </button>
             ))}
           </div>
         )}
       </div>
-      <p className="mt-1 text-xs text-slate-400">{t('pos.walk_in_hint')}</p>
+      <p className="mt-1 text-xs text-text-subtle">{t('pos.walk_in_hint')}</p>
     </div>
   );
 }
@@ -2040,7 +2042,7 @@ function PaymentModal({
             if (!blocked && !saleMut.isPending) saleMut.mutate(undefined);
           }}
         >
-          <p className="text-center text-2xl font-bold text-slate-900">
+          <p className="text-center text-2xl font-bold text-text">
             <span className="tabular-nums">{formatMoney(clientTotal, currency)}</span>
           </p>
 
@@ -2104,7 +2106,7 @@ function PaymentModal({
                   <p className="text-sm text-danger">{t('pos.split_invalid')}</p>
                 )}
                 {customerId && (
-                  <div className="flex items-center gap-2 text-sm text-slate-600">
+                  <div className="flex items-center gap-2 text-sm text-text-secondary">
                     <span>{t('pos.split_rest_on')}</span>
                     <Button
                       type="button"
@@ -2125,7 +2127,7 @@ function PaymentModal({
                   </div>
                 )}
                 {!splitInvalid && splitCash !== '' && (
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-text-secondary">
                     {splitRest === 'credit' ? t('pos.split_credit_rest') : t('pos.split_card_rest')}
                     :{' '}
                     <span className="tabular-nums font-bold">
@@ -2157,7 +2159,7 @@ function PaymentModal({
 
           {method === 'store_credit' && (
             <div className="space-y-3">
-              <p className="text-sm text-slate-700">
+              <p className="text-sm text-text-secondary">
                 {t('pos.store_credit_use')}:{' '}
                 <span className="font-bold tabular-nums">{formatMoney(scUse, currency)}</span>
                 {' / '}
@@ -2166,7 +2168,7 @@ function PaymentModal({
               </p>
               {scRemainder > 0 && (
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-text-secondary">
                     <span>
                       {t('pos.split_rest_on')} ({formatMoney(scRemainder, currency)})
                     </span>
@@ -2210,7 +2212,9 @@ function PaymentModal({
           )}
 
           {method === 'credit' && (
-            <p className="rounded bg-amber-50 p-3 text-sm text-amber-800">{t('pos.credit_note')}</p>
+            <p className="rounded bg-warning-soft p-3 text-sm text-warning-text">
+              {t('pos.credit_note')}
+            </p>
           )}
 
           {method === 'cash' && (
@@ -2309,8 +2313,8 @@ function PrescriptionPickerModal({
       title={t('pos.rx_picker_title')}
       className="max-h-[80vh] max-w-lg overflow-y-auto"
     >
-      <p className="mb-3 text-sm text-slate-600">
-        {t('pos.rx_for_item')}: <span className="font-semibold text-slate-800">{medName}</span>
+      <p className="mb-3 text-sm text-text-secondary">
+        {t('pos.rx_for_item')}: <span className="font-semibold text-text">{medName}</span>
       </p>
 
       {!openId ? (
@@ -2319,7 +2323,7 @@ function PrescriptionPickerModal({
             <Spinner />
           </div>
         ) : openPrescriptions.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-500">{t('pos.rx_none_open')}</p>
+          <p className="py-6 text-center text-sm text-muted-text">{t('pos.rx_none_open')}</p>
         ) : (
           <div className="space-y-1">
             {openPrescriptions.map((p) => (
@@ -2329,8 +2333,8 @@ function PrescriptionPickerModal({
                 className="flex w-full items-center justify-between rounded-[var(--radius-md)] border border-border px-3 py-2 text-start text-sm hover:bg-primary-50"
                 onClick={() => setOpenId(p.id)}
               >
-                <span className="font-medium text-slate-800">{p.doctor_name}</span>
-                <span className="flex items-center gap-2 text-xs text-slate-500">
+                <span className="font-medium text-text">{p.doctor_name}</span>
+                <span className="flex items-center gap-2 text-xs text-muted-text">
                   {p.prescription_date}
                   <Badge tone={RX_STATUS_TONE[p.status] ?? 'neutral'}>
                     {t(`prescriptions.status_${p.status}`)}
@@ -2365,10 +2369,10 @@ function PrescriptionPickerModal({
                     }`}
                   >
                     <div>
-                      <div className="font-medium text-slate-800">
+                      <div className="font-medium text-text">
                         {item.trade_name_ar ?? item.trade_name}
                       </div>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-muted-text">
                         {t('prescriptions.prescribed')}: {item.prescribed_qty}{' '}
                         {item.packaging_name_ar} · {t('prescriptions.remaining')}:{' '}
                         {item.remaining_qty_smallest}
@@ -2382,7 +2386,7 @@ function PrescriptionPickerModal({
                         {t('pos.rx_select')}
                       </Button>
                     ) : (
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-text-subtle">
                         {matches ? t('pos.rx_fulfilled') : t('pos.rx_no_match')}
                       </span>
                     )}

@@ -79,7 +79,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (isLoading || (isError && code === 'E-AUTH-001')) {
     return (
-      <div className="flex min-h-screen items-center justify-center gap-3 text-slate-500">
+      <div className="flex min-h-screen items-center justify-center gap-3 text-muted-text">
         <Spinner />
         <span>{t('shell.loading')}</span>
       </div>
@@ -132,7 +132,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           {setupQuery.data && !setupQuery.data.backup_key_exported && (
             <div
               role="alert"
-              className="pharma-setup-warning mx-6 mt-4 rounded-[var(--radius-md)] border border-warning/50 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
+              className="pharma-setup-warning mx-6 mt-4 rounded-[var(--radius-md)] border border-warning/50 bg-warning-soft px-4 py-3 text-sm font-medium text-warning-text"
             >
               {t('shell.backup_key_warning')}
             </div>
@@ -169,27 +169,27 @@ function LicenseRequiredScreen({ code, onRetry }: { code: string; onRetry: () =>
       <Card className="w-full max-w-md">
         <CardHeader className="items-center text-center">
           <div className="text-3xl font-extrabold text-primary-600">{t('app.name')}</div>
-          <CardTitle className="text-base font-medium text-slate-500">
+          <CardTitle className="text-base font-medium text-muted-text">
             {t('shell.license_title')}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div
             role="alert"
-            className="rounded-[var(--radius-md)] border border-warning/40 bg-amber-50 p-3 text-sm text-slate-700"
+            className="rounded-[var(--radius-md)] border border-warning/40 bg-warning-soft p-3 text-sm text-text-secondary"
           >
             {licenseMessage}
           </div>
 
           <div className="rounded-[var(--radius-md)] border border-border bg-surface p-3 text-center">
-            <div className="text-xs text-slate-500">{t('shell.hwid')}</div>
+            <div className="text-xs text-muted-text">{t('shell.hwid')}</div>
             {statusQuery.isLoading ? (
-              <div className="flex items-center justify-center gap-2 py-2 text-slate-500">
+              <div className="flex items-center justify-center gap-2 py-2 text-muted-text">
                 <Spinner />
               </div>
             ) : hwid ? (
               <div
-                className="mt-1 text-lg font-bold tracking-wider text-slate-800 tabular-nums"
+                className="mt-1 text-lg font-bold tracking-wider text-text tabular-nums"
                 dir="ltr"
               >
                 {hwid}
@@ -200,12 +200,12 @@ function LicenseRequiredScreen({ code, onRetry }: { code: string; onRetry: () =>
           </div>
 
           {keystoreUnavailable ? (
-            <div className="rounded-[var(--radius-md)] border border-danger/30 bg-red-50 p-3 text-sm text-danger">
+            <div className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-3 text-sm text-danger">
               {t('shell.keystore_recovery')}
             </div>
           ) : (
             <>
-              <ol className="list-none space-y-2 text-sm text-slate-600">
+              <ol className="list-none space-y-2 text-sm text-text-secondary">
                 <li>{t('shell.license_step1')}</li>
                 <li>{t('shell.license_step2')}</li>
                 <li>{t('shell.license_step3')}</li>
@@ -242,14 +242,14 @@ function BootErrorScreen({ onRetry }: { onRetry: () => void }) {
       <Card className="w-full max-w-md">
         <CardHeader className="items-center text-center">
           <div className="text-3xl font-extrabold text-primary-600">{t('app.name')}</div>
-          <CardTitle className="text-base font-medium text-slate-500">
+          <CardTitle className="text-base font-medium text-muted-text">
             {t('shell.boot_error_title')}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div
             role="alert"
-            className="rounded-[var(--radius-md)] border border-danger/30 bg-red-50 p-3 text-sm text-danger"
+            className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-3 text-sm text-danger"
           >
             {t('shell.boot_error_body')}
           </div>

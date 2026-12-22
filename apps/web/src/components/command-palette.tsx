@@ -96,7 +96,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   return (
     <div
-      className="fixed inset-0 z-[60] bg-slate-950/45 p-4 sm:p-10"
+      className="fixed inset-0 z-[60] bg-overlay p-4 sm:p-10"
       role="presentation"
       onMouseDown={onClose}
     >
