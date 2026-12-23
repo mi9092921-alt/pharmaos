@@ -27,6 +27,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   QueryState,
   Spinner,
 } from '@pharmaos/ui';
@@ -239,9 +240,9 @@ function EdgeBadge({ state }: { state: ReturnType<typeof edgeStateOf> }) {
 function AddressList({ title, addresses }: { title: string; addresses: string[] }) {
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium text-slate-500">{title}</span>
+      <span className="text-xs font-medium text-muted-text">{title}</span>
       {addresses.length === 0 ? (
-        <span className="text-sm text-slate-400">{t('tills.none')}</span>
+        <span className="text-sm text-text-subtle">{t('tills.none')}</span>
       ) : (
         <ul className="flex flex-col gap-1">
           {addresses.map((address) => (
@@ -429,20 +430,20 @@ function TillsScreen() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">{t('tills.title')}</h1>
-          <p className="max-w-3xl text-sm opacity-70">{t('tills.subtitle')}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge tone="neutral">
-            {t('tills.counts', { active: status.counts.active, total: status.counts.total })}
-          </Badge>
-          <Button variant="outline" size="sm" onClick={() => void statusQuery.refetch()}>
-            {t('tills.refresh')}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title={t('tills.title')}
+        description={t('tills.subtitle')}
+        actions={
+          <>
+            <Badge tone="neutral">
+              {t('tills.counts', { active: status.counts.active, total: status.counts.total })}
+            </Badge>
+            <Button variant="outline" size="sm" onClick={() => void statusQuery.refetch()}>
+              {t('tills.refresh')}
+            </Button>
+          </>
+        }
+      />
 
       {/* The verdict, and the facts it was decided from. */}
       <Card>
@@ -453,9 +454,9 @@ function TillsScreen() {
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <p className="text-sm text-slate-700">{stateDetail(gatewayState)}</p>
+          <p className="text-sm text-text-secondary">{stateDetail(gatewayState)}</p>
           {gatewayState === 'RUNNING' ? null : (
-            <p className="text-sm font-medium text-slate-800">
+            <p className="text-sm font-medium text-text">
               {t('tills.state_reason')}
               {': '}
               {reasonText(gatewayReason)}
@@ -464,7 +465,7 @@ function TillsScreen() {
 
           <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_gateway')}</dt>
+              <dt className="text-muted-text">{t('tills.line_gateway')}</dt>
               <dd className="text-start">
                 {status.gateway.enabled
                   ? t('tills.line_gateway_on', { listen: status.gateway.listen ?? '—' })
@@ -472,39 +473,39 @@ function TillsScreen() {
               </dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_lan')}</dt>
+              <dt className="text-muted-text">{t('tills.line_lan')}</dt>
               <dd>{t(lanOn ? 'tills.line_lan_on' : 'tills.line_lan_off')}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_helper')}</dt>
+              <dt className="text-muted-text">{t('tills.line_helper')}</dt>
               <dd className="text-start">{helperText(status)}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_config')}</dt>
+              <dt className="text-muted-text">{t('tills.line_config')}</dt>
               <dd className="text-start">{configText(status)}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_registry')}</dt>
+              <dt className="text-muted-text">{t('tills.line_registry')}</dt>
               <dd className="text-start">{registryText(status)}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_apply')}</dt>
+              <dt className="text-muted-text">{t('tills.line_apply')}</dt>
               <dd className="text-start">{lastApplyText(status)}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_process')}</dt>
+              <dt className="text-muted-text">{t('tills.line_process')}</dt>
               <dd className="text-start">{processText(status)}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_validation')}</dt>
+              <dt className="text-muted-text">{t('tills.line_validation')}</dt>
               <dd className="text-start">{validationText(status)}</dd>
             </div>
             <div className="flex justify-between gap-3">
-              <dt className="text-slate-500">{t('tills.line_secret')}</dt>
+              <dt className="text-muted-text">{t('tills.line_secret')}</dt>
               <dd className="text-start">
                 {secretText(status)}
                 {status.secret?.path ? (
-                  <span dir="ltr" className="mt-1 block font-mono text-xs text-slate-500">
+                  <span dir="ltr" className="mt-1 block font-mono text-xs text-muted-text">
                     {status.secret.path}
                   </span>
                 ) : null}
@@ -513,8 +514,8 @@ function TillsScreen() {
           </dl>
 
           {divergence ? (
-            <div className="rounded-md border border-amber-200 bg-amber-50 p-3">
-              <p className="mb-2 text-sm font-medium text-amber-900">
+            <div className="rounded-md border border-warning-border bg-warning-soft p-3">
+              <p className="mb-2 text-sm font-medium text-warning-text">
                 {t('tills.divergence_title')}
               </p>
               <div className="grid items-start gap-4 sm:grid-cols-2">
@@ -550,7 +551,7 @@ function TillsScreen() {
             <Badge tone={lanOn ? 'success' : 'neutral'}>
               {t(lanOn ? 'tills.line_lan_on' : 'tills.line_lan_off')}
             </Badge>
-            <p className="mt-2 text-sm text-slate-600">{t('tills.lan_hint')}</p>
+            <p className="mt-2 text-sm text-text-secondary">{t('tills.lan_hint')}</p>
           </div>
           {canEdit ? (
             <Button
@@ -598,7 +599,7 @@ function TillsScreen() {
             <div className="overflow-x-auto">
               <table className="w-full text-start text-sm">
                 <thead>
-                  <tr className="border-b border-border text-xs text-slate-500">
+                  <tr className="border-b border-border text-xs text-muted-text">
                     <th className="p-2 text-start">{t('tills.col_label')}</th>
                     <th className="p-2 text-start">{t('tills.col_code')}</th>
                     <th className="p-2 text-start">{t('tills.col_branch')}</th>
@@ -638,7 +639,7 @@ function TillsScreen() {
                               : t('tills.printer_unset')}
                           </span>
                           {printerMovedFrom(till.printer, till.client_address) ? (
-                            <span className="text-[11px] text-slate-500">
+                            <span className="text-[11px] text-muted-text">
                               {t('tills.printer_moved', {
                                 address: printerMovedFrom(till.printer, till.client_address) ?? '',
                               })}
@@ -722,10 +723,10 @@ function TillsScreen() {
               dir="ltr"
               maxLength={64}
             />
-            <p className="text-xs text-slate-500">{t('tills.add_address_hint')}</p>
+            <p className="text-xs text-muted-text">{t('tills.add_address_hint')}</p>
           </div>
           {!addLabel.trim() ? (
-            <p className="text-xs text-slate-500">{t('tills.add_need_label')}</p>
+            <p className="text-xs text-muted-text">{t('tills.add_need_label')}</p>
           ) : null}
           <div className="flex justify-end gap-2 border-t border-border pt-4">
             <Button variant="outline" onClick={() => setAddOpen(false)}>
@@ -762,7 +763,7 @@ function TillsScreen() {
               dir="ltr"
               maxLength={64}
             />
-            <p className="text-xs text-slate-500">{t('tills.edit_address_hint')}</p>
+            <p className="text-xs text-muted-text">{t('tills.edit_address_hint')}</p>
           </div>
           <div className="flex justify-end gap-2 border-t border-border pt-4">
             <Button variant="outline" onClick={() => setEditTarget(null)}>
@@ -784,7 +785,7 @@ function TillsScreen() {
         title={t('tills.printer_title', { label: printerTarget?.label ?? '' })}
       >
         <div className="space-y-4">
-          <p className="text-xs text-slate-500">{t('tills.printer_hint')}</p>
+          <p className="text-xs text-muted-text">{t('tills.printer_hint')}</p>
           <div className="space-y-2">
             <Label htmlFor="printer-host">{t('tills.printer_host')}</Label>
             <Input
@@ -817,26 +818,26 @@ function TillsScreen() {
               />
             </div>
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-muted-text">
             {status?.device_default.printer_host
               ? `${t('tills.printer_device_default')}: ${status.device_default.printer_host}:${status.device_default.printer_port}`
               : t('tills.printer_device_default_unset')}
           </p>
-          <p className="text-xs text-slate-500">{t('tills.printer_discovery_note')}</p>
+          <p className="text-xs text-muted-text">{t('tills.printer_discovery_note')}</p>
           {printerTest ? (
             <div className="space-y-1 rounded-md border border-border p-3 text-xs">
               <p className="font-medium">
                 {t('tills.printer_test_ok', { bytes: String(printerTest.bytes) })}
               </p>
               {testVerdict(printerTest) === 'boxes' ? (
-                <p className="text-amber-700">
+                <p className="text-warning">
                   {t('tills.printer_test_boxes', { count: String(printerTest.unsupported_chars) })}
                 </p>
               ) : null}
             </div>
           ) : null}
           {!printerHost.trim() ? (
-            <p className="text-xs text-slate-500">{t('tills.printer_need_host')}</p>
+            <p className="text-xs text-muted-text">{t('tills.printer_need_host')}</p>
           ) : null}
           <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-4">
             {canTestPrinter(printerTarget?.printer) ? (

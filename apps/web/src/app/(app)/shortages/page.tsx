@@ -36,6 +36,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
 } from '@pharmaos/ui';
@@ -127,30 +128,32 @@ export default function ShortagesPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   return (
     <div className="mx-auto max-w-6xl space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('shortages.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('inventory.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('shortages.title')}
+        actions={
+          <>
+            <Label className="text-xs">{t('inventory.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </>
+        }
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         {(['pharmacy', 'market'] as const).map((k) => (
           <button
             key={k}
-            className={`rounded-md px-3 py-2 text-sm ${kind === k ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'}`}
+            className={`rounded-md px-3 py-2 text-sm ${kind === k ? 'bg-surface-inverse text-text-inverse' : 'bg-surface-muted text-text-secondary'}`}
             onClick={() => {
               setKind(k);
               setSelected(new Set());
@@ -177,7 +180,7 @@ export default function ShortagesPage() {
       {selected.size > 0 && canEdit && (
         <Card>
           <CardContent className="flex flex-wrap items-center gap-2 p-3">
-            <span className="text-sm text-slate-600">
+            <span className="text-sm text-text-secondary">
               {t('shortages.selected')}: {selected.size}
             </span>
             <Button
@@ -256,11 +259,11 @@ export default function ShortagesPage() {
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">{t('shortages.empty')}</p>
+            <p className="py-6 text-center text-sm text-muted-text">{t('shortages.empty')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="w-8 p-2" />
                   <th className="p-2 text-start">{t('shortages.col_name')}</th>
                   <th className="p-2 text-start">{t('shortages.col_status')}</th>
@@ -335,7 +338,7 @@ export default function ShortagesPage() {
                         )}
                       </td>
                     )}
-                    <td className="p-2 text-xs text-slate-600">
+                    <td className="p-2 text-xs text-text-secondary">
                       {row.customer_name ?? '—'}
                       {row.customer_phone ? ` · ${row.customer_phone}` : ''}
                     </td>
@@ -350,7 +353,7 @@ export default function ShortagesPage() {
                 ))}
                 {rows.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="p-6 text-center text-slate-500">
+                    <td colSpan={7} className="p-6 text-center text-muted-text">
                       {t('shortages.empty')}
                     </td>
                   </tr>
@@ -419,20 +422,20 @@ function SubstitutesModal({
   return (
     <Modal open onClose={onClose} title={t('shortages.substitutes')}>
       <div className="space-y-3">
-        <div className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+        <div className="rounded-md bg-warning-soft p-3 text-sm text-warning-text">
           {t('shortages.substitute_warning')}
         </div>
         {subsQuery.isLoading ? (
           <Spinner />
         ) : subs.length === 0 ? (
-          <p className="text-sm text-slate-500">{t('shortages.no_substitutes')}</p>
+          <p className="text-sm text-muted-text">{t('shortages.no_substitutes')}</p>
         ) : (
           <table className="w-full text-sm">
             <tbody>
               {subs.map((s) => (
                 <tr key={s.medication_id} className="border-b border-border">
                   <td className="p-2">{s.name}</td>
-                  <td className="p-2 text-xs text-slate-500">
+                  <td className="p-2 text-xs text-muted-text">
                     {s.scientific_name}
                     {s.strength || s.dosage_form ? (
                       <span className="ms-1">
@@ -612,13 +615,13 @@ function AddItemModal({
               placeholder={t('shortages.item_search_placeholder')}
             />
             {searchOpen && term.trim().length >= 2 && (
-              <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
+              <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-surface-elevated shadow-lg">
                 {searchQuery.isLoading ? (
                   <div className="flex justify-center p-3">
                     <Spinner />
                   </div>
                 ) : results.length === 0 ? (
-                  <p className="px-3 py-2 text-sm text-slate-500">
+                  <p className="px-3 py-2 text-sm text-muted-text">
                     {t('shortages.item_free_hint')}
                   </p>
                 ) : (
@@ -639,7 +642,7 @@ function AddItemModal({
               </div>
             )}
             {term.trim().length > 0 && term.trim().length < 2 && (
-              <p className="text-xs text-slate-400">{t('shortages.item_free_hint')}</p>
+              <p className="text-xs text-text-subtle">{t('shortages.item_free_hint')}</p>
             )}
           </div>
         )}

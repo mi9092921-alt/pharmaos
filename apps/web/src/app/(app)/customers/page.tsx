@@ -10,6 +10,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Spinner,
 } from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -44,6 +45,7 @@ export default function CustomersPage() {
   const canCreate = useAuth((s) => s.hasPermission('customers.create'));
   const canEdit = useAuth((s) => s.hasPermission('customers.edit'));
   const canDelete = useAuth((s) => s.hasPermission('customers.delete'));
+  const canViewPii = useAuth((s) => s.hasPermission('customers.pii.view'));
 
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -59,10 +61,10 @@ export default function CustomersPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('customers.title')}</h1>
-        {canCreate && <Button onClick={() => setForm('new')}>{t('customers.add')}</Button>}
-      </div>
+      <PageHeader
+        title={t('customers.title')}
+        actions={canCreate && <Button onClick={() => setForm('new')}>{t('customers.add')}</Button>}
+      />
 
       <form
         className="flex flex-wrap items-center gap-3"
@@ -77,7 +79,7 @@ export default function CustomersPage() {
           onChange={(e) => setSearch(e.target.value)}
           placeholder={t('customers.search')}
         />
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
             checked={activeOnly}
@@ -100,7 +102,7 @@ export default function CustomersPage() {
           >
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('customers.name')}</th>
                   <th className="p-2 text-start">{t('customers.phone')}</th>
                   <th className="p-2 text-start">{t('customers.points')}</th>
@@ -111,9 +113,9 @@ export default function CustomersPage() {
               <tbody>
                 {rows.map((c) => (
                   <tr key={c.id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">{c.name}</td>
-                    <td className="p-2 tabular-nums text-slate-600">{c.phone ?? '—'}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{c.loyalty_points}</td>
+                    <td className="p-2 font-medium text-text">{c.name}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">{c.phone ?? '—'}</td>
+                    <td className="p-2 tabular-nums text-text">{c.loyalty_points}</td>
                     <td className="p-2">
                       <Badge tone={c.is_active ? 'success' : 'neutral'}>
                         {c.is_active ? t('customers.active') : t('customers.inactive')}
@@ -137,12 +139,15 @@ export default function CustomersPage() {
         </CardContent>
       </Card>
 
-      {form && <CustomerFormModal target={form} onClose={() => setForm(null)} />}
+      {form && (
+        <CustomerFormModal target={form} canViewPii={canViewPii} onClose={() => setForm(null)} />
+      )}
       {detailId && (
         <CustomerDetailModal
           customerId={detailId}
           canEdit={canEdit}
           canDelete={canDelete}
+          canViewPii={canViewPii}
           onClose={() => setDetailId(null)}
         />
       )}
@@ -154,9 +159,11 @@ export default function CustomersPage() {
 
 function CustomerFormModal({
   target,
+  canViewPii,
   onClose,
 }: {
   target: CustomerSummary | 'new';
+  canViewPii: boolean;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
@@ -192,9 +199,13 @@ function CustomerFormModal({
       const body = {
         name: name.trim(),
         phone: phone.trim() || null,
-        national_id: nationalId.trim() || null,
-        insurance_number: insurance.trim() || null,
         notes: notes.trim() || null,
+        ...(isNew || canViewPii
+          ? {
+              national_id: nationalId.trim() || null,
+              insurance_number: insurance.trim() || null,
+            }
+          : {}),
       };
       return isNew ? createCustomer(body) : updateCustomer(existingId as string, body);
     },
@@ -230,20 +241,24 @@ function CustomerFormModal({
             <Label>{t('customers.phone')}</Label>
             <Input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />
           </div>
-          <div className="space-y-1.5">
-            <Label>{t('customers.national_id')}</Label>
-            <Input value={nationalId} onChange={(e) => setNationalId(e.target.value)} />
-          </div>
-          <div className="space-y-1.5">
-            <Label>{t('customers.insurance_number')}</Label>
-            <Input value={insurance} onChange={(e) => setInsurance(e.target.value)} />
-          </div>
+          {(isNew || canViewPii) && (
+            <>
+              <div className="space-y-1.5">
+                <Label>{t('customers.national_id')}</Label>
+                <Input value={nationalId} onChange={(e) => setNationalId(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t('customers.insurance_number')}</Label>
+                <Input value={insurance} onChange={(e) => setInsurance(e.target.value)} />
+              </div>
+            </>
+          )}
         </div>
         <div className="space-y-1.5">
           <Label>{t('customers.notes')}</Label>
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
-        <p className="text-xs text-slate-500">{t('customers.pii_hint')}</p>
+        <p className="text-xs text-muted-text">{t('customers.pii_hint')}</p>
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <Button type="button" variant="outline" onClick={onClose}>
             {t('users.cancel')}
@@ -263,11 +278,13 @@ function CustomerDetailModal({
   customerId,
   canEdit,
   canDelete,
+  canViewPii,
   onClose,
 }: {
   customerId: string;
   canEdit: boolean;
   canDelete: boolean;
+  canViewPii: boolean;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
@@ -336,15 +353,33 @@ function CustomerDetailModal({
             <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
               <Field label={t('customers.phone')} value={c.phone ?? '—'} />
               <Field label={t('customers.points')} value={String(c.loyalty_points)} />
-              <Field label={t('customers.national_id')} value={c.national_id ?? '—'} />
-              <Field label={t('customers.insurance_number')} value={c.insurance_number ?? '—'} />
+              <Field
+                label={t('customers.national_id')}
+                value={
+                  canViewPii
+                    ? (c.national_id ?? '—')
+                    : c.has_national_id
+                      ? t('customers.pii_restricted')
+                      : '—'
+                }
+              />
+              <Field
+                label={t('customers.insurance_number')}
+                value={
+                  canViewPii
+                    ? (c.insurance_number ?? '—')
+                    : c.has_insurance_number
+                      ? t('customers.pii_restricted')
+                      : '—'
+                }
+              />
               {c.notes && <Field label={t('customers.notes')} value={c.notes} />}
             </div>
 
             {/* Loyalty */}
             <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-800">{t('customers.loyalty')}</h2>
+                <h2 className="text-sm font-semibold text-text">{t('customers.loyalty')}</h2>
                 <Badge tone="primary">
                   {t('customers.balance')}: {loyalty?.balance ?? c.loyalty_points}
                 </Badge>
@@ -384,7 +419,7 @@ function CustomerDetailModal({
               {loyaltyQuery.isLoading ? (
                 <Spinner />
               ) : (loyalty?.transactions.length ?? 0) === 0 ? (
-                <p className="text-xs text-slate-500">{t('customers.no_transactions')}</p>
+                <p className="text-xs text-muted-text">{t('customers.no_transactions')}</p>
               ) : (
                 <table className="w-full text-sm">
                   <tbody>
@@ -398,8 +433,10 @@ function CustomerDetailModal({
                         <td className="p-2 tabular-nums font-medium">
                           {tx.points_delta > 0 ? `+${tx.points_delta}` : tx.points_delta}
                         </td>
-                        <td className="p-2 text-slate-500">{tx.reason ?? '—'}</td>
-                        <td className="p-2 text-xs text-slate-400">{tx.created_at.slice(0, 10)}</td>
+                        <td className="p-2 text-muted-text">{tx.reason ?? '—'}</td>
+                        <td className="p-2 text-xs text-text-subtle">
+                          {tx.created_at.slice(0, 10)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -409,17 +446,19 @@ function CustomerDetailModal({
 
             {/* Purchase history */}
             <section className="space-y-2">
-              <h2 className="text-sm font-semibold text-slate-800">{t('customers.history')}</h2>
+              <h2 className="text-sm font-semibold text-text">{t('customers.history')}</h2>
               {history.length === 0 ? (
-                <p className="text-xs text-slate-500">{t('customers.no_history')}</p>
+                <p className="text-xs text-muted-text">{t('customers.no_history')}</p>
               ) : (
                 <table className="w-full text-sm">
                   <tbody>
                     {history.map((h) => (
                       <tr key={h.invoice_id} className="border-b border-border/60">
-                        <td className="p-2 font-mono text-slate-700">{h.invoice_number}</td>
-                        <td className="p-2 text-xs text-slate-400">{h.created_at.slice(0, 10)}</td>
-                        <td className="p-2 tabular-nums text-slate-800">
+                        <td className="p-2 font-mono text-text-secondary">{h.invoice_number}</td>
+                        <td className="p-2 text-xs text-text-subtle">
+                          {h.created_at.slice(0, 10)}
+                        </td>
+                        <td className="p-2 tabular-nums text-text">
                           {h.total} {h.currency_code}
                         </td>
                       </tr>
@@ -465,8 +504,8 @@ function CustomerDetailModal({
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-xs text-slate-500">{label}</div>
-      <div className="text-slate-800">{value}</div>
+      <div className="text-xs text-muted-text">{label}</div>
+      <div className="text-text">{value}</div>
     </div>
   );
 }

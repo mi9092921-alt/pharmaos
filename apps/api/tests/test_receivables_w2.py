@@ -28,6 +28,7 @@ from pharmaos_api.models import (
     User,
 )
 from pharmaos_api.services import cashier_service, inventory_service, receivables_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_pos_api import _login, _make_pos_med, _seed_role_user
 
 
@@ -65,7 +66,7 @@ async def _env(client: httpx.AsyncClient, db: AsyncSession, branch: Branch) -> E
         branch_id=branch.id,
         medication_id=uuid.UUID(ids["med_id"]),
         batch_number=f"CR-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(500),
         purchase_price=Decimal("2.00"),
     )
@@ -149,7 +150,7 @@ async def test_credit_sale_books_debt_and_a_credit_tender_line(
     assert summary["expected_cash"] == "120.00"
 
     # Z-report: gross sales include the credit part on its own line.
-    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=pharmacy_today())
     assert report["total_sales"] == "60.00"
     assert report["credit_sales"] == {"count": 1, "total": "40.00"}
     assert report["cash_in_session"]["total"] == "20.00"
@@ -250,7 +251,7 @@ async def test_collection_reduces_debt_and_reaches_the_drawer(
     assert summary["card_total"] == "10.00" and summary["card_collections"] == "10.00"
     assert summary["expected_cash"] == "125.00"  # float 100 + 25 collected in cash
 
-    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=pharmacy_today())
     assert report["collections_cash"] == {"count": 1, "total": "25.00"}
     assert report["collections_card"] == {"count": 1, "total": "10.00"}
     assert report["total_sales"] == "60.00"  # collections are not sales
@@ -335,7 +336,7 @@ async def test_return_of_a_credit_sale_cancels_debt_before_paying_cash(
     # Drawer: float 100 + 20 cash sale - 20 cash actually paid out.
     assert summary["expected_cash"] == "100.00"
 
-    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=pharmacy_today())
     assert report["refunds_debt_relief"] == {"count": 2, "total": "40.00"}
     assert report["refunds_cash"]["total"] == "20.00"
     assert report["total_refunds"] == "60.00"

@@ -22,6 +22,7 @@ from pharmaos_api.models import Branch, Medication, User
 from pharmaos_api.security.jwt import create_token
 from pharmaos_api.services import backup_service
 from pharmaos_api.services.backup_service import BackupIncompatibleError
+from pharmaos_api.timeutil import pharmacy_today
 
 
 # --------------------------------------------------------------------------
@@ -141,7 +142,7 @@ async def test_a_cashier_gets_the_permission_refusal_before_any_amount_detail(
         branch_id=branch.id,
         medication_id=med.id,
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal("5"),
         purchase_price=Decimal("1.00"),
     )
@@ -223,7 +224,7 @@ async def test_a_dirty_header_row_still_refunds_exactly_what_was_paid(
         branch_id=branch.id,
         medication_id=med.id,
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal("5"),
         purchase_price=Decimal("1.00"),
     )

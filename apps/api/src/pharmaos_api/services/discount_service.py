@@ -83,6 +83,7 @@ async def issue_approval(
     pct = normalize_percent(percent)
     # Raises 401/423 with the standard lockout policy on bad credentials.
     approver = await auth_service.authenticate(session, approver_username, approver_password)
+    auth_service.assert_password_current(approver)
     if not await user_has_permission(session, approver, APPROVER_PERMISSION):
         raise ApiError(ErrorCode.DISCOUNT_APPROVER_NOT_AUTHORIZED, 403)
 

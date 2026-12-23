@@ -55,9 +55,12 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    // Autofocus: first field when present (forms), else the dialog itself.
-    const firstField = ref.current?.querySelector<HTMLElement>(FOCUSABLE);
-    (firstField ?? ref.current)?.focus();
+    // Autofocus: keep a field that asked for it (autoFocus runs before this
+    // effect), else the first focusable, else the dialog itself.
+    if (!ref.current?.contains(document.activeElement)) {
+      const firstField = ref.current?.querySelector<HTMLElement>(FOCUSABLE);
+      (firstField ?? ref.current)?.focus();
+    }
 
     const onKey = (e: KeyboardEvent) => {
       if (overlayStack[overlayStack.length - 1] !== id) return;
@@ -103,7 +106,7 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-overlay p-4"
       onMouseDown={() => {
         // Backdrop close belongs to THIS overlay only when it is the topmost
         // (the dialog content stopPropagation already shields inner clicks).
@@ -118,12 +121,12 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
         className={cn(
-          'w-full rounded-[var(--radius-lg)] border border-border bg-white p-6 shadow-xl outline-none',
+          'w-full rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-6 shadow-xl outline-none',
           SIZE_CLASS[size],
           className,
         )}
       >
-        {title && <h2 className="mb-4 text-lg font-bold text-slate-900">{title}</h2>}
+        {title && <h2 className="mb-4 text-lg font-bold text-text">{title}</h2>}
         {children}
       </div>
     </div>

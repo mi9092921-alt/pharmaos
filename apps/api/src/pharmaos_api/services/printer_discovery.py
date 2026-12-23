@@ -44,9 +44,10 @@ DEFAULT_PORTS: tuple[int, ...] = (RAW_PORT, LPD_PORT, IPP_PORT)
 
 #: Long enough for a printer on the same switch to accept a connection, short
 #: enough that a /24 of empty addresses finishes while the owner is looking at
-#: the screen. 0.35s x 254 hosts / 128 at a time is a few seconds worst case.
-DEFAULT_CONNECT_TIMEOUT = 0.35
-DEFAULT_CONCURRENCY = 128
+#: the screen. 0.75s x 254 hosts / 64 at a time is ~3 seconds worst case, while
+#: keeping concurrent socket count low enough not to starve the event loop.
+DEFAULT_CONNECT_TIMEOUT = 0.75
+DEFAULT_CONCURRENCY = 64
 
 #: The printer's web page, when it has one, is the only source of a name the
 #: owner will recognise ("EPSON L3250 Series"). Same budget as the probe.

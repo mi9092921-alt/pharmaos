@@ -125,10 +125,6 @@ async def device_reapprove(
     # §5.7: 10/min per device key, and five wrong digits burn the attempt; the
     # manager then mints a new code on the desktop (E-MOB-010).
     mobile_limits.enforce("reapprove_thumb", mobile_limits.bucket("reapprove", str(body.device_id)))
-    code_key = mobile_limits.bucket("reapprove_code", str(body.device_id), body.code)
-    if mobile_limits.code_is_burnt("reapprove_code", code_key):
-        raise ApiError(ErrorCode.MOB_REAPPROVAL_CODE_INVALID, 400)
-    mobile_limits.code_attempts("reapprove_code", code_key)
     return _no_store(
         await mobile_pairing.confirm_reapproval(
             session,

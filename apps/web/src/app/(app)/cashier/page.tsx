@@ -8,6 +8,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
 } from '@pharmaos/ui';
@@ -106,7 +107,7 @@ export default function CashierPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   const current = currentQuery.data;
@@ -116,31 +117,33 @@ export default function CashierPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('cashier.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('inventory.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('cashier.title')}
+        actions={
+          <div className="flex items-center gap-2">
+            <Label className="text-xs">{t('inventory.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+      />
 
       {/* Current session */}
       <Card>
         <CardContent className="pt-6">
-          <h2 className="mb-4 text-sm font-bold text-slate-700">{t('cashier.current')}</h2>
+          <h2 className="mb-4 text-sm font-bold text-text-secondary">{t('cashier.current')}</h2>
           {currentQuery.isLoading ? (
             <div className="flex justify-center py-6">
               <Spinner />
             </div>
           ) : session && summary ? (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3 text-sm text-slate-600">
+              <div className="flex flex-wrap items-center gap-3 text-sm text-text-secondary">
                 <Badge tone="success">{t('cashier.status_open')}</Badge>
                 <span>
                   {t('cashier.opened_at')}:{' '}
@@ -255,7 +258,7 @@ export default function CashierPage() {
                 if (!openMut.isPending) openMut.mutate();
               }}
             >
-              <p className="w-full text-sm text-slate-500">{t('cashier.no_session')}</p>
+              <p className="w-full text-sm text-muted-text">{t('cashier.no_session')}</p>
               <div className="flex flex-col gap-1.5">
                 <Label>
                   {t('cashier.opening_float')} ({currencySymbol(currency)})
@@ -280,7 +283,7 @@ export default function CashierPage() {
       {canView && (
         <Card>
           <CardContent className="pt-6">
-            <h2 className="mb-4 text-sm font-bold text-slate-700">{t('cashier.day_title')}</h2>
+            <h2 className="mb-4 text-sm font-bold text-text-secondary">{t('cashier.day_title')}</h2>
             {zQuery.isError ? (
               <div className="space-y-3 py-6 text-center">
                 <p className="text-sm font-medium text-danger">
@@ -351,15 +354,15 @@ export default function CashierPage() {
                   )}
                 </div>
 
-                <h3 className="text-xs font-bold text-slate-500">{t('cashier.sessions_table')}</h3>
+                <h3 className="text-xs font-bold text-muted-text">{t('cashier.sessions_table')}</h3>
                 {z.sessions.length === 0 ? (
-                  <p className="py-4 text-center text-sm text-slate-500">
+                  <p className="py-4 text-center text-sm text-muted-text">
                     {t('cashier.empty_day')}
                   </p>
                 ) : (
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-border text-xs text-slate-500">
+                      <tr className="border-b border-border text-xs text-muted-text">
                         <th className="p-2 text-start">{t('cashier.cashier')}</th>
                         <th className="p-2 text-start">{t('users.status')}</th>
                         <th className="p-2 text-start">{t('cashier.float')}</th>
@@ -371,7 +374,7 @@ export default function CashierPage() {
                     <tbody>
                       {z.sessions.map((s: CashSessionRow) => (
                         <tr key={s.id} className="border-b border-border/60">
-                          <td className="p-2 font-medium text-slate-800">{s.cashier_full_name}</td>
+                          <td className="p-2 font-medium text-text">{s.cashier_full_name}</td>
                           <td className="p-2">
                             <Badge tone={s.status === 'open' ? 'success' : 'neutral'}>
                               {s.status === 'open'
@@ -379,11 +382,13 @@ export default function CashierPage() {
                                 : t('cashier.status_closed')}
                             </Badge>
                           </td>
-                          <td className="p-2 tabular-nums text-slate-600">{s.opening_float}</td>
-                          <td className="p-2 tabular-nums text-slate-600">
+                          <td className="p-2 tabular-nums text-text-secondary">
+                            {s.opening_float}
+                          </td>
+                          <td className="p-2 tabular-nums text-text-secondary">
                             {s.expected_cash ?? '—'}
                           </td>
-                          <td className="p-2 tabular-nums text-slate-600">
+                          <td className="p-2 tabular-nums text-text-secondary">
                             {s.counted_cash ?? '—'}
                           </td>
                           <td className="p-2">
@@ -447,8 +452,8 @@ function Stat({
         highlight ? 'border-primary-500 bg-primary-50/60' : 'border-border'
       }`}
     >
-      <p className="text-[11px] text-slate-500">{label}</p>
-      <p className="tabular-nums text-lg font-bold text-slate-900">{value}</p>
+      <p className="text-[11px] text-muted-text">{label}</p>
+      <p className="tabular-nums text-lg font-bold text-text">{value}</p>
     </div>
   );
 }
@@ -495,7 +500,7 @@ function CloseModal({
           if (counted !== '' && Number.isFinite(countedNum) && countedNum >= 0) closeMut.mutate();
         }}
       >
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-text-secondary">
           {t('cashier.expected')}:{' '}
           <span className="tabular-nums font-bold">{target.summary.expected_cash}</span> {currency}
         </p>
@@ -530,7 +535,7 @@ function CloseModal({
           <Label>{t('cashier.notes')}</Label>
           <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
-        <p className="text-xs text-slate-400">{t('cashier.close_hint')}</p>
+        <p className="text-xs text-text-subtle">{t('cashier.close_hint')}</p>
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <Button type="button" variant="outline" onClick={onClose}>
             {t('users.cancel')}
@@ -609,7 +614,7 @@ function CashMovementModal({
           if (canSubmit) mut.mutate();
         }}
       >
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-text-secondary">
           {t('cashier.expected')}: <span className="tabular-nums font-bold">{drawerCash}</span>{' '}
           {currency}
         </p>

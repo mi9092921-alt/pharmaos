@@ -22,21 +22,27 @@ interface Held {
   at: number;
 }
 
-let held: Held | null = null;
+/** One pending attempt per POS workspace: tabs must not evict each other. */
+const held = new Map<string, Held>();
 
 export function saleIdempotencyKey(
+  scope: string,
   payload: unknown,
   now: number = Date.now(),
   newId: () => string = () => crypto.randomUUID(),
 ): string {
   const signature = JSON.stringify(payload);
-  if (held && held.signature === signature && now - held.at < SALE_KEY_TTL_MS) {
-    return held.key;
+  const prior = held.get(scope);
+  if (prior && prior.signature === signature && now - prior.at < SALE_KEY_TTL_MS) {
+    return prior.key;
   }
-  held = { signature, key: newId(), at: now };
-  return held.key;
+  const next = { signature, key: newId(), at: now };
+  held.set(scope, next);
+  return next.key;
 }
 
-export function clearSaleIdempotencyKey(): void {
-  held = null;
+/** No scope = forget every workspace (the user changed). */
+export function clearSaleIdempotencyKey(scope?: string): void {
+  if (scope === undefined) held.clear();
+  else held.delete(scope);
 }

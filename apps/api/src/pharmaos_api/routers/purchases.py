@@ -160,10 +160,9 @@ class ReceiptLineIn(BaseModel):
 
 class ReceiveIn(BaseModel):
     receipts: list[ReceiptLineIn] = Field(min_length=1)
-    # Goods-in idempotency: send the same key when retrying a receipt (or from
-    # both edges of a double-click) and the second request answers with the PO as
-    # it stands instead of receiving the goods again.
-    idempotency_key: str | None = Field(default=None, min_length=8, max_length=80)
+    # Goods-in idempotency (F-BIZ-002): REQUIRED on every receipt so a retry
+    # after a lost response or a double-click cannot book the goods twice.
+    idempotency_key: str = Field(min_length=8, max_length=80)
 
 
 async def _order_response(

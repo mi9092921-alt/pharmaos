@@ -5,10 +5,12 @@
  * localStorage (forbidden action #10).
  */
 
-import { hasPermission } from '@pharmaos/shared';
 import { create } from 'zustand';
 
 import type { SessionUser } from './api';
+import { claimPosDrafts } from './pos-workspace';
+import { clearSaleIdempotencyKey } from './sale-idempotency';
+import { useTabsStore } from './tabs-store';
 
 interface AuthState {
   user: SessionUser | null;
@@ -18,6 +20,13 @@ interface AuthState {
 
 export const useAuth = create<AuthState>((set, get) => ({
   user: null,
-  setUser: (user) => set({ user }),
-  hasPermission: (permission) => hasPermission(get().user?.role, permission),
+  setUser: (user) => {
+    // Another cashier must never inherit this one's carts or tabs.
+    if (claimPosDrafts(user?.id ?? null)) {
+      clearSaleIdempotencyKey();
+      useTabsStore.getState().closeAll();
+    }
+    set({ user });
+  },
+  hasPermission: (permission) => Boolean(get().user?.permissions?.includes(permission)),
 }));

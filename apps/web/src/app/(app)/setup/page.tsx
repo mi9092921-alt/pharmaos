@@ -9,6 +9,7 @@ import {
   CardTitle,
   Input,
   Label,
+  PageHeader,
   Spinner,
 } from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -36,6 +37,7 @@ import {
   type WorkbookImportJob,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { listSeparator } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { SETUP_STEP_KEYS, stepForNextAction, stepIndex } from '@/lib/setup-steps';
 import { toast } from '@/lib/toast-store';
@@ -233,7 +235,7 @@ export default function SetupPage() {
       if (open.length > 0) {
         toast.error(
           t('setup.ready.not_yet', {
-            items: open.map((check) => t(`setup.check.${check.key}`)).join('، '),
+            items: open.map((check) => t(`setup.check.${check.key}`)).join(listSeparator()),
           }),
         );
         return;
@@ -252,12 +254,9 @@ export default function SetupPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900">{t('setup.title')}</h1>
-        <p className="mt-1 text-sm text-slate-500">{t('setup.intro')}</p>
-      </div>
+      <PageHeader title={t('setup.title')} description={t('setup.intro')} />
 
-      <ol className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+      <ol className="flex flex-wrap items-center gap-2 text-xs text-muted-text">
         {SETUP_STEP_KEYS.map((key, index) => {
           const done = index < stepIndex(step);
           const active = index === stepIndex(step);
@@ -267,18 +266,18 @@ export default function SetupPage() {
                 className={
                   'flex h-6 w-6 items-center justify-center rounded-full border text-[11px] font-bold ' +
                   (done
-                    ? 'border-success bg-green-50 text-success'
+                    ? 'border-success bg-success-soft text-success'
                     : active
                       ? 'border-primary-500 bg-primary-50 text-primary-700'
-                      : 'border-slate-200 bg-white text-slate-400')
+                      : 'border-border bg-surface-elevated text-text-subtle')
                 }
               >
                 {done ? '✓' : index + 1}
               </span>
-              <span className={active ? 'font-semibold text-slate-800' : ''}>
+              <span className={active ? 'font-semibold text-text' : ''}>
                 {t(`setup.step.${key}`)}
               </span>
-              {index < SETUP_STEP_KEYS.length - 1 && <span className="text-slate-300">—</span>}
+              {index < SETUP_STEP_KEYS.length - 1 && <span className="text-border-strong">—</span>}
             </li>
           );
         })}
@@ -286,7 +285,7 @@ export default function SetupPage() {
 
       {readinessQuery.isPending && (
         <Card>
-          <CardContent className="flex items-center gap-3 pt-6 text-sm text-slate-500">
+          <CardContent className="flex items-center gap-3 pt-6 text-sm text-muted-text">
             <Spinner /> {t('setup.loading')}
           </CardContent>
         </Card>
@@ -302,7 +301,7 @@ export default function SetupPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 pt-0">
-            <p className="text-sm text-slate-600">{t('setup.license.body')}</p>
+            <p className="text-sm text-text-secondary">{t('setup.license.body')}</p>
             <LicenseUploadButton onActivated={refresh} />
           </CardContent>
         </Card>
@@ -318,7 +317,7 @@ export default function SetupPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 pt-0">
-            <p className="text-sm text-slate-600">{t('setup.till.body')}</p>
+            <p className="text-sm text-text-secondary">{t('setup.till.body')}</p>
             {tillQuery.data?.till ? (
               <p className="text-sm text-success">
                 {t('setup.till.exists', { label: tillQuery.data.till.label })}
@@ -354,36 +353,36 @@ export default function SetupPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 pt-0">
-            <p className="text-sm text-slate-600">{t('setup.printer.find_body')}</p>
+            <p className="text-sm text-text-secondary">{t('setup.printer.find_body')}</p>
 
             {discovery.isPending ? (
-              <p className="flex items-center gap-2 text-sm text-slate-600">
+              <p className="flex items-center gap-2 text-sm text-text-secondary">
                 <Spinner /> {t('setup.printer.searching')}
               </p>
             ) : null}
 
             {discovery.data ? (
               discovery.data.reason === 'no_local_network' ? (
-                <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="rounded-md bg-warning-soft p-3 text-sm text-warning-text">
                   {t('setup.printer.no_network')}
                 </p>
               ) : discovery.data.printers.length === 0 ? (
-                <div className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+                <div className="rounded-md bg-warning-soft p-3 text-sm text-warning-text">
                   <p className="font-medium">{t('setup.printer.none_title')}</p>
                   <p className="mt-1">{t('setup.printer.none_help')}</p>
                 </div>
               ) : (
-                <ul className="divide-y divide-slate-100">
+                <ul className="divide-y divide-border-subtle">
                   {discovery.data.printers.map((found) => (
                     <li
                       key={found.host}
                       className="flex flex-wrap items-center justify-between gap-3 py-3"
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-slate-800">
+                        <p className="truncate font-medium text-text">
                           {found.name ?? t('setup.printer.unnamed', { host: found.host })}
                         </p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-muted-text">
                           {found.state === 'ready'
                             ? t('setup.printer.state_ready')
                             : t('setup.printer.state_needs_driver')}
@@ -424,8 +423,8 @@ export default function SetupPage() {
             ) : null}
 
             {manualPrinter ? (
-              <div className="space-y-3 border-t border-slate-100 pt-4">
-                <p className="text-sm text-slate-600">{t('setup.printer.manual_help')}</p>
+              <div className="space-y-3 border-t border-border-subtle pt-4">
+                <p className="text-sm text-text-secondary">{t('setup.printer.manual_help')}</p>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                   <div className="space-y-2 sm:col-span-2">
                     <Label htmlFor="printer-host">{t('setup.printer.host')}</Label>
@@ -462,7 +461,7 @@ export default function SetupPage() {
               </Button>
             )}
 
-            <div className="border-t border-slate-100 pt-4">
+            <div className="border-t border-border-subtle pt-4">
               <Button
                 size="lg"
                 disabled={printTest.isPending || !printer?.target.configured}
@@ -494,7 +493,7 @@ export default function SetupPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 pt-0">
-            <p className="text-sm text-slate-600">{t('setup.catalog.body')}</p>
+            <p className="text-sm text-text-secondary">{t('setup.catalog.body')}</p>
             <input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={onFile} />
             <Button
               size="lg"
@@ -509,7 +508,7 @@ export default function SetupPage() {
             </Button>
 
             {job && (job.status === 'queued' || job.status === 'running') && (
-              <p className="flex items-center gap-2 text-sm text-slate-600">
+              <p className="flex items-center gap-2 text-sm text-text-secondary">
                 <Spinner /> {t('setup.catalog.running')}
               </p>
             )}
@@ -552,31 +551,31 @@ export default function SetupPage() {
                   : t('setup.ready.not_ready')}
             </p>
 
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-border-subtle">
               {report.checks.map((check) => (
                 <li
                   key={check.key}
                   className="flex items-center justify-between gap-3 py-2 text-sm"
                 >
-                  <span className="text-slate-700">{t(`setup.check.${check.key}`)}</span>
+                  <span className="text-text-secondary">{t(`setup.check.${check.key}`)}</span>
                   <StatusBadge status={check.status} />
                 </li>
               ))}
             </ul>
 
             {report.warnings.includes('tax_credentials') && (
-              <p className="rounded-[var(--radius-md)] bg-amber-50 p-3 text-xs text-warning">
+              <p className="rounded-[var(--radius-md)] bg-warning-soft p-3 text-xs text-warning">
                 {t('setup.warn.tax')}
               </p>
             )}
             {report.checks.some((c) => c.key === 'license' && c.status === 'warning') && (
-              <p className="rounded-[var(--radius-md)] bg-amber-50 p-3 text-xs text-warning">
+              <p className="rounded-[var(--radius-md)] bg-warning-soft p-3 text-xs text-warning">
                 {t('setup.warn.license_expiring')}
               </p>
             )}
             {report.open_blocking.includes('backup_key') && (
               <div className="space-y-2">
-                <p className="text-sm text-slate-600">{t('setup.backup_key.hint')}</p>
+                <p className="text-sm text-text-secondary">{t('setup.backup_key.hint')}</p>
                 <Link href="/settings" className="text-sm font-semibold text-primary-700 underline">
                   {t('setup.backup_key.open')}
                 </Link>
@@ -597,7 +596,7 @@ export default function SetupPage() {
                 {report.setup_complete ? t('setup.ready.finished') : t('setup.ready.finish')}
               </Button>
             ) : (
-              <p className="text-sm text-slate-500">{t('setup.ready.blocked')}</p>
+              <p className="text-sm text-muted-text">{t('setup.ready.blocked')}</p>
             )}
           </CardContent>
         </Card>
@@ -622,7 +621,7 @@ function TestOutcome({
         <Badge tone="success">{t('setup.status.verified')}</Badge>
         {t('setup.printer.verified')}
         {test.arabic_mode && (
-          <span className="text-xs text-slate-400">
+          <span className="text-xs text-text-subtle">
             {t(`setup.printer.mode.${test.arabic_mode}`)}
           </span>
         )}
@@ -631,13 +630,13 @@ function TestOutcome({
   }
   const reason = test.reason ?? 'never_tested';
   return (
-    <div className="mt-4 space-y-3 rounded-[var(--radius-md)] bg-slate-50 p-3">
-      <p className="text-sm text-slate-700">
+    <div className="mt-4 space-y-3 rounded-[var(--radius-md)] bg-surface p-3">
+      <p className="text-sm text-text-secondary">
         {t('setup.printer.not_verified')} — {t(`setup.printer.why.${reason}`)}
       </p>
       {test.sent_at && (
         <>
-          <p className="text-sm font-semibold text-slate-800">{t('setup.printer.ask')}</p>
+          <p className="text-sm font-semibold text-text">{t('setup.printer.ask')}</p>
           <div className="flex flex-wrap gap-2">
             <Button disabled={busy} onClick={() => onAnswer(true)}>
               {t('setup.printer.yes')}
@@ -676,11 +675,11 @@ function ImportOutcome({
     );
   }
   if (job.status === 'already_imported') {
-    return <p className="text-sm text-slate-700">{t('setup.catalog.already')}</p>;
+    return <p className="text-sm text-text-secondary">{t('setup.catalog.already')}</p>;
   }
   const counts = job.counts ?? {};
   return (
-    <ul className="space-y-1 text-sm text-slate-700">
+    <ul className="space-y-1 text-sm text-text-secondary">
       <li className="font-semibold text-success">
         {t('setup.catalog.done', { accepted: counts.accepted ?? 0 })}
       </li>
@@ -690,12 +689,12 @@ function ImportOutcome({
         </li>
       )}
       {(counts.deduped ?? 0) > 0 && (
-        <li className="text-slate-500">
+        <li className="text-muted-text">
           {t('setup.catalog.deduped', { count: counts.deduped ?? 0 })}
         </li>
       )}
       {(counts.facts_conflicting ?? 0) > 0 && (
-        <li className="text-slate-500">
+        <li className="text-muted-text">
           {t('setup.catalog.conflicts', { count: counts.facts_conflicting ?? 0 })}
         </li>
       )}

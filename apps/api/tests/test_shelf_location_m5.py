@@ -22,8 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pharmaos_api.models import Branch, Medication, MedicationBarcode, Role, User
 from pharmaos_api.security.passwords import hash_password
 from pharmaos_api.services import alerts_service
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=365)).isoformat()
 IMPORT = "/api/v1/inventory/shelf-import"
 
 

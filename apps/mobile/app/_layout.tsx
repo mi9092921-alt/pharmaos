@@ -56,16 +56,16 @@ export default function RootLayout() {
           <Stack.Screen name="batch" options={{ title: t('batch.title') }} />
           <Stack.Screen name="notifications" options={{ title: t('nav.notifications') }} />
           <Stack.Screen name="barcode" options={{ title: t('nav.barcode') }} />
-          <Stack.Screen name="settings" options={{ title: 'الإعدادات' }} />
+          <Stack.Screen name="settings" options={{ title: t('nav.settings') }} />
           <Stack.Screen
             name="login"
-            options={{ title: 'تسجيل الدخول', headerBackVisible: false }}
+            options={{ title: t('nav.login'), headerBackVisible: false }}
           />
-          <Stack.Screen name="pair" options={{ title: 'اقتران الجهاز' }} />
-          <Stack.Screen name="reapprove" options={{ title: 'إعادة اعتماد الجهاز' }} />
+          <Stack.Screen name="pair" options={{ title: t('nav.pair') }} />
+          <Stack.Screen name="reapprove" options={{ title: t('nav.reapprove') }} />
           <Stack.Screen name="pending" options={{ title: t('pending.title') }} />
           <Stack.Screen name="branch" options={{ title: t('branch.title') }} />
-          <Stack.Screen name="state" options={{ title: 'حالة الجهاز' }} />
+          <Stack.Screen name="state" options={{ title: t('nav.state') }} />
         </Stack>
       </Gate>
     </QueryClientProvider>

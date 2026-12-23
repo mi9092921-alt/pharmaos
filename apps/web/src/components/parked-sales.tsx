@@ -78,11 +78,11 @@ export function ParkSaleModal({
         }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border bg-surface p-3 text-sm">
-          <span className="text-slate-600">
+          <span className="text-text-secondary">
             {t('parked.col_lines')}:{' '}
             <span className="tabular-nums font-semibold">{lines.length}</span>
           </span>
-          <span className="text-slate-600">
+          <span className="text-text-secondary">
             {t('parked.expected_total')}:{' '}
             <span className="tabular-nums font-semibold">
               {formatMoney(expectedTotal, currency)}
@@ -100,11 +100,11 @@ export function ParkSaleModal({
           />
         </div>
         {customer && (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-text-secondary">
             {t('parked.col_customer')}: <span className="font-semibold">{customer.name}</span>
           </p>
         )}
-        <p className="text-xs text-slate-500">{t('parked.park_hint')}</p>
+        <p className="text-xs text-muted-text">{t('parked.park_hint')}</p>
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <Button type="button" variant="outline" onClick={onClose}>
             {t('users.cancel')}
@@ -244,12 +244,12 @@ export function ParkedSalesModal({
             </Button>
           </div>
         ) : rows.length === 0 ? (
-          <p className="py-8 text-center text-sm text-slate-500">{t('parked.empty')}</p>
+          <p className="py-8 text-center text-sm text-muted-text">{t('parked.empty')}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('parked.col_label')}</th>
                   <th className="p-2 text-start">{t('parked.col_customer')}</th>
                   <th className="p-2 text-start">{t('parked.col_lines')}</th>
@@ -265,11 +265,11 @@ export function ParkedSalesModal({
                   return (
                     <tr key={row.id} className="border-b border-border/60 align-top">
                       <td className="p-2">
-                        <p className="font-medium text-slate-800">
+                        <p className="font-medium text-text">
                           {row.label || row.cart.customer?.name || t('parked.no_customer')}
                         </p>
                         {row.label && row.cart.customer?.name && (
-                          <p className="text-xs text-slate-400">{row.cart.customer.name}</p>
+                          <p className="text-xs text-text-subtle">{row.cart.customer.name}</p>
                         )}
                         {mine && (
                           <Badge tone="primary" className="mt-1">
@@ -277,18 +277,18 @@ export function ParkedSalesModal({
                           </Badge>
                         )}
                       </td>
-                      <td className="p-2 text-slate-600">
+                      <td className="p-2 text-text-secondary">
                         {row.cart.customer?.name ??
                           row.cart.customer?.phone ??
                           t('parked.no_customer')}
                       </td>
-                      <td className="p-2 tabular-nums text-slate-600">{row.line_count}</td>
-                      <td className="whitespace-nowrap p-2 tabular-nums text-slate-800">
+                      <td className="p-2 tabular-nums text-text-secondary">{row.line_count}</td>
+                      <td className="whitespace-nowrap p-2 tabular-nums text-text">
                         {row.expected_total
                           ? formatMoney(row.expected_total, row.currency_code ?? currency)
                           : '—'}
                       </td>
-                      <td className="p-2 text-xs text-slate-500">
+                      <td className="p-2 text-xs text-muted-text">
                         {formatDateTime(row.parked_at)}
                       </td>
                       <td className="whitespace-nowrap p-2">

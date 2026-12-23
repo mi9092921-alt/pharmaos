@@ -30,8 +30,8 @@ export function RequirePermission({
       <p className="text-3xl" role="img" aria-label={t('errors.E-AUTH-002')}>
         🔒
       </p>
-      <p className="text-lg font-semibold text-slate-800">{t('errors.E-AUTH-002')}</p>
-      <p className="text-sm text-slate-500">{t('require_permission.hint')}</p>
+      <p className="text-lg font-semibold text-text">{t('errors.E-AUTH-002')}</p>
+      <p className="text-sm text-muted-text">{t('require_permission.hint')}</p>
     </div>
   );
 }

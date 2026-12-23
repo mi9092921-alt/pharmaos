@@ -37,6 +37,7 @@ from pharmaos_api.services import (
     sales_service,
 )
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -86,7 +87,7 @@ async def _make_med(db_session: AsyncSession, branch_id: uuid.UUID, tablets: int
             branch_id=branch_id,
             medication_id=med.id,
             batch_number=f"CSH-{uuid.uuid4().hex[:8]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=365),
+            expiry_date=pharmacy_today() + dt.timedelta(days=365),
             quantity=Decimal(tablets),
             purchase_price=Decimal("2.00"),
         )
@@ -308,7 +309,7 @@ async def test_day_report_buckets(db_session: AsyncSession, actor: User, branch:
         payment_method="card",
     )
 
-    report = await cashier_service.day_report(db_session, branch_id=bid, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=bid, day=pharmacy_today())
     assert report["cash_in_session"] == {"count": 1, "total": "60.00"}
     assert report["card_in_session"] == {"count": 1, "total": "30.00"}
     assert report["cash_outside_sessions"] == {"count": 1, "total": "30.00"}
@@ -383,7 +384,7 @@ async def test_cash_expense_reduces_expected_cash(
         branch_id=branch.id,
         expense_category_id=category.id,
         amount=Decimal("25.00"),
-        expense_date=dt.date.today(),
+        expense_date=pharmacy_today(),
         payment_method="cash",
     )
     # A 100.00 bank-transfer expense never touches the drawer.
@@ -393,7 +394,7 @@ async def test_cash_expense_reduces_expected_cash(
         branch_id=branch.id,
         expense_category_id=category.id,
         amount=Decimal("100.00"),
-        expense_date=dt.date.today(),
+        expense_date=pharmacy_today(),
         payment_method="bank_transfer",
     )
 
@@ -548,7 +549,7 @@ async def test_day_report_refunds_and_net_total(
         refund_method="cash",
     )
 
-    report = await cashier_service.day_report(db_session, branch_id=bid, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=bid, day=pharmacy_today())
     # total_sales stays GROSS (unchanged pre-existing meaning) — 90.00.
     assert report["total_sales"] == "90.00"
     assert report["refunds_cash"] == {"count": 1, "total": "30.00"}
@@ -668,12 +669,12 @@ async def test_view_cash_gates_lists_and_z_report(
     report = await client.get("/api/v1/cashier/z-report", params={"branch_id": str(branch.id)})
     assert report.status_code == 200, report.text
     body = report.json()["data"]
-    assert body["date"] == dt.date.today().isoformat()
+    assert body["date"] == pharmacy_today().isoformat()
     assert "total_sales" in body and "sessions" in body
 
     listed = await client.get(
         "/api/v1/cashier/sessions",
-        params={"branch_id": str(branch.id), "day": dt.date.today().isoformat()},
+        params={"branch_id": str(branch.id), "day": pharmacy_today().isoformat()},
     )
     assert listed.status_code == 200
     for row in listed.json()["data"]:

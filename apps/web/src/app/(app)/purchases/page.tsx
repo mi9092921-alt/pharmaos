@@ -1,5 +1,6 @@
 'use client';
 
+import { ERROR_CODES } from '@pharmaos/shared';
 import {
   ConfirmDialog,
   Badge,
@@ -9,6 +10,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
   Tabs,
@@ -68,6 +70,7 @@ function PurchasesShell() {
   const [tab, setTab] = useState<'orders' | 'suppliers'>('orders');
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      <PageHeader title={t('nav.purchases')} />
       <div className="flex gap-1 border-b border-border">
         <Tabs
           value={tab}
@@ -133,7 +136,7 @@ function OrdersTab() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-8 text-center text-sm text-slate-500">{t('po.no_branch')}</p>;
+    return <p className="py-8 text-center text-sm text-muted-text">{t('po.no_branch')}</p>;
   }
 
   return (
@@ -212,8 +215,8 @@ function OrdersTable({
   if (rows.length === 0) {
     return (
       <div className="py-8 text-center">
-        <p className="text-sm font-medium text-slate-700">{t('po.empty')}</p>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="text-sm font-medium text-text-secondary">{t('po.empty')}</p>
+        <p className="mt-1 text-sm text-muted-text">
           {canCreate ? t('po.empty_hint_new') : t('po.empty_hint_view')}
         </p>
       </div>
@@ -222,7 +225,7 @@ function OrdersTable({
   return (
     <table className="w-full text-start text-sm">
       <thead>
-        <tr className="border-b border-border text-start text-xs text-slate-500">
+        <tr className="border-b border-border text-start text-xs text-muted-text">
           <th className="p-2 text-start">{t('po.number')}</th>
           <th className="p-2 text-start">{t('po.supplier')}</th>
           <th className="p-2 text-start">{t('po.status')}</th>
@@ -233,12 +236,12 @@ function OrdersTable({
       <tbody>
         {rows.map((po) => (
           <tr key={po.id} className="border-b border-border/60">
-            <td className="numeric p-2 font-medium text-slate-800">{po.po_number}</td>
-            <td className="p-2 text-slate-700">{supplierName(po.supplier_id)}</td>
+            <td className="numeric p-2 font-medium text-text">{po.po_number}</td>
+            <td className="p-2 text-text-secondary">{supplierName(po.supplier_id)}</td>
             <td className="p-2">
               <OrderStatusBadge status={po.status} />
             </td>
-            <td className="numeric p-2 text-slate-700">
+            <td className="numeric p-2 text-text-secondary">
               {formatMoney(po.total, po.currency_code)}
             </td>
             <td className="p-2">
@@ -443,14 +446,14 @@ function CreateOrderModal({
             }}
           />
           {medTerm.trim().length < 2 && (
-            <p className="text-xs text-slate-500">{t('po.search_hint')}</p>
+            <p className="text-xs text-muted-text">{t('po.search_hint')}</p>
           )}
           {medTerm.trim().length >= 2 && (
             <div className="max-h-40 overflow-auto rounded-[var(--radius-md)] border border-border">
               {debouncedMedTerm !== medTerm || medQuery.isLoading ? (
-                <p className="p-2 text-xs text-slate-500">{t('po.searching')}</p>
+                <p className="p-2 text-xs text-muted-text">{t('po.searching')}</p>
               ) : medHits.length === 0 ? (
-                <p className="p-2 text-xs text-slate-500">{t('po.no_results')}</p>
+                <p className="p-2 text-xs text-muted-text">{t('po.no_results')}</p>
               ) : (
                 medHits.map((m, i) => (
                   <button
@@ -476,7 +479,7 @@ function CreateOrderModal({
         {lines.length > 0 && (
           <table className="w-full text-start text-sm">
             <thead>
-              <tr className="border-b border-border text-xs text-slate-500">
+              <tr className="border-b border-border text-xs text-muted-text">
                 <th className="p-2 text-start">{t('po.medication')}</th>
                 <th className="p-2 text-start">{t('po.packaging')}</th>
                 <th className="p-2 text-start">{t('po.qty_ordered')}</th>
@@ -487,7 +490,7 @@ function CreateOrderModal({
             <tbody>
               {lines.map((l) => (
                 <tr key={l.uid} className="border-b border-border/60">
-                  <td className="p-2 text-slate-800">{l.label}</td>
+                  <td className="p-2 text-text">{l.label}</td>
                   <td className="p-2">
                     <Select
                       className="h-8"
@@ -515,7 +518,7 @@ function CreateOrderModal({
                       }}
                     />
                     {Number(l.qty) > 0 && baseFactor(l.packaging, l.packaging_id) > 1 && (
-                      <p className="numeric mt-1 text-[11px] text-slate-500">
+                      <p className="numeric mt-1 text-[11px] text-muted-text">
                         = {fmtQty(Number(l.qty) * baseFactor(l.packaging, l.packaging_id))}{' '}
                         {deepestUnitName(l.packaging)}
                       </p>
@@ -549,7 +552,7 @@ function CreateOrderModal({
           </table>
         )}
 
-        {lines.length > 0 && <p className="text-xs text-slate-500">{t('po.qty_unit_note')}</p>}
+        {lines.length > 0 && <p className="text-xs text-muted-text">{t('po.qty_unit_note')}</p>}
 
         {error && (
           <p role="alert" className="text-sm text-danger">
@@ -558,12 +561,10 @@ function CreateOrderModal({
         )}
         <div className="flex flex-wrap items-end justify-between gap-3 border-t border-border pt-3">
           <div className="space-y-1">
-            <p className="numeric text-sm font-semibold text-slate-800">
+            <p className="numeric text-sm font-semibold text-text">
               {t('po.est_total', { total: formatMoney(estTotal, currency) })}
             </p>
-            <p
-              className={missing.length > 0 ? 'text-xs text-amber-700' : 'text-xs text-emerald-700'}
-            >
+            <p className={missing.length > 0 ? 'text-xs text-warning' : 'text-xs text-success'}>
               {missing.length > 0 ? missing.join(' ') : t('po.ready_to_create')}
             </p>
           </div>
@@ -628,26 +629,46 @@ function OrderDetailModal({
     },
     onError: (e) => toast.error(errorText(errorCodeOf(e))),
   });
+  const receiveKeyRef = useRef<{ payload: string; key: string } | null>(null);
+  const newReceiptKey = () =>
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `po-rcv-${crypto.randomUUID()}`
+      : `po-rcv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
   const receiveMut = useMutation({
-    mutationFn: () =>
-      receivePurchaseOrder(
-        poId,
-        Object.entries(rows)
-          .filter(([, v]) => Number(v.qty) > 0)
-          .map(([itemId, v]) => ({
-            purchase_item_id: itemId,
-            batch_number: v.batch,
-            expiry_date: v.expiry,
-            quantity: v.qty,
-          })),
-      ),
+    mutationFn: () => {
+      const receipts = Object.entries(rows)
+        .filter(([, v]) => Number(v.qty) > 0)
+        .map(([itemId, v]) => ({
+          purchase_item_id: itemId,
+          batch_number: v.batch,
+          expiry_date: v.expiry,
+          quantity: v.qty,
+        }));
+      const payload = JSON.stringify(receipts);
+      if (!receiveKeyRef.current || receiveKeyRef.current.payload !== payload) {
+        receiveKeyRef.current = { payload, key: newReceiptKey() };
+      }
+      return receivePurchaseOrder(poId, receipts, receiveKeyRef.current.key);
+    },
     onSuccess: () => {
+      receiveKeyRef.current = null;
       setReceiving(false);
       setRows({});
       refresh();
       toast.success(t('po.received_ok'));
     },
-    onError: (e) => toast.error(errorText(errorCodeOf(e))),
+    onError: (e) => {
+      if (errorCodeOf(e) !== ERROR_CODES.SYNC_CONFLICT) {
+        toast.error(errorText(errorCodeOf(e)));
+        return;
+      }
+      // Show what was really received before the user decides to send again.
+      receiveKeyRef.current = null;
+      setRows({});
+      refresh();
+      toast.error(t('po.receive_conflict'));
+    },
   });
 
   const setRow = (itemId: string, patch: Partial<ReceiptRow>) =>
@@ -682,10 +703,10 @@ function OrderDetailModal({
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="numeric font-semibold text-slate-800">{po.po_number}</div>
+            <div className="numeric font-semibold text-text">{po.po_number}</div>
             <OrderStatusBadge status={po.status} />
           </div>
-          <div className="text-sm text-slate-600">
+          <div className="text-sm text-text-secondary">
             {t('po.total')}:{' '}
             <span className="numeric">{formatMoney(po.total, po.currency_code)}</span>
           </div>
@@ -697,13 +718,13 @@ function OrderDetailModal({
                 return (
                   <div key={it.id} className="rounded-[var(--radius-md)] border border-border p-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <p className="font-medium text-slate-800">{itemName(it)}</p>
-                      <p className="text-xs text-slate-600">
+                      <p className="font-medium text-text">{itemName(it)}</p>
+                      <p className="text-xs text-text-secondary">
                         {t('po.remaining')}: <span className="numeric">{fmtQty(remaining)}</span>{' '}
                         {it.packaging_name_ar}
                       </p>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-500">
+                    <p className="mt-0.5 text-xs text-muted-text">
                       {t('po.qty_ordered')}: <span className="numeric">{it.qty_ordered}</span>
                       {' · '}
                       {t('po.qty_received')}: <span className="numeric">{it.qty_received}</span>
@@ -744,7 +765,7 @@ function OrderDetailModal({
           ) : (
             <table className="w-full text-start text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('po.item')}</th>
                   <th className="whitespace-nowrap p-2 text-start">{t('po.qty_ordered')}</th>
                   <th className="whitespace-nowrap p-2 text-start">{t('po.qty_received')}</th>
@@ -756,22 +777,22 @@ function OrderDetailModal({
               <tbody>
                 {(po.items ?? []).map((it) => (
                   <tr key={it.id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">{itemName(it)}</td>
+                    <td className="p-2 font-medium text-text">{itemName(it)}</td>
                     <td className="numeric whitespace-nowrap p-2">
                       {it.qty_ordered}{' '}
-                      <span className="text-xs text-slate-500">{it.packaging_name_ar}</span>
+                      <span className="text-xs text-muted-text">{it.packaging_name_ar}</span>
                     </td>
                     <td className="numeric whitespace-nowrap p-2">
                       {it.qty_received}{' '}
-                      <span className="text-xs text-slate-500">{it.packaging_name_ar}</span>
+                      <span className="text-xs text-muted-text">{it.packaging_name_ar}</span>
                     </td>
                     <td className="numeric whitespace-nowrap p-2">
                       {fmtQty(Math.max(0, Number(it.qty_ordered) - Number(it.qty_received)))}{' '}
-                      <span className="text-xs text-slate-500">{it.packaging_name_ar}</span>
+                      <span className="text-xs text-muted-text">{it.packaging_name_ar}</span>
                     </td>
                     <td className="numeric whitespace-nowrap p-2">
                       {formatMoney(it.unit_cost, po.currency_code)}
-                      <span className="text-xs text-slate-500"> / {it.packaging_name_ar}</span>
+                      <span className="text-xs text-muted-text"> / {it.packaging_name_ar}</span>
                     </td>
                     <td className="numeric whitespace-nowrap p-2">
                       {formatMoney(it.line_total, po.currency_code)}
@@ -783,8 +804,8 @@ function OrderDetailModal({
           )}
 
           {receiving && canReceivePo && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] bg-slate-50 p-3">
-              <p className="text-xs text-slate-600">{t('po.receive_hint')}</p>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] bg-surface p-3">
+              <p className="text-xs text-text-secondary">{t('po.receive_hint')}</p>
               <Button size="sm" variant="outline" onClick={fillRemaining}>
                 {t('po.receive_all')}
               </Button>
@@ -795,7 +816,7 @@ function OrderDetailModal({
             {receiving && canReceivePo && (
               <p
                 className={`me-auto text-xs ${
-                  completeRows.length === 0 ? 'text-amber-700' : 'text-emerald-700'
+                  completeRows.length === 0 ? 'text-warning' : 'text-success'
                 }`}
               >
                 {completeRows.length === 0 ? t('po.receive_need_rows') : t('po.receive_ready')}
@@ -838,7 +859,7 @@ function OrderDetailModal({
                   {t('po.receive')}
                 </Button>
               ) : (
-                <p className="text-xs text-slate-500">{t('po.receive_no_permission')}</p>
+                <p className="text-xs text-muted-text">{t('po.receive_no_permission')}</p>
               ))}
             {receiving && canReceivePo && (
               <Button
@@ -984,7 +1005,7 @@ function SuppliersTab() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <label className="flex items-center gap-2 text-sm text-slate-600">
+          <label className="flex items-center gap-2 text-sm text-text-secondary">
             <input
               type="checkbox"
               checked={activeOnly}
@@ -1071,7 +1092,7 @@ function SuppliersTab() {
                     {t('purchases.cancel')}
                   </Button>
                   {form.name.trim() === '' && (
-                    <span className="text-xs text-amber-700">{t('suppliers.need_name')}</span>
+                    <span className="text-xs text-warning">{t('suppliers.need_name')}</span>
                   )}
                 </div>
                 {formError && (
@@ -1205,8 +1226,8 @@ function SupplierTable({
   if (rows.length === 0) {
     return (
       <div className="py-8 text-center">
-        <p className="text-sm font-medium text-slate-700">{t('purchases.empty')}</p>
-        <p className="mt-1 text-sm text-slate-500">
+        <p className="text-sm font-medium text-text-secondary">{t('purchases.empty')}</p>
+        <p className="mt-1 text-sm text-muted-text">
           {canManage ? t('suppliers.empty_hint') : t('suppliers.empty_hint_view')}
         </p>
       </div>
@@ -1215,7 +1236,7 @@ function SupplierTable({
   return (
     <table className="w-full text-start text-sm">
       <thead>
-        <tr className="border-b border-border text-start text-xs text-slate-500">
+        <tr className="border-b border-border text-start text-xs text-muted-text">
           <th className="p-2 text-start">{t('purchases.name')}</th>
           <th className="p-2 text-start">{t('purchases.contact_name')}</th>
           <th className="p-2 text-start">{t('purchases.phone')}</th>
@@ -1228,11 +1249,11 @@ function SupplierTable({
       <tbody>
         {rows.map((s) => (
           <tr key={s.id} className="border-b border-border/60">
-            <td className="p-2 font-medium text-slate-800">{s.name}</td>
-            <td className="p-2 text-slate-700">{s.contact_name ?? '—'}</td>
-            <td className="numeric p-2 text-slate-700">{s.phone ?? '—'}</td>
-            <td className="numeric p-2 text-slate-700">{s.tax_registration_no ?? '—'}</td>
-            <td className="p-2 text-slate-700">{s.payment_terms ?? '—'}</td>
+            <td className="p-2 font-medium text-text">{s.name}</td>
+            <td className="p-2 text-text-secondary">{s.contact_name ?? '—'}</td>
+            <td className="numeric p-2 text-text-secondary">{s.phone ?? '—'}</td>
+            <td className="numeric p-2 text-text-secondary">{s.tax_registration_no ?? '—'}</td>
+            <td className="p-2 text-text-secondary">{s.payment_terms ?? '—'}</td>
             <td className="p-2">
               <Badge tone={s.is_active ? 'success' : 'neutral'}>
                 {s.is_active ? t('purchases.active') : t('purchases.inactive')}

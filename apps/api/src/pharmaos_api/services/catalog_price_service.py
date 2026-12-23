@@ -25,6 +25,7 @@ from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import CatalogPriceVersion, User
 from pharmaos_api.services import audit_service, catalog_provenance_service
+from pharmaos_api.timeutil import pharmacy_today
 
 PRICE_SOURCES = frozenset({"manual", "import", "provider", "public_list", "pipeline", "rollback"})
 _QUANT = Decimal("0.01")
@@ -85,7 +86,7 @@ async def record_price(
         public_price=_money(public_price, field="public_price"),
         supplier_id=supplier_id,
         price_source=price_source,
-        effective_date=effective_date or dt.date.today(),
+        effective_date=effective_date or pharmacy_today(),
         last_verified_at=last_verified_at,
         note=note,
         approved_by=actor.id if actor is not None else None,

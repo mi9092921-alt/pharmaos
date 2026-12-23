@@ -36,6 +36,7 @@ import {
   CardContent,
   Input,
   Label,
+  PageHeader,
   Select,
   Spinner,
 } from '@pharmaos/ui';
@@ -82,27 +83,29 @@ export default function StocktakePage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('stocktake.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('inventory.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('stocktake.title')}
+        actions={
+          <div className="flex items-center gap-2">
+            <Label className="text-xs">{t('inventory.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+      />
 
       {!canCount && (
-        <p className="py-10 text-center text-slate-500">{t('stocktake.no_permission')}</p>
+        <p className="py-10 text-center text-muted-text">{t('stocktake.no_permission')}</p>
       )}
 
       {canCount && view === 'start' && (
@@ -216,14 +219,14 @@ function StartScreen({
                 <option value="1">{t('stocktake.blind_on')}</option>
                 <option value="0">{t('stocktake.blind_off')}</option>
               </Select>
-              <p className="text-xs text-slate-500">{t('stocktake.blind_hint')}</p>
+              <p className="text-xs text-muted-text">{t('stocktake.blind_hint')}</p>
             </div>
           </div>
           {sessionType === 'weekly_cycle' && (
             <div className="space-y-1">
               <Label>{t('stocktake.zones')}</Label>
               <Input value={zones} onChange={(e) => setZones(e.target.value)} placeholder="A, B" />
-              <p className="text-xs text-slate-500">{t('stocktake.zones_hint')}</p>
+              <p className="text-xs text-muted-text">{t('stocktake.zones_hint')}</p>
             </div>
           )}
           <div className="space-y-1">
@@ -334,7 +337,7 @@ function CountScreen({
         <div className="flex items-center gap-2">
           {session && <StatusBadge status={session.status} />}
           {session && (
-            <span className="text-sm text-slate-600">
+            <span className="text-sm text-text-secondary">
               <TypeLabel type={session.session_type} /> · {session.lines_counted}/
               {session.lines_expected}
             </span>
@@ -409,7 +412,7 @@ function CountScreen({
         <CardContent className="p-0">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-border text-start text-xs text-slate-500">
+              <tr className="border-b border-border text-start text-xs text-muted-text">
                 <th className="p-2 text-start">{t('stocktake.col_item')}</th>
                 <th className="p-2 text-start">{t('stocktake.col_batch')}</th>
                 <th className="p-2 text-start">{t('stocktake.col_shelf')}</th>
@@ -420,7 +423,7 @@ function CountScreen({
               {lines.map((ln) => (
                 <tr
                   key={ln.id}
-                  className={`border-b border-border ${ln.id === targetLineId ? 'bg-amber-50' : ''}`}
+                  className={`border-b border-border ${ln.id === targetLineId ? 'bg-warning-soft' : ''}`}
                 >
                   <td className="p-2">
                     {ln.trade_name_ar || ln.trade_name}
@@ -444,7 +447,7 @@ function CountScreen({
         <Button variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>
           {t('common.prev')}
         </Button>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-muted-text">
           {page * PAGE + 1}–{Math.min((page + 1) * PAGE, total)} / {total}
         </span>
         <Button
@@ -522,7 +525,7 @@ function ReviewScreen({
         <div className="flex items-center gap-2">
           {session && <StatusBadge status={session.status} />}
           {session && (
-            <span className="text-sm text-slate-600">
+            <span className="text-sm text-text-secondary">
               <TypeLabel type={session.session_type} /> · {session.lines_counted}/
               {session.lines_expected}
             </span>
@@ -542,7 +545,7 @@ function ReviewScreen({
         <CardContent className="p-0">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-border text-xs text-slate-500">
+              <tr className="border-b border-border text-xs text-muted-text">
                 <th className="p-2 text-start">{t('stocktake.col_item')}</th>
                 <th className="p-2 text-start">{t('stocktake.col_batch')}</th>
                 <th className="p-2 text-start">{t('stocktake.col_system')}</th>
@@ -560,7 +563,10 @@ function ReviewScreen({
                     ln.system_qty_at_count !== null &&
                     ln.system_qty_current !== ln.system_qty_at_count);
                 return (
-                  <tr key={ln.id} className={`border-b border-border ${stale ? 'bg-red-50' : ''}`}>
+                  <tr
+                    key={ln.id}
+                    className={`border-b border-border ${stale ? 'bg-danger-soft' : ''}`}
+                  >
                     <td className="p-2">
                       {ln.trade_name_ar || ln.trade_name}
                       {ln.controlled_substance && (
@@ -591,7 +597,7 @@ function ReviewScreen({
         <Button variant="ghost" disabled={page === 0} onClick={() => setPage(page - 1)}>
           {t('common.prev')}
         </Button>
-        <span className="text-xs text-slate-500">
+        <span className="text-xs text-muted-text">
           {page * PAGE + 1}–{Math.min((page + 1) * PAGE, total)} / {total}
         </span>
         <Button
@@ -640,7 +646,7 @@ function ReviewScreen({
         </Card>
       )}
       {!final && !canApprove && (
-        <p className="text-sm text-slate-500">{t('stocktake.awaiting_manager')}</p>
+        <p className="text-sm text-muted-text">{t('stocktake.awaiting_manager')}</p>
       )}
     </div>
   );
@@ -681,13 +687,13 @@ function HistoryScreen({
               <Spinner />
             </div>
           ) : sessions.length === 0 ? (
-            <p className="py-10 text-center text-sm text-slate-500">
+            <p className="py-10 text-center text-sm text-muted-text">
               {t('stocktake.history_empty')}
             </p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('stocktake.col_type')}</th>
                   <th className="p-2 text-start">{t('stocktake.col_status')}</th>
                   <th className="p-2 text-start">{t('stocktake.col_progress')}</th>
@@ -698,8 +704,16 @@ function HistoryScreen({
                 {sessions.map((s) => (
                   <tr
                     key={s.id}
-                    className="cursor-pointer border-b border-border hover:bg-slate-50"
+                    role="button"
+                    tabIndex={0}
+                    className="cursor-pointer border-b border-border hover:bg-surface"
                     onClick={() => onOpen(s.id, s.status)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpen(s.id, s.status);
+                      }
+                    }}
                   >
                     <td className="p-2">
                       <TypeLabel type={s.session_type} />
@@ -710,7 +724,7 @@ function HistoryScreen({
                     <td className="p-2 tabular-nums">
                       {s.lines_counted}/{s.lines_expected}
                     </td>
-                    <td className="p-2 text-xs text-slate-500">
+                    <td className="p-2 text-xs text-muted-text">
                       {s.started_at ? formatDateTime(s.started_at) : '—'}
                     </td>
                   </tr>

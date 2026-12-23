@@ -138,8 +138,9 @@ const templates = []; // { file, template, prefix, re }
 const opaque = []; // { file, expr }
 
 for (const file of walk(srcDir)) {
-  const rel = path.relative(srcDir, file);
-  if (rel === path.join('lib', 'i18n.ts') || rel === path.join('lib', 'i18n-dynamic-keys.ts')) {
+  // Keep registry entries portable across Windows and POSIX runners.
+  const rel = path.relative(srcDir, file).split(path.sep).join('/');
+  if (rel === 'lib/i18n.ts' || rel === 'lib/i18n-dynamic-keys.ts') {
     continue;
   }
   const raw = readFileSync(file, 'utf8');

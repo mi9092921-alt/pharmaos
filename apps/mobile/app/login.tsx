@@ -18,7 +18,7 @@ export default function LoginScreen() {
     try {
       const paired = await loadPaired();
       if (!paired) {
-        setError('اقترن الجهاز أولاً');
+        setError(t('login.pair_first'));
         return;
       }
       await signIn(username.trim(), password);
@@ -39,7 +39,7 @@ export default function LoginScreen() {
         router.replace('/pair');
         return;
       }
-      setError(code ? t(`err.${code}`) : 'فشل تسجيل الدخول');
+      setError(code ? t(`err.${code}`) : t('login.failed'));
     } finally {
       setBusy(false);
     }
@@ -47,12 +47,12 @@ export default function LoginScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.rowTitle}>تسجيل الدخول</Text>
+      <Text style={styles.rowTitle}>{t('nav.login')}</Text>
       <TextInput
         style={input}
         value={username}
         onChangeText={setUsername}
-        placeholder="اسم المستخدم"
+        placeholder={t('login.username')}
         autoCapitalize="none"
         textContentType="username"
       />
@@ -60,7 +60,7 @@ export default function LoginScreen() {
         style={input}
         value={password}
         onChangeText={setPassword}
-        placeholder="كلمة المرور"
+        placeholder={t('login.password')}
         secureTextEntry
         textContentType="password"
       />
@@ -68,12 +68,12 @@ export default function LoginScreen() {
         <ActivityIndicator />
       ) : (
         <Text style={styles.link} onPress={submit}>
-          دخول
+          {t('login.submit')}
         </Text>
       )}
       {error ? <Text style={styles.warn}>{error}</Text> : null}
       <Link href="/pair" style={styles.link}>
-        اقتران جهاز جديد
+        {t('login.pair_new')}
       </Link>
     </ScrollView>
   );

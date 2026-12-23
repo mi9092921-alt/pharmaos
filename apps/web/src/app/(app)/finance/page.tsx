@@ -10,6 +10,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
   Tabs,
@@ -35,7 +36,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDate, formatMoney, localDateIso } from '@/lib/format';
 import { toast } from '@/lib/toast-store';
 
 const errCode = (e: unknown) => (e instanceof ApiRequestError ? e.code : 'E-SYS-001');
@@ -57,7 +58,7 @@ export default function FinancePage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">{t('finance.title')}</h1>
+      <PageHeader title={t('finance.title')} />
 
       <Tabs
         value={tab}
@@ -148,7 +149,7 @@ function ExpensesTab() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('finance.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('finance.no_branch')}</p>;
   }
 
   return (
@@ -213,7 +214,7 @@ function ExpensesTab() {
               {t('finance.add_expense')}
             </Button>
             {categories.length === 0 && !categoriesQuery.isLoading && (
-              <p className="max-w-xs text-end text-xs text-amber-700">
+              <p className="max-w-xs text-end text-xs text-warning">
                 {t('finance.no_active_categories')}
               </p>
             )}
@@ -235,7 +236,7 @@ function ExpensesTab() {
             <>
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b border-border text-xs text-slate-500">
+                  <tr className="border-b border-border text-xs text-muted-text">
                     <th className="p-2 text-start">{t('finance.date')}</th>
                     <th className="p-2 text-start">{t('finance.category')}</th>
                     <th className="p-2 text-start">{t('finance.description')}</th>
@@ -247,13 +248,13 @@ function ExpensesTab() {
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id} className="border-b border-border/60">
-                      <td className="p-2 text-xs text-slate-500">{formatDate(r.expense_date)}</td>
-                      <td className="p-2 font-medium text-slate-800">{r.category_name_ar}</td>
-                      <td className="p-2 text-slate-600">{r.description ?? '—'}</td>
+                      <td className="p-2 text-xs text-muted-text">{formatDate(r.expense_date)}</td>
+                      <td className="p-2 font-medium text-text">{r.category_name_ar}</td>
+                      <td className="p-2 text-text-secondary">{r.description ?? '—'}</td>
                       <td className="p-2">
                         <Badge tone="neutral">{t(`finance.method_${r.payment_method}`)}</Badge>
                       </td>
-                      <td className="p-2 tabular-nums font-semibold text-slate-800">
+                      <td className="p-2 tabular-nums font-semibold text-text">
                         {formatMoney(r.amount, r.currency_code)}
                       </td>
                       <td className="flex flex-wrap justify-end gap-2 p-2">
@@ -277,7 +278,7 @@ function ExpensesTab() {
                   ))}
                 </tbody>
               </table>
-              <div className="mt-3 flex justify-end border-t border-border pt-3 text-sm font-bold text-slate-900">
+              <div className="mt-3 flex justify-end border-t border-border pt-3 text-sm font-bold text-text">
                 {t('finance.total')}:{' '}
                 <span className="ms-1 tabular-nums">{formatMoney(total, currency ?? 'EGP')}</span>
               </div>
@@ -350,9 +351,7 @@ function ExpenseFormModal({
     isNew ? (categories[0]?.id ?? '') : target.expense_category_id,
   );
   const [amount, setAmount] = useState(isNew ? '' : target.amount);
-  const [date, setDate] = useState(
-    isNew ? new Date().toISOString().slice(0, 10) : target.expense_date,
-  );
+  const [date, setDate] = useState(isNew ? localDateIso() : target.expense_date);
   const [description, setDescription] = useState(isNew ? '' : (target.description ?? ''));
   const [method, setMethod] = useState<ExpensePaymentMethod>(
     isNew ? 'cash' : target.payment_method,
@@ -444,7 +443,7 @@ function ExpenseFormModal({
         )}
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
           {!canSubmit && (
-            <p className="me-auto text-xs text-amber-700">{t('finance.expense_need_amount')}</p>
+            <p className="me-auto text-xs text-warning">{t('finance.expense_need_amount')}</p>
           )}
           <Button type="button" variant="outline" onClick={onClose}>
             {t('users.cancel')}
@@ -478,7 +477,7 @@ function CategoriesTab() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
             checked={activeOnly}
@@ -499,8 +498,10 @@ function CategoriesTab() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-6 text-center">
-              <p className="text-sm font-medium text-slate-700">{t('finance.categories_empty')}</p>
-              <p className="mt-1 text-sm text-slate-500">
+              <p className="text-sm font-medium text-text-secondary">
+                {t('finance.categories_empty')}
+              </p>
+              <p className="mt-1 text-sm text-muted-text">
                 {canManage
                   ? t('finance.categories_empty_hint')
                   : t('finance.categories_empty_view')}
@@ -509,7 +510,7 @@ function CategoriesTab() {
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('finance.category_name_ar')}</th>
                   <th className="p-2 text-start">{t('finance.category_name_en')}</th>
                   <th className="p-2 text-start">{t('finance.status')}</th>
@@ -519,8 +520,8 @@ function CategoriesTab() {
               <tbody>
                 {rows.map((c) => (
                   <tr key={c.id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">{c.name_ar}</td>
-                    <td className="p-2 text-slate-600">{c.name_en ?? '—'}</td>
+                    <td className="p-2 font-medium text-text">{c.name_ar}</td>
+                    <td className="p-2 text-text-secondary">{c.name_en ?? '—'}</td>
                     <td className="p-2">
                       <Badge tone={c.is_active ? 'success' : 'neutral'}>
                         {c.is_active ? t('finance.active') : t('finance.inactive')}
@@ -619,7 +620,7 @@ function CategoryFormModal({
           <Input value={nameEn} onChange={(e) => setNameEn(e.target.value)} />
         </Field>
         {!isNew && (
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
             <input
               type="checkbox"
               checked={isActive}
@@ -636,7 +637,7 @@ function CategoryFormModal({
         )}
         <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
           {!nameAr.trim() && (
-            <p className="me-auto text-xs text-amber-700">{t('finance.category_need_name')}</p>
+            <p className="me-auto text-xs text-warning">{t('finance.category_need_name')}</p>
           )}
           <Button type="button" variant="outline" onClick={onClose}>
             {t('users.cancel')}

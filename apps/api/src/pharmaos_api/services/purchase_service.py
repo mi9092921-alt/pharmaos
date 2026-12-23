@@ -20,6 +20,8 @@ receive = purchases.receive.
 """
 
 import datetime as dt
+import hashlib
+import json
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
@@ -394,6 +396,32 @@ async def cancel(session: AsyncSession, *, actor: User, po: PurchaseOrder) -> Pu
     return po
 
 
+def _receipt_fingerprint(po_id: uuid.UUID, receipts: list[ReceiptLineIn]) -> str:
+    """Canonical SHA-256 fingerprint of a goods-in payload for idempotency checks."""
+    canonical_lines = sorted(
+        [
+            {
+                "purchase_item_id": str(line.purchase_item_id),
+                "batch_number": line.batch_number.strip(),
+                "expiry_date": line.expiry_date.isoformat(),
+                "quantity": str(line.quantity.normalize()),
+                "gtin": line.gtin.strip() if line.gtin else None,
+                "serials": sorted(line.serials or []),
+            }
+            for line in receipts
+        ],
+        key=lambda row: (
+            row["purchase_item_id"],
+            row["batch_number"],
+            row["expiry_date"],
+            row["quantity"],
+        ),
+    )
+    payload = {"purchase_order_id": str(po_id), "receipts": canonical_lines}
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 async def receive(
     session: AsyncSession,
     *,
@@ -413,34 +441,75 @@ async def receive(
     quantity = qty x factor, purchase_price = unit_cost / factor (mirrors the
     sale flow's conversion through catalog_service.smallest_unit_factor).
 
-    Two guards the first version lacked:
-
-    - The CUMULATIVE received quantity is capped at qty_ordered. Without it a PO
-      for 20 could be received 15 + 15: the first receipt sets
-      partially_received, which is still open for receiving, so the guard that
-      protects a second full receipt never fired. That invented 120.00 of stock
-      value and a batch the supplier never invoiced.
-    - An idempotency key makes a repeated receipt (double-click, retried request
-      after a lost response) a no-op answer instead of a second receipt.
+    Guards (F-BIZ-002):
+    - `idempotency_key` is mandatory; repeating the same key with the same
+      payload returns the PO as it stands without booking a second batch.
+      Reusing a key with a DIFFERENT payload raises 409 SYNC_CONFLICT.
+    - The PO row and its items are locked with `SELECT ... FOR UPDATE` inside
+      the transaction before checking status or cumulative quantities, so
+      concurrent requests (even with different keys) serialize and cannot
+      exceed `qty_ordered`.
     """
-    _require_status(po, _OPEN_FOR_RECEIVE)
+    clean_key = (idempotency_key or "").strip()
+    if len(clean_key) < 8:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="idempotency_key is required (at least 8 characters).",
+        )
     if not receipts:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="No receipt lines.")
 
-    if idempotency_key is not None:
-        already = (
-            await session.execute(
-                select(PurchaseReceiptKey.id).where(
-                    PurchaseReceiptKey.purchase_order_id == po.id,
-                    PurchaseReceiptKey.key == idempotency_key,
-                )
-            )
-        ).scalar_one_or_none()
-        if already is not None:
-            # The same receipt already applied: answer with the PO as it stands.
-            return po, await get_items(session, po.id)
+    fingerprint = _receipt_fingerprint(po.id, receipts)
 
-    items = {item.id: item for item in await get_items(session, po.id)}
+    # Serialize all mutations against this PO before reading status, keys, or qty_received.
+    locked_po = (
+        await session.execute(
+            select(PurchaseOrder)
+            .where(PurchaseOrder.id == po.id, PurchaseOrder.is_deleted.is_(False))
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if locked_po is None:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 404, message="Purchase order not found.")
+    po = locked_po
+
+    existing_key = (
+        await session.execute(
+            select(PurchaseReceiptKey).where(
+                PurchaseReceiptKey.purchase_order_id == po.id,
+                PurchaseReceiptKey.key == clean_key,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_key is not None:
+        if existing_key.payload_hash != fingerprint:
+            raise ApiError(
+                ErrorCode.SYNC_CONFLICT,
+                409,
+                message="Idempotency key was already used for a different receipt.",
+            )
+        # Same receipt already applied: answer with the PO as it stands.
+        return po, await get_items(session, po.id)
+
+    _require_status(po, _OPEN_FOR_RECEIVE)
+
+    locked_items = (
+        (
+            await session.execute(
+                select(PurchaseItem)
+                .where(
+                    PurchaseItem.purchase_order_id == po.id,
+                    PurchaseItem.is_deleted.is_(False),
+                )
+                .order_by(PurchaseItem.id)
+                .with_for_update()
+            )
+        )
+        .scalars()
+        .all()
+    )
+    items = {item.id: item for item in locked_items}
 
     # A request may name the same line twice; the cap is on the CUMULATIVE
     # received quantity, so aggregate the request first and check it once.
@@ -474,22 +543,35 @@ async def receive(
                 ],
             )
 
-    if idempotency_key is not None:
-        # Claim the key BEFORE writing anything, inside a savepoint: two identical
-        # requests in flight serialize on the unique index, and the loser falls
-        # through to the no-op answer instead of receiving the goods twice.
-        try:
-            async with session.begin_nested():
-                session.add(
-                    PurchaseReceiptKey(
-                        purchase_order_id=po.id,
-                        key=idempotency_key,
-                        created_by=actor.id,
-                    )
+    # Claim the key BEFORE writing anything, inside a savepoint so a race on
+    # the unique index falls through cleanly without aborting the outer tx.
+    try:
+        async with session.begin_nested():
+            session.add(
+                PurchaseReceiptKey(
+                    purchase_order_id=po.id,
+                    key=clean_key,
+                    payload_hash=fingerprint,
+                    created_by=actor.id,
                 )
-                await session.flush()
-        except IntegrityError:
-            return po, await get_items(session, po.id)
+            )
+            await session.flush()
+    except IntegrityError as exc:
+        existing_after = (
+            await session.execute(
+                select(PurchaseReceiptKey).where(
+                    PurchaseReceiptKey.purchase_order_id == po.id,
+                    PurchaseReceiptKey.key == clean_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_after is not None and existing_after.payload_hash != fingerprint:
+            raise ApiError(
+                ErrorCode.SYNC_CONFLICT,
+                409,
+                message="Idempotency key was already used for a different receipt.",
+            ) from exc
+        return po, await get_items(session, po.id)
 
     for line in receipts:
         item = items[line.purchase_item_id]

@@ -40,7 +40,7 @@ export function Tabs<T extends string>({ value, onChange, items, className }: Ta
             'border-b-2 px-4 py-2.5 text-sm font-semibold transition-colors',
             value === it.value
               ? 'border-primary-600 text-primary-700'
-              : 'border-transparent text-slate-500 hover:text-slate-700',
+              : 'border-transparent text-muted-text hover:text-text-secondary',
           )}
         >
           {it.label}

@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CardContent,
+  Icon,
   Input,
   Label,
   Modal,
@@ -17,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import Image from 'next/image';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 
 import { DdiConfirmModal } from '@/components/ddi-confirm-modal';
 import { DiscountApprovalModal } from '@/components/discount-approval-modal';
@@ -60,6 +62,15 @@ import { clearSaleIdempotencyKey, saleIdempotencyKey } from '@/lib/sale-idempote
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
+import {
+  clearPosDraft,
+  markPosDraftSold,
+  onPosDraftSold,
+  posWorkspaceHref,
+  readPosDraft,
+  writePosDraft,
+} from '@/lib/pos-workspace';
+import { useTabsStore } from '@/lib/tabs-store';
 
 const errCode = (e: unknown) => (e instanceof ApiRequestError ? e.code : 'E-SYS-001');
 
@@ -188,11 +199,23 @@ function computeStockIssues(
  * has a key: ↑↓ select · +/− quantity · F6 cycle unit · Delete remove · F4 pay.
  */
 export default function PosPage() {
+  const workspace = useSearchParams().get('workspace') ?? 'default';
+  return <PosWorkspace key={workspace} workspace={workspace} />;
+}
+
+/** Each workspace URL gets its own mounted POS instance. The shell owns tab
+ * identity; the POS page owns the operational state for that identity. */
+function PosWorkspace({ workspace }: { workspace: string }) {
+  const workspaceHref = posWorkspaceHref(workspace);
+  const ensureTab = useTabsStore((state) => state.ensure);
+  const setTabDirty = useTabsStore((state) => state.setDirty);
   const qc = useQueryClient();
   const scanRef = useRef<HTMLInputElement>(null);
 
-  const [branchId, setBranchId] = useState('');
-  const [cart, setCart] = useState<CartLine[]>([]);
+  const [draft] = useState(() => readPosDraft<CartLine, CustomerSummary, ParkedSale>(workspace));
+  const soldHere = useRef(false);
+  const [branchId, setBranchId] = useState(draft.branchId);
+  const [cart, setCart] = useState<CartLine[]>(draft.lines);
   const [sel, setSel] = useState(0);
   const [scanVal, setScanVal] = useState('');
   const [askOpen, setAskOpen] = useState(false);
@@ -202,17 +225,17 @@ export default function PosPage() {
   const searchSeq = useRef(0);
   const [payOpen, setPayOpen] = useState(false);
   const [rxPickerFor, setRxPickerFor] = useState<number | null>(null);
-  const [customer, setCustomer] = useState<CustomerSummary | null>(null);
-  const [redeemPoints, setRedeemPoints] = useState(0);
+  const [customer, setCustomer] = useState<CustomerSummary | null>(draft.customer);
+  const [redeemPoints, setRedeemPoints] = useState(draft.redeemPoints);
   // WAVE 2 / D-05: manual % discount. The approval token (if a manager approved) is
   // bound to this exact percent, so editing the percent drops it.
-  const [discountPct, setDiscountPct] = useState('');
+  const [discountPct, setDiscountPct] = useState(draft.discountPct);
   const [discountApproval, setDiscountApproval] = useState<{
     token: string;
     percent: string;
     by: string;
   } | null>(null);
-  const [posSerials, setPosSerials] = useState<string[]>([]);
+  const [posSerials, setPosSerials] = useState<string[]>(draft.serials);
   const [serialScan, setSerialScan] = useState('');
   const [done, setDone] = useState<DoneInfo | null>(null);
   const [printState, setPrintState] = useState<PrintState>('idle');
@@ -228,7 +251,37 @@ export default function PosPage() {
   const [parkedOpen, setParkedOpen] = useState(false);
   // The parked cart this POS is currently working on. It stays `parked` on the
   // server until the sale completes, so an abandoned cart never disappears.
-  const [resumedFrom, setResumedFrom] = useState<ParkedSale | null>(null);
+  const [resumedFrom, setResumedFrom] = useState<ParkedSale | null>(draft.resumedFrom);
+
+  useEffect(() => {
+    ensureTab(workspaceHref);
+    // A completed sale stays on screen until "new sale"; it is no longer a draft.
+    if (done) clearPosDraft(workspace);
+    else
+      writePosDraft(workspace, {
+        lines: cart,
+        branchId,
+        customer,
+        redeemPoints,
+        discountPct,
+        serials: posSerials,
+        resumedFrom,
+      });
+    setTabDirty(workspaceHref, !done && cart.length > 0);
+  }, [
+    branchId,
+    cart,
+    customer,
+    discountPct,
+    done,
+    ensureTab,
+    posSerials,
+    redeemPoints,
+    resumedFrom,
+    setTabDirty,
+    workspace,
+    workspaceHref,
+  ]);
 
   useEffect(() => {
     if (!branchId || cart.length === 0) return;
@@ -263,7 +316,13 @@ export default function PosPage() {
   const branches = branchesQuery.data ?? [];
   useEffect(() => {
     const first = branches[0];
-    if (!branchId && first) setBranchId(first.id);
+    if (!first || branches.some((b) => b.id === branchId)) return;
+    // The saved branch is gone or no longer ours: its cart cannot move to another.
+    if (branchId) {
+      setCart([]);
+      setResumedFrom(null);
+    }
+    setBranchId(first.id);
   }, [branches, branchId]);
   const currency = branches.find((b) => b.id === branchId)?.currency_code ?? 'EGP';
 
@@ -290,6 +349,11 @@ export default function PosPage() {
   const focusScan = () => {
     scanRef.current?.focus();
     scanRef.current?.select();
+  };
+
+  const toggleFullscreen = async () => {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
   };
 
   // ---------------- cart operations ----------------
@@ -674,6 +738,7 @@ export default function PosPage() {
   };
 
   const newSale = () => {
+    soldHere.current = false;
     setCart([]);
     setSel(0);
     setDone(null);
@@ -692,6 +757,19 @@ export default function PosPage() {
     setResults(null);
     focusScan();
   };
+
+  // This workspace's sale finished while a previous mount of the tab was paying.
+  const resetRef = useRef(newSale);
+  resetRef.current = newSale;
+  useEffect(
+    () =>
+      onPosDraftSold(workspace, (number) => {
+        if (soldHere.current) return;
+        resetRef.current();
+        toast.success(t('pos.sold_while_away', { number }));
+      }),
+    [workspace],
+  );
 
   // ---------------- receipt printing (M9) ----------------
 
@@ -766,6 +844,8 @@ export default function PosPage() {
         return;
       }
       if (payOpen || ddiModalOpen || rxPickerFor !== null || parkOpen || parkedOpen) return;
+      // Shell dialogs (logout, close tab, rail settings) own the keyboard too.
+      if (document.querySelector('[role="dialog"]')) return;
 
       if (e.key === 'F2') {
         e.preventDefault();
@@ -847,14 +927,17 @@ export default function PosPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('pos.title')}</h1>
-        <div className="flex items-center gap-2">
+    <div className="pos-page mx-auto flex max-w-5xl flex-col gap-4">
+      <header className="pos-page-header">
+        <h1 className="pos-page-title">{t('pos.title')}</h1>
+        <div className="pos-header-actions">
+          <Button size="sm" variant="outline" onClick={() => void toggleFullscreen()}>
+            ⛶ {t('pos.fullscreen')}
+          </Button>
           <Label className="text-xs">{t('inventory.branch')}</Label>
           <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
             {branches.map((b) => (
@@ -864,10 +947,10 @@ export default function PosPage() {
             ))}
           </Select>
         </div>
-      </div>
+      </header>
 
       {noOpenSession && (
-        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+        <div className="pos-notice flex items-center justify-between rounded-[var(--radius-md)] border border-warning-border bg-warning-soft px-4 py-2 text-sm text-warning-text">
           <span>{t('pos.no_session_hint')}</span>
           <Link href="/cashier" className="font-semibold text-primary-700 hover:underline">
             {t('cashier.open')}
@@ -876,7 +959,7 @@ export default function PosPage() {
       )}
 
       {resumedFrom && (
-        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
+        <div className="pos-notice flex items-center justify-between rounded-[var(--radius-md)] border border-warning-border bg-warning-soft px-4 py-2 text-sm text-warning-text">
           <span>
             {resumedFrom.label
               ? t('parked.banner', { label: resumedFrom.label })
@@ -889,7 +972,7 @@ export default function PosPage() {
       )}
 
       {/* Scan box + name-search results */}
-      <div className="relative">
+      <div className="pos-scan-area relative">
         <Input
           ref={scanRef}
           className="h-12 text-lg"
@@ -926,16 +1009,12 @@ export default function PosPage() {
             }
           }}
         />
-        {searching && <p className="absolute mt-1 text-xs text-slate-500">{t('pos.searching')}</p>}
-        <div className="mt-2">
-          <Button size="sm" variant="outline" onClick={() => setAskOpen(true)}>
-            {t('shortages.pos_button')}
-          </Button>
-        </div>
+        {searching && <p className="absolute mt-1 text-xs text-muted-text">{t('pos.searching')}</p>}
+        <p className="pos-scan-hint">{t('pos.scan_hint')}</p>
         {results && (
-          <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
+          <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-[var(--radius-md)] border border-border bg-surface-elevated shadow-lg">
             {results.length === 0 ? (
-              <p className="px-3 py-2 text-sm text-slate-500">{t('pos.no_results')}</p>
+              <p className="px-3 py-2 text-sm text-muted-text">{t('pos.no_results')}</p>
             ) : (
               results.map((m, i) => (
                 <button
@@ -957,11 +1036,11 @@ export default function PosPage() {
                       {m.shelf_location}
                     </Badge>
                   ) : (
-                    <span className="ms-2 text-xs text-slate-400">
+                    <span className="ms-2 text-xs text-text-subtle">
                       {t('inventory.no_location')}
                     </span>
                   )}
-                  <span className="ms-2 text-xs tabular-nums text-slate-400">{m.on_hand}</span>
+                  <span className="ms-2 text-xs tabular-nums text-text-subtle">{m.on_hand}</span>
                 </button>
               ))
             )}
@@ -971,7 +1050,7 @@ export default function PosPage() {
 
       {/* WAVE 2 / B18 — park the cart, or take a parked one back (F9 / F7). */}
       {canSell && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="pos-action-row flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="outline"
@@ -988,292 +1067,317 @@ export default function PosPage() {
               </Badge>
             )}
           </Button>
+          <Button size="sm" variant="outline" onClick={() => setAskOpen(true)}>
+            {t('shortages.pos_button')}
+          </Button>
         </div>
       )}
 
       {/* Cart */}
-      <Card>
-        <CardContent className="pt-6">
-          {cart.length === 0 ? (
-            <p className="py-10 text-center text-sm text-slate-500">{t('pos.empty_cart')}</p>
-          ) : (
-            <>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-xs text-slate-500">
-                    <th className="p-2 text-start">#</th>
-                    <th className="p-2 text-start">{t('inventory.medication')}</th>
-                    <th className="p-2 text-start">{t('pos.unit')}</th>
-                    <th className="p-2 text-start">{t('pos.qty')}</th>
-                    <th className="p-2 text-start">{t('pos.unit_price')}</th>
-                    <th className="p-2 text-start">{t('pos.line_total')}</th>
-                    <th className="p-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {cart.map((l, i) => {
-                    const total = lineTotal(l);
-                    const stockIssue = stockIssues[i];
-                    return (
-                      <tr
-                        key={`${l.medicationId}:${l.packagingId}`}
-                        onClick={() => setSel(i)}
-                        className={`cursor-default border-b border-border/60 ${
-                          stockIssue?.insufficient
-                            ? 'bg-red-50/70'
-                            : i === sel
-                              ? 'bg-primary-50/70'
-                              : ''
-                        }`}
-                      >
-                        <td className="p-2 text-xs text-slate-400">{i + 1}</td>
-                        <td className="p-2 font-medium text-slate-800">
-                          {l.name}
-                          {l.shelfLocation && (
-                            <Badge
-                              tone="neutral"
-                              className="ms-2 tabular-nums"
-                              title={t('inventory.shelf')}
-                            >
-                              {l.shelfLocation}
-                            </Badge>
-                          )}
-                          {l.controlled && (
-                            <Badge tone="danger" className="ms-2">
-                              {t('catalog.controlled')}
-                            </Badge>
-                          )}
-                          {l.requiresPrescription &&
-                            (l.prescriptionItemId ? (
-                              <button
-                                type="button"
-                                title={
-                                  l.prescriptionRemainingHint
-                                    ? `${t('prescriptions.remaining')}: ${l.prescriptionRemainingHint}`
-                                    : undefined
-                                }
-                                className="ms-2 inline-flex items-center gap-1 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-success hover:bg-green-200"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setRxPickerFor(i);
-                                }}
-                              >
-                                ✓ {t('pos.rx_linked')}
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                className="ms-2 inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-medium text-warning hover:bg-amber-200"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setRxPickerFor(i);
-                                }}
-                              >
-                                {t('pos.rx_choose')}
-                              </button>
-                            ))}
-                          {stockIssue?.insufficient && (
-                            <p className="mt-1 text-xs font-medium text-danger">
-                              {t('pos.insufficient_stock_line', {
-                                available: stockIssue.availableFormatted,
-                                unit: l.unitName,
-                              })}
-                            </p>
-                          )}
-                        </td>
-                        <td className="p-2">
-                          <Select
-                            className="h-8"
-                            value={l.packagingId}
-                            onChange={(e) => switchUnit(i, e.target.value)}
-                          >
-                            {l.levels.map((lv) => (
-                              <option key={lv.id} value={lv.id}>
-                                {lv.name_ar}
-                              </option>
-                            ))}
-                          </Select>
-                        </td>
-                        <td className="p-2">
-                          <div className="flex items-center gap-1">
-                            <Button size="sm" variant="outline" onClick={() => bumpQty(i, -1)}>
-                              −
-                            </Button>
-                            <Input
-                              className={`h-8 w-16 text-center ${
-                                stockIssue?.insufficient ? 'border-red-400 text-danger' : ''
-                              }`}
-                              inputMode="decimal"
-                              value={l.qty}
-                              onChange={(e) => setQty(i, e.target.value)}
-                            />
-                            <Button size="sm" variant="outline" onClick={() => bumpQty(i, 1)}>
-                              +
-                            </Button>
-                          </div>
-                        </td>
-                        <td className="p-2 tabular-nums text-slate-600">{l.unitPrice}</td>
-                        <td className="p-2 tabular-nums font-semibold text-slate-800">
-                          {Number.isFinite(total) ? total.toFixed(2) : '—'}
-                        </td>
-                        <td className="p-2">
-                          <button
-                            type="button"
-                            className="text-danger hover:underline"
-                            aria-label={t('pos.remove')}
-                            onClick={() => removeLine(i)}
-                          >
-                            ✕
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {hasInsufficientStock && (
-                <div
-                  role="alert"
-                  className="mt-3 rounded-[var(--radius-md)] border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-danger"
-                >
-                  {t('errors.E-STK-001')}
+      <div className="pos-columns">
+        <Card className="pos-cart-card">
+          <CardContent className="pos-cart-body pt-6">
+            {cart.length === 0 ? (
+              <div className="pos-empty-cart" role="status">
+                <div className="pos-empty-cart-icon" aria-hidden="true">
+                  <Icon name="pos" size={21} />
                 </div>
-              )}
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Customer (optional) — loyalty accrual + purchase history */}
-      <CustomerPicker
-        customer={customer}
-        onPick={setCustomer}
-        onClear={() => {
-          setCustomer(null);
-          setRedeemPoints(0);
-        }}
-      />
-
-      {/* Loyalty redemption (only when a customer with points is attached) */}
-      {customer && customer.loyalty_points > 0 && cart.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/50 p-3">
-          <Label className="text-sm text-slate-700">
-            {t('pos.redeem_points')}{' '}
-            <span className="text-xs text-slate-500">
-              ({t('customers.balance')}: {customer.loyalty_points})
-            </span>
-          </Label>
-          <div className="flex items-center gap-2">
-            <Input
-              className="h-9 w-28 text-center tabular-nums"
-              inputMode="numeric"
-              value={redeemPoints === 0 ? '' : String(redeemPoints)}
-              placeholder="0"
-              onChange={(e) => {
-                const n = Math.floor(Number(e.target.value));
-                setRedeemPoints(Number.isFinite(n) && n > 0 ? n : 0);
-              }}
-            />
-            <Button size="sm" variant="outline" onClick={() => setRedeemPoints(maxRedeem)}>
-              {t('pos.redeem_max')}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* WAVE 2 / D-05 — manual discount (the server decides who may do it alone) */}
-      {cart.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
-          <Label className="text-sm text-slate-700">{t('pos.discount_label')}</Label>
-          <div className="flex items-center gap-2">
-            {discountApproval && discountApproval.percent === discountPercentStr && (
-              <Badge tone="success">
-                {t('pos.discount_approved_by')}: {discountApproval.by}
-              </Badge>
-            )}
-            <Input
-              className="h-9 w-24 text-center tabular-nums"
-              inputMode="decimal"
-              value={discountPct}
-              placeholder={t('pos.discount_percent')}
-              aria-label={t('pos.discount_percent')}
-              onChange={(e) => {
-                setDiscountPct(e.target.value.replace(/[^0-9.]/g, '').slice(0, 6));
-                setDiscountApproval(null);
-              }}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* 2D pack-serial capture (optional; EDA track & trace) */}
-      {cart.length > 0 && (
-        <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3">
-          <Label className="text-xs text-slate-500">{t('pos.serials_label')}</Label>
-          <div className="mt-1 flex items-center gap-2">
-            <Input
-              className="h-9 font-mono"
-              value={serialScan}
-              placeholder={t('pos.serials_placeholder')}
-              onChange={(e) => setSerialScan(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void captureSerial();
-                }
-              }}
-            />
-          </div>
-          {posSerials.length > 0 && (
-            <div className="mt-2 space-y-1">
-              <p className="text-xs font-medium text-slate-600">
-                {t('pos.serials_captured')}: {posSerials.length}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {posSerials.map((s) => (
-                  <span
-                    key={s}
-                    className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 font-mono text-xs text-primary-700"
+                <p className="pos-empty-cart-title">{t('pos.empty_cart')}</p>
+                <p className="pos-empty-cart-hint">{t('pos.empty_cart_hint')}</p>
+              </div>
+            ) : (
+              <>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border text-xs text-muted-text">
+                      <th className="p-2 text-start">#</th>
+                      <th className="p-2 text-start">{t('inventory.medication')}</th>
+                      <th className="p-2 text-start">{t('pos.unit')}</th>
+                      <th className="p-2 text-start">{t('pos.qty')}</th>
+                      <th className="p-2 text-start">{t('pos.unit_price')}</th>
+                      <th className="p-2 text-start">{t('pos.line_total')}</th>
+                      <th className="p-2"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cart.map((l, i) => {
+                      const total = lineTotal(l);
+                      const stockIssue = stockIssues[i];
+                      return (
+                        <tr
+                          key={`${l.medicationId}:${l.packagingId}`}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => setSel(i)}
+                          onKeyDown={(e) => {
+                            // Keys from the row's own buttons and selects are theirs.
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSel(i);
+                            }
+                          }}
+                          className={`cursor-default border-b border-border/60 ${
+                            stockIssue?.insufficient
+                              ? 'bg-danger-soft/70'
+                              : i === sel
+                                ? 'bg-primary-50/70'
+                                : ''
+                          }`}
+                        >
+                          <td className="p-2 text-xs text-text-subtle">{i + 1}</td>
+                          <td className="p-2 font-medium text-text">
+                            {l.name}
+                            {l.shelfLocation && (
+                              <Badge
+                                tone="neutral"
+                                className="ms-2 tabular-nums"
+                                title={t('inventory.shelf')}
+                              >
+                                {l.shelfLocation}
+                              </Badge>
+                            )}
+                            {l.controlled && (
+                              <Badge tone="danger" className="ms-2">
+                                {t('catalog.controlled')}
+                              </Badge>
+                            )}
+                            {l.requiresPrescription &&
+                              (l.prescriptionItemId ? (
+                                <button
+                                  type="button"
+                                  title={
+                                    l.prescriptionRemainingHint
+                                      ? `${t('prescriptions.remaining')}: ${l.prescriptionRemainingHint}`
+                                      : undefined
+                                  }
+                                  className="ms-2 inline-flex items-center gap-1 rounded-full bg-success-soft-strong px-2.5 py-0.5 text-xs font-medium text-success hover:bg-success-border"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRxPickerFor(i);
+                                  }}
+                                >
+                                  ✓ {t('pos.rx_linked')}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="ms-2 inline-flex items-center gap-1 rounded-full bg-warning-soft-strong px-2.5 py-0.5 text-xs font-medium text-warning hover:bg-warning-border"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setRxPickerFor(i);
+                                  }}
+                                >
+                                  {t('pos.rx_choose')}
+                                </button>
+                              ))}
+                            {stockIssue?.insufficient && (
+                              <p className="mt-1 text-xs font-medium text-danger">
+                                {t('pos.insufficient_stock_line', {
+                                  available: stockIssue.availableFormatted,
+                                  unit: l.unitName,
+                                })}
+                              </p>
+                            )}
+                          </td>
+                          <td className="p-2">
+                            <Select
+                              className="h-8"
+                              value={l.packagingId}
+                              onChange={(e) => switchUnit(i, e.target.value)}
+                            >
+                              {l.levels.map((lv) => (
+                                <option key={lv.id} value={lv.id}>
+                                  {lv.name_ar}
+                                </option>
+                              ))}
+                            </Select>
+                          </td>
+                          <td className="p-2">
+                            <div className="flex items-center gap-1">
+                              <Button size="sm" variant="outline" onClick={() => bumpQty(i, -1)}>
+                                −
+                              </Button>
+                              <Input
+                                className={`h-8 w-16 text-center ${
+                                  stockIssue?.insufficient ? 'border-danger text-danger' : ''
+                                }`}
+                                inputMode="decimal"
+                                value={l.qty}
+                                onChange={(e) => setQty(i, e.target.value)}
+                              />
+                              <Button size="sm" variant="outline" onClick={() => bumpQty(i, 1)}>
+                                +
+                              </Button>
+                            </div>
+                          </td>
+                          <td className="p-2 tabular-nums text-text-secondary">{l.unitPrice}</td>
+                          <td className="p-2 tabular-nums font-semibold text-text">
+                            {Number.isFinite(total) ? total.toFixed(2) : '—'}
+                          </td>
+                          <td className="p-2">
+                            <button
+                              type="button"
+                              className="text-danger hover:underline"
+                              aria-label={t('pos.remove')}
+                              onClick={() => removeLine(i)}
+                            >
+                              ✕
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {hasInsufficientStock && (
+                  <div
+                    role="alert"
+                    className="mt-3 rounded-[var(--radius-md)] border border-danger-border bg-danger-soft px-3 py-2 text-sm font-medium text-danger"
                   >
-                    {s}
-                    <button
-                      type="button"
-                      className="text-slate-400 hover:text-danger"
-                      onClick={() => setPosSerials((prev) => prev.filter((x) => x !== s))}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                ))}
+                    {t('errors.E-STK-001')}
+                  </div>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Customer (optional) — loyalty accrual + purchase history */}
+        <aside className="pos-side-col">
+          <CustomerPicker
+            customer={customer}
+            onPick={setCustomer}
+            onClear={() => {
+              setCustomer(null);
+              setRedeemPoints(0);
+            }}
+          />
+
+          {/* Loyalty redemption (only when a customer with points is attached) */}
+          {customer && customer.loyalty_points > 0 && cart.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/50 p-3">
+              <Label className="text-sm text-text-secondary">
+                {t('pos.redeem_points')}{' '}
+                <span className="text-xs text-muted-text">
+                  ({t('customers.balance')}: {customer.loyalty_points})
+                </span>
+              </Label>
+              <div className="flex items-center gap-2">
+                <Input
+                  className="h-9 w-28 text-center tabular-nums"
+                  inputMode="numeric"
+                  value={redeemPoints === 0 ? '' : String(redeemPoints)}
+                  placeholder="0"
+                  onChange={(e) => {
+                    const n = Math.floor(Number(e.target.value));
+                    setRedeemPoints(Number.isFinite(n) && n > 0 ? n : 0);
+                  }}
+                />
+                <Button size="sm" variant="outline" onClick={() => setRedeemPoints(maxRedeem)}>
+                  {t('pos.redeem_max')}
+                </Button>
               </div>
             </div>
           )}
-          <p className="mt-1 text-xs text-slate-400">{t('pos.serials_hint')}</p>
-        </div>
-      )}
+
+          {/* WAVE 2 / D-05 — manual discount (the server decides who may do it alone) */}
+          {cart.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3">
+              <Label className="text-sm text-text-secondary">{t('pos.discount_label')}</Label>
+              <div className="flex items-center gap-2">
+                {discountApproval && discountApproval.percent === discountPercentStr && (
+                  <Badge tone="success">
+                    {t('pos.discount_approved_by')}: {discountApproval.by}
+                  </Badge>
+                )}
+                <Input
+                  id="pos-discount-percent"
+                  className="h-9 w-24 text-center tabular-nums"
+                  inputMode="decimal"
+                  value={discountPct}
+                  placeholder={t('pos.discount_percent')}
+                  aria-label={t('pos.discount_percent')}
+                  onChange={(e) => {
+                    setDiscountPct(e.target.value.replace(/[^0-9.]/g, '').slice(0, 6));
+                    setDiscountApproval(null);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* 2D pack-serial capture (optional; EDA track & trace) */}
+          {cart.length > 0 && (
+            <div className="rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3">
+              <Label className="text-xs text-muted-text">{t('pos.serials_label')}</Label>
+              <div className="mt-1 flex items-center gap-2">
+                <Input
+                  id="pos-serial-scan"
+                  className="h-9 font-mono"
+                  value={serialScan}
+                  placeholder={t('pos.serials_placeholder')}
+                  onChange={(e) => setSerialScan(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void captureSerial();
+                    }
+                  }}
+                />
+              </div>
+              {posSerials.length > 0 && (
+                <div className="mt-2 space-y-1">
+                  <p className="text-xs font-medium text-text-secondary">
+                    {t('pos.serials_captured')}: {posSerials.length}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {posSerials.map((s) => (
+                      <span
+                        key={s}
+                        className="inline-flex items-center gap-1 rounded-full bg-primary-50 px-2 py-0.5 font-mono text-xs text-primary-700"
+                      >
+                        {s}
+                        <button
+                          type="button"
+                          className="text-text-subtle hover:text-danger"
+                          onClick={() => setPosSerials((prev) => prev.filter((x) => x !== s))}
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="mt-1 text-xs text-text-subtle">{t('pos.serials_hint')}</p>
+            </div>
+          )}
+        </aside>
+      </div>
 
       {/* Totals + pay */}
-      <div className="flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-white p-4">
-        <div className="text-sm text-slate-500">
+      <footer className="pos-pay-bar flex items-center justify-between rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-4">
+        <div className="text-sm text-muted-text">
           {t('pos.items_count')}: <span className="tabular-nums">{cart.length}</span>
         </div>
         <div className="flex items-center gap-4">
           <div className="text-end">
             {manualDiscount > 0 && (
-              <div className="text-xs text-emerald-700">
+              <div className="text-xs text-success">
                 {t('pos.discount_amount')}: −{formatMoney(manualDiscount, currency)}
               </div>
             )}
             {effectiveRedeem > 0 && (
-              <div className="text-xs text-emerald-700">
+              <div className="text-xs text-success">
                 {t('pos.redeem_discount')}: −{formatMoney(redeemDiscount, currency)}
               </div>
             )}
-            <div className="text-xl font-bold text-slate-900">
+            <div className="text-xl font-bold text-text">
               {t('pos.total')}:{' '}
               <span className="tabular-nums">{formatMoney(netTotal, currency)}</span>
             </div>
-            <div className="text-xs text-slate-400">{t('pos.vat_inclusive')}</div>
+            <div className="text-xs text-text-subtle">{t('pos.vat_inclusive')}</div>
           </div>
           <Button
             size="lg"
@@ -1289,9 +1393,9 @@ export default function PosPage() {
             {t('pos.pay')}
           </Button>
         </div>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-white p-3">
-        <div className="text-xs text-slate-500">{t('pos.ddi_hint')}</div>
+      </footer>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3">
+        <div className="text-xs text-muted-text">{t('pos.ddi_hint')}</div>
         <Button
           size="sm"
           variant="outline"
@@ -1302,9 +1406,9 @@ export default function PosPage() {
         </Button>
       </div>
       {ddiResult && (
-        <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3 text-sm">
+        <div className="rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-slate-800">{t('pos.ddi_status')}</span>
+            <span className="font-semibold text-text">{t('pos.ddi_status')}</span>
             <Badge
               tone={
                 ddiResult.status === 'completed_no_approved_interactions' ? 'success' : 'warning'
@@ -1323,7 +1427,7 @@ export default function PosPage() {
               )}
             </Badge>
           </div>
-          <div className="mt-2 flex flex-wrap gap-4 text-xs text-slate-500">
+          <div className="mt-2 flex flex-wrap gap-4 text-xs text-muted-text">
             <span>
               {t('pos.ddi_alerts')}: {ddiResult.alerts.length}
             </span>
@@ -1354,7 +1458,7 @@ export default function PosPage() {
       {hasUnlinkedRx && (
         <p className="text-center text-xs text-danger">{t('pos.rx_missing_hint')}</p>
       )}
-      <p className="text-center text-xs text-slate-400">{t('pos.shortcuts')}</p>
+      <p className="text-center text-xs text-text-subtle">{t('pos.shortcuts')}</p>
 
       {ddiModalOpen && ddiResult && (
         <DdiConfirmModal
@@ -1394,7 +1498,12 @@ export default function PosPage() {
             setPayOpen(false);
             focusScan();
           }}
+          workspace={workspace}
           onDone={(info) => {
+            // Runs even if this tab was left while the sale was in flight.
+            soldHere.current = true;
+            markPosDraftSold(workspace, info.invoiceNumber);
+            setTabDirty(workspaceHref, false);
             setPayOpen(false);
             setDone(info);
             setStockByMed({});
@@ -1500,27 +1609,27 @@ export default function PosPage() {
       )}
 
       {done && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-border bg-white p-8 text-center shadow-xl">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4">
+          <div className="w-full max-w-md rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-8 text-center shadow-xl">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-success-soft-strong text-2xl">
               ✓
             </div>
-            <h2 className="mb-2 text-xl font-bold text-slate-900">{t('pos.sale_done')}</h2>
-            <p className="mb-1 text-sm text-slate-600">
+            <h2 className="mb-2 text-xl font-bold text-text">{t('pos.sale_done')}</h2>
+            <p className="mb-1 text-sm text-text-secondary">
               {t('pos.invoice_no')}: <span className="font-mono">{done.invoiceNumber}</span>
             </p>
             {done.pointsRedeemed > 0 && (
-              <p className="mb-1 text-xs text-emerald-700">
+              <p className="mb-1 text-xs text-success">
                 {t('pos.redeem_discount')}: −{formatMoney(done.discountAmount, done.currency)} (
                 {done.pointsRedeemed} {t('customers.points')})
               </p>
             )}
-            <p className="mb-1 text-lg font-semibold text-slate-900">
+            <p className="mb-1 text-lg font-semibold text-text">
               {t('pos.total')}:{' '}
               <span className="tabular-nums">{formatMoney(done.total, done.currency)}</span>
             </p>
             {Number(done.taxAmount) > 0 && (
-              <p className="mb-1 text-xs text-slate-500">
+              <p className="mb-1 text-xs text-muted-text">
                 {t('pos.vat_included')}:{' '}
                 <span className="tabular-nums">{formatMoney(done.taxAmount, done.currency)}</span>
               </p>
@@ -1534,7 +1643,7 @@ export default function PosPage() {
               </p>
             )}
             {done.pointsEarned !== null && done.pointsEarned > 0 && (
-              <p className="mb-3 text-sm text-emerald-700">
+              <p className="mb-3 text-sm text-success">
                 ★ {t('pos.points_earned')}:{' '}
                 <span className="tabular-nums font-bold">{done.pointsEarned}</span>
               </p>
@@ -1543,14 +1652,14 @@ export default function PosPage() {
             {/* Receipt print status (M9) */}
             <p className="mb-4 min-h-5 text-sm">
               {printState === 'printing' && (
-                <span className="text-slate-500">{t('pos.printing')}</span>
+                <span className="text-muted-text">{t('pos.printing')}</span>
               )}
               {printState === 'ok' && <span className="text-success">✓ {t('pos.printed_ok')}</span>}
               {printState === 'unconfigured' && (
-                <span className="text-slate-500">{t('pos.printer_missing')}</span>
+                <span className="text-muted-text">{t('pos.printer_missing')}</span>
               )}
               {printState === 'paper' && (
-                <span className="text-slate-500">{t('pos.paper_browser')}</span>
+                <span className="text-muted-text">{t('pos.paper_browser')}</span>
               )}
               {printState === 'failed' && (
                 <span className="text-danger">{t('pos.print_failed')}</span>
@@ -1593,7 +1702,9 @@ export default function PosPage() {
 function PrintableReceipt({ receipt }: { receipt: InvoiceReceipt }) {
   const width = receipt.paper_size === '80mm' ? 'max-w-[300px]' : 'max-w-[420px]';
   return (
-    <div className={`receipt-print mx-auto ${width} bg-white p-4 text-center text-sm text-black`}>
+    <div
+      className={`receipt-print mx-auto ${width} bg-print-bg p-4 text-center text-sm text-print-ink`}
+    >
       <Image
         src="/brand/pharmaos-mark-mono.svg"
         alt="PharmaOS"
@@ -1620,21 +1731,21 @@ function PrintableReceipt({ receipt }: { receipt: InvoiceReceipt }) {
           {t('receipt.tax_no')}: {receipt.tax_registration_no}
         </p>
       )}
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <div className="flex justify-between text-xs">
         <span>
           {t('receipt.invoice')}: <span className="font-mono">{receipt.invoice_number}</span>
         </span>
         <span className="tabular-nums">{receipt.created_at_display}</span>
       </div>
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <table className="w-full text-xs">
         <tbody>
           {receipt.lines.map((line, i) => (
             <tr key={i}>
               <td className="py-0.5 text-start">
                 {line.name}
-                <span className="text-[10px] text-slate-600">
+                <span className="text-[10px] text-text-secondary">
                   {' '}
                   ({Number(line.quantity)} × {line.unit_name})
                 </span>
@@ -1644,7 +1755,7 @@ function PrintableReceipt({ receipt }: { receipt: InvoiceReceipt }) {
           ))}
         </tbody>
       </table>
-      <hr className="my-2 border-dashed border-black" />
+      <hr className="my-2 border-dashed border-print-ink" />
       <div className="space-y-0.5 text-xs">
         <div className="flex justify-between">
           <span>{t('receipt.subtotal')}</span>
@@ -1740,10 +1851,10 @@ function CustomerPicker({
 
   if (customer) {
     return (
-      <div className="flex items-center justify-between rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/60 p-3">
+      <div className="pos-side-card pos-customer-card flex items-center justify-between rounded-[var(--radius-lg)] border border-primary-200 bg-primary-50/60 p-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="font-semibold text-slate-800">{customer.name}</span>
-          {customer.phone && <span className="text-slate-500">{customer.phone}</span>}
+          <span className="font-semibold text-text">{customer.name}</span>
+          {customer.phone && <span className="text-muted-text">{customer.phone}</span>}
           <Badge tone="primary">
             {t('customers.points')}: {customer.loyalty_points}
           </Badge>
@@ -1756,8 +1867,8 @@ function CustomerPicker({
   }
 
   return (
-    <div className="rounded-[var(--radius-lg)] border border-border bg-white p-3">
-      <Label className="text-xs text-slate-500">{t('pos.customer')}</Label>
+    <div className="pos-side-card pos-customer-card rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-3">
+      <Label className="text-xs text-muted-text">{t('pos.customer')}</Label>
       <div className="relative mt-1">
         <Input
           value={term}
@@ -1789,10 +1900,11 @@ function CustomerPicker({
               setOpen(false);
             }
           }}
+          id="pos-customer-search"
           placeholder={t('pos.search_customer')}
         />
         {open && term.trim().length >= 2 && results.length > 0 && (
-          <div className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
+          <div className="absolute z-10 mt-1 max-h-48 w-full overflow-y-auto rounded-[var(--radius-md)] border border-border bg-surface-elevated shadow-lg">
             {results.map((c, i) => (
               <button
                 key={c.id}
@@ -1807,14 +1919,14 @@ function CustomerPicker({
                   setOpen(false);
                 }}
               >
-                <span className="text-slate-800">{c.name}</span>
-                <span className="text-xs text-slate-400">{c.phone ?? ''}</span>
+                <span className="text-text">{c.name}</span>
+                <span className="text-xs text-text-subtle">{c.phone ?? ''}</span>
               </button>
             ))}
           </div>
         )}
       </div>
-      <p className="mt-1 text-xs text-slate-400">{t('pos.walk_in_hint')}</p>
+      <p className="mt-1 text-xs text-text-subtle">{t('pos.walk_in_hint')}</p>
     </div>
   );
 }
@@ -1822,6 +1934,7 @@ function CustomerPicker({
 // ------------------------------ payment modal ------------------------------
 
 function PaymentModal({
+  workspace,
   branchId,
   cart,
   clientTotal,
@@ -1837,6 +1950,7 @@ function PaymentModal({
   onDone,
   onStockError,
 }: {
+  workspace: string;
   branchId: string;
   cart: CartLine[];
   clientTotal: number;
@@ -1927,10 +2041,10 @@ function PaymentModal({
       };
       // WAVE 1 (R-04): same sale re-submitted (timeout / double click) reuses the key,
       // so the server returns the invoice it already created instead of a duplicate.
-      return createPosSale({ ...sale, idempotency_key: saleIdempotencyKey(sale) });
+      return createPosSale({ ...sale, idempotency_key: saleIdempotencyKey(workspace, sale) });
     },
     onSuccess: (result: PosSaleResult) => {
-      clearSaleIdempotencyKey();
+      clearSaleIdempotencyKey(workspace);
       // Server change_amount is authoritative (M10); fall back to local math.
       const change =
         method === 'cash'
@@ -2000,7 +2114,7 @@ function PaymentModal({
             if (!blocked && !saleMut.isPending) saleMut.mutate(undefined);
           }}
         >
-          <p className="text-center text-2xl font-bold text-slate-900">
+          <p className="text-center text-2xl font-bold text-text">
             <span className="tabular-nums">{formatMoney(clientTotal, currency)}</span>
           </p>
 
@@ -2064,7 +2178,7 @@ function PaymentModal({
                   <p className="text-sm text-danger">{t('pos.split_invalid')}</p>
                 )}
                 {customerId && (
-                  <div className="flex items-center gap-2 text-sm text-slate-600">
+                  <div className="flex items-center gap-2 text-sm text-text-secondary">
                     <span>{t('pos.split_rest_on')}</span>
                     <Button
                       type="button"
@@ -2085,7 +2199,7 @@ function PaymentModal({
                   </div>
                 )}
                 {!splitInvalid && splitCash !== '' && (
-                  <p className="text-sm text-slate-600">
+                  <p className="text-sm text-text-secondary">
                     {splitRest === 'credit' ? t('pos.split_credit_rest') : t('pos.split_card_rest')}
                     :{' '}
                     <span className="tabular-nums font-bold">
@@ -2117,7 +2231,7 @@ function PaymentModal({
 
           {method === 'store_credit' && (
             <div className="space-y-3">
-              <p className="text-sm text-slate-700">
+              <p className="text-sm text-text-secondary">
                 {t('pos.store_credit_use')}:{' '}
                 <span className="font-bold tabular-nums">{formatMoney(scUse, currency)}</span>
                 {' / '}
@@ -2126,7 +2240,7 @@ function PaymentModal({
               </p>
               {scRemainder > 0 && (
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                  <div className="flex flex-wrap items-center gap-2 text-sm text-text-secondary">
                     <span>
                       {t('pos.split_rest_on')} ({formatMoney(scRemainder, currency)})
                     </span>
@@ -2170,7 +2284,9 @@ function PaymentModal({
           )}
 
           {method === 'credit' && (
-            <p className="rounded bg-amber-50 p-3 text-sm text-amber-800">{t('pos.credit_note')}</p>
+            <p className="rounded bg-warning-soft p-3 text-sm text-warning-text">
+              {t('pos.credit_note')}
+            </p>
           )}
 
           {method === 'cash' && (
@@ -2269,8 +2385,8 @@ function PrescriptionPickerModal({
       title={t('pos.rx_picker_title')}
       className="max-h-[80vh] max-w-lg overflow-y-auto"
     >
-      <p className="mb-3 text-sm text-slate-600">
-        {t('pos.rx_for_item')}: <span className="font-semibold text-slate-800">{medName}</span>
+      <p className="mb-3 text-sm text-text-secondary">
+        {t('pos.rx_for_item')}: <span className="font-semibold text-text">{medName}</span>
       </p>
 
       {!openId ? (
@@ -2279,7 +2395,7 @@ function PrescriptionPickerModal({
             <Spinner />
           </div>
         ) : openPrescriptions.length === 0 ? (
-          <p className="py-6 text-center text-sm text-slate-500">{t('pos.rx_none_open')}</p>
+          <p className="py-6 text-center text-sm text-muted-text">{t('pos.rx_none_open')}</p>
         ) : (
           <div className="space-y-1">
             {openPrescriptions.map((p) => (
@@ -2289,8 +2405,8 @@ function PrescriptionPickerModal({
                 className="flex w-full items-center justify-between rounded-[var(--radius-md)] border border-border px-3 py-2 text-start text-sm hover:bg-primary-50"
                 onClick={() => setOpenId(p.id)}
               >
-                <span className="font-medium text-slate-800">{p.doctor_name}</span>
-                <span className="flex items-center gap-2 text-xs text-slate-500">
+                <span className="font-medium text-text">{p.doctor_name}</span>
+                <span className="flex items-center gap-2 text-xs text-muted-text">
                   {p.prescription_date}
                   <Badge tone={RX_STATUS_TONE[p.status] ?? 'neutral'}>
                     {t(`prescriptions.status_${p.status}`)}
@@ -2325,10 +2441,10 @@ function PrescriptionPickerModal({
                     }`}
                   >
                     <div>
-                      <div className="font-medium text-slate-800">
+                      <div className="font-medium text-text">
                         {item.trade_name_ar ?? item.trade_name}
                       </div>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-muted-text">
                         {t('prescriptions.prescribed')}: {item.prescribed_qty}{' '}
                         {item.packaging_name_ar} · {t('prescriptions.remaining')}:{' '}
                         {item.remaining_qty_smallest}
@@ -2342,7 +2458,7 @@ function PrescriptionPickerModal({
                         {t('pos.rx_select')}
                       </Button>
                     ) : (
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-text-subtle">
                         {matches ? t('pos.rx_fulfilled') : t('pos.rx_no_match')}
                       </span>
                     )}

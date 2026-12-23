@@ -44,6 +44,11 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
     namespace: 'alerts.rule_',
   },
   {
+    file: 'components/topbar.tsx',
+    expr: 'item.labelKey',
+    namespace: 'nav.',
+  },
+  {
     file: 'app/(app)/page.tsx',
     expr: 'item.labelKey',
     namespace: 'nav.',
@@ -54,8 +59,18 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
     namespace: 'nav.',
   },
   {
-    file: 'components/sidebar.tsx',
-    expr: 'title',
+    file: 'app/(app)/settings/page.tsx',
+    expr: 'ACCENTS[item].label',
+    namespace: 'app_settings.color_',
+  },
+  {
+    file: 'components/command-palette.tsx',
+    expr: 'item.labelKey',
+    namespace: 'nav.',
+  },
+  {
+    file: 'components/tab-bar.tsx',
+    expr: 'labelKey',
     namespace: 'nav.',
   },
   {
@@ -82,4 +97,14 @@ export const DYNAMIC_KEY_SOURCES: DynamicKeySource[] = [
   // pharmacist reads, exactly like formatApiErrorMessage does, so the code
   // arrives as a variable and the namespace is the whole error registry.
   { file: 'app/(app)/setup/page.tsx', expr: 'key', namespace: 'errors.' },
+  {
+    file: 'app/(app)/page.tsx',
+    expr: 'section.titleKey',
+    namespace: 'dashboard.section.',
+  },
+  {
+    file: 'components/topbar.tsx',
+    expr: 'group.labelKey',
+    namespace: 'topbar.group.',
+  },
 ];

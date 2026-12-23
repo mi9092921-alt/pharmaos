@@ -19,7 +19,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // Node CLI scripts (not browser code) — console/process are legitimate
-    files: ['apps/web/scripts/**/*.mjs'],
+    files: ['apps/web/scripts/**/*.mjs', 'scripts/**/*.mjs'],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
@@ -39,5 +39,11 @@ export default tseslint.config(
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
       ],
     },
+  },
+  {
+    // Build/CI scripts report through stdout; no-console targets production code.
+    // Must stay after the global rules block, which would otherwise override it.
+    files: ['**/scripts/**/*.mjs'],
+    rules: { 'no-console': 'off' },
   },
 );

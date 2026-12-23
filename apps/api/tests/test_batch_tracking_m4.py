@@ -28,6 +28,7 @@ from pharmaos_api.models import (
 from pharmaos_api.security.passwords import hash_password
 from pharmaos_api.services import inventory_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -101,7 +102,7 @@ async def _receive(
         branch_id=branch.id,
         medication_id=uuid.UUID(med_id),
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=days),
+        expiry_date=pharmacy_today() + dt.timedelta(days=days),
         quantity=Decimal(qty),
         purchase_price=Decimal(price),
     )
@@ -113,7 +114,7 @@ async def _force_past_expiry(
     """Push a received batch past its expiry (bypassing receive's future-date guard)."""
     await db_session.execute(
         text("UPDATE medication_batches SET expiry_date = :d WHERE id = :i").bindparams(
-            d=dt.date.today() - dt.timedelta(days=days_ago), i=batch_id
+            d=pharmacy_today() - dt.timedelta(days=days_ago), i=batch_id
         )
     )
     await db_session.commit()
