@@ -168,6 +168,49 @@ async def has_aliased_permission(
     return any(item.granted for item in items)
 
 
+@dataclass(frozen=True)
+class Capability:
+    """Codes that grant an IAM capability, and those whose deny refuses it.
+
+    `refused_by` holds only codes naming the capability itself, so denying a
+    stronger code (users.manage) does not also take away the read it implies.
+    """
+
+    granted_by: tuple[str, ...]
+    refused_by: tuple[str, ...]
+
+
+# The IAM read/manage matrix. `settings.users` is the legacy code for all of it.
+# The web mirror is apps/web/src/lib/iam-access.ts.
+USERS_READ = Capability(
+    ("settings.users", "users.view", "users.manage"), ("settings.users", "users.view")
+)
+USERS_MANAGE = Capability(("settings.users", "users.manage"), ("settings.users", "users.manage"))
+OVERRIDES_MANAGE = Capability(
+    ("settings.users", "permissions.manage"), ("settings.users", "permissions.manage")
+)
+USER_ACCESS_READ = Capability(
+    ("settings.users", "users.view", "users.manage", "permissions.manage"), ("settings.users",)
+)
+# users.manage reads roles because assigning one needs the list.
+ROLES_READ = Capability(
+    ("settings.users", "roles.view", "roles.manage", "users.manage"),
+    ("settings.users", "roles.view"),
+)
+ROLES_MANAGE = Capability(("settings.users", "roles.manage"), ("settings.users", "roles.manage"))
+CATALOG_READ = Capability(
+    ("settings.users", "permissions.view", "permissions.manage", "roles.view", "roles.manage"),
+    ("settings.users", "permissions.view"),
+)
+
+
+async def has_capability(session: AsyncSession, user: User, capability: Capability) -> bool:
+    items = await get_effective_permissions(session, user)
+    if any(i.effect == "deny" and i.code in capability.refused_by for i in items):
+        return False
+    return any(i.granted and i.code in capability.granted_by for i in items)
+
+
 async def has_all_permissions(
     session: AsyncSession, user: User, permission_codes: tuple[str, ...]
 ) -> bool:

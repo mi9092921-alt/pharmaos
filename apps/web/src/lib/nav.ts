@@ -1,12 +1,15 @@
 import type { IconName } from '@pharmaos/ui';
 
+import { IAM_ACCESS } from './iam-access';
+
 /** The single navigation registry used by the sidebar, mobile menu, command
  * palette, and dashboard tiles. Permission checks are still UX-only; every
  * backend route remains authoritative. */
 export interface NavItem {
   href: string;
   labelKey: string;
-  permission: string;
+  /** An array means any one of them is enough. */
+  permission: string | readonly string[];
   ready: boolean;
   icon: IconName;
   section: string;
@@ -169,7 +172,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     href: '/users',
     labelKey: 'nav.users',
-    permission: 'settings.users',
+    permission: IAM_ACCESS.usersRead,
     ready: true,
     icon: 'users',
     section: 'admin',
@@ -177,7 +180,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   {
     href: '/roles',
     labelKey: 'nav.roles',
-    permission: 'settings.users',
+    permission: IAM_ACCESS.rolesRead,
     ready: true,
     icon: 'users',
     section: 'admin',
@@ -257,3 +260,9 @@ export const NAV_GROUPS = [
   { id: 'finance', labelKey: 'nav.group.finance_compliance' },
   { id: 'admin', labelKey: 'nav.group.admin' },
 ] as const;
+
+export function canAccess(item: NavItem, hasPermission: (permission: string) => boolean): boolean {
+  return typeof item.permission === 'string'
+    ? hasPermission(item.permission)
+    : item.permission.some(hasPermission);
+}

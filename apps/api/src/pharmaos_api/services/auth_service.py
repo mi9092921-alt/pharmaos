@@ -124,6 +124,12 @@ async def change_password(
     session: AsyncSession, user: User, current_password: str, new_password: str
 ) -> User:
     """Self-service change. Wrong current passwords count towards the lockout."""
+    # Before authenticate(), which commits last_login_at and resets the lockout.
+    violations = validate_password_policy(new_password)
+    if violations or new_password == current_password:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED, 422, message="Password policy.", details=violations
+        )
     try:
         user = await authenticate(session, user.username, current_password)
     except ApiError as exc:
@@ -133,11 +139,6 @@ async def change_password(
         raise ApiError(
             ErrorCode.VALIDATION_FAILED, 422, message="Current password is incorrect."
         ) from None
-    violations = validate_password_policy(new_password)
-    if violations or new_password == current_password:
-        raise ApiError(
-            ErrorCode.VALIDATION_FAILED, 422, message="Password policy.", details=violations
-        )
     user.password_hash = hash_password(new_password)
     user.password_change_required = False
     user.token_version += 1

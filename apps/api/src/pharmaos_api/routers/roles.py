@@ -7,14 +7,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import get_current_user, require_aliased_permission
+from pharmaos_api.deps import get_current_user, require_capability
 from pharmaos_api.errors import success_envelope
 from pharmaos_api.models import User
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import role_management_service as svc
+from pharmaos_api.services.authorization_service import (
+    ROLES_MANAGE,
+    ROLES_READ,
+)
 
 router = APIRouter(prefix="/api/v1/roles", tags=["roles"])
-_guard = Depends(require_aliased_permission("settings.users", "roles.manage"))
+_read = Depends(require_capability(ROLES_READ))
+_manage = Depends(require_capability(ROLES_MANAGE))
 
 
 class CreateRoleIn(BaseModel):
@@ -34,7 +39,7 @@ class CloneRoleIn(CreateRoleIn):
 @router.get("")
 async def list_roles(
     session: AsyncSession = Depends(get_session),
-    _: None = _guard,
+    _: None = _read,
 ) -> dict[str, object]:
     return success_envelope(await svc.list_roles(session))
 
@@ -45,7 +50,7 @@ async def create_role(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     role = await svc.create_role(
@@ -64,7 +69,7 @@ async def clone_role(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     role = await svc.clone_role(
@@ -82,7 +87,7 @@ async def clone_role(
 async def compare_roles(
     role_ids: list[uuid.UUID] = Query(min_length=1, max_length=6),
     session: AsyncSession = Depends(get_session),
-    _: None = _guard,
+    _: None = _read,
 ) -> dict[str, object]:
     return success_envelope(await svc.compare_roles(session, role_ids))
 
@@ -94,7 +99,7 @@ async def update_role_permissions(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     result = await svc.update_permissions(
@@ -112,7 +117,7 @@ async def preview_role_permissions(
     body: RolePermissionsIn,
     request: Request,
     session: AsyncSession = Depends(get_session),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     return success_envelope(
@@ -128,7 +133,7 @@ async def delete_role(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     await svc.delete_role(session, actor=actor, role_id=role_id)

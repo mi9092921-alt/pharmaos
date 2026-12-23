@@ -19,7 +19,7 @@ import {
 import { useAuth } from '@/lib/auth-store';
 import { formatMoney, getLocale } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { NAV_ITEMS, type NavItem } from '@/lib/nav';
+import { NAV_ITEMS, type NavItem, canAccess } from '@/lib/nav';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useOnline } from '@/lib/use-online';
 
@@ -79,7 +79,7 @@ const DASHBOARD_SECTIONS: DashboardSection[] = [
 
 function navItemFor(href: string, hasPermission: (permission: string) => boolean) {
   const item = NAV_ITEMS.find((candidate) => candidate.href === href);
-  return item && hasPermission(item.permission) ? item : null;
+  return item && canAccess(item, hasPermission) ? item : null;
 }
 
 export default function DashboardHome() {
@@ -184,7 +184,7 @@ export default function DashboardHome() {
   const visibleNavItems = useMemo(
     () =>
       NAV_ITEMS.filter(
-        (item) => !item.internalOnly && item.ready && hasPermission(item.permission),
+        (item) => !item.internalOnly && item.ready && canAccess(item, hasPermission),
       ),
     [hasPermission, user?.id, user?.role],
   );

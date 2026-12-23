@@ -483,7 +483,7 @@ async def receive(
         )
     ).scalar_one_or_none()
     if existing_key is not None:
-        if existing_key.payload_hash is not None and existing_key.payload_hash != fingerprint:
+        if existing_key.payload_hash != fingerprint:
             raise ApiError(
                 ErrorCode.SYNC_CONFLICT,
                 409,
@@ -565,11 +565,7 @@ async def receive(
                 )
             )
         ).scalar_one_or_none()
-        if (
-            existing_after is not None
-            and existing_after.payload_hash is not None
-            and existing_after.payload_hash != fingerprint
-        ):
+        if existing_after is not None and existing_after.payload_hash != fingerprint:
             raise ApiError(
                 ErrorCode.SYNC_CONFLICT,
                 409,

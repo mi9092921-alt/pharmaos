@@ -1,7 +1,8 @@
 """User & role management endpoints (P1-M3).
 
-Every endpoint requires the `settings.users` permission (super_admin per the
-CLAUDE.md matrix). Mutations enforce CSRF. Responses use the unified envelope
+Reads, writes and permission overrides are guarded separately (`users.view`,
+`users.manage`, `permissions.manage`; `settings.users` covers all three).
+Mutations enforce CSRF. Responses use the unified envelope
 and never leak the password hash or the raw encrypted phone.
 """
 
@@ -14,18 +15,27 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.db import get_session
-from pharmaos_api.deps import get_current_user, require_aliased_permission
+from pharmaos_api.deps import get_current_user, require_capability
 from pharmaos_api.errors import success_envelope
 from pharmaos_api.models import User
 from pharmaos_api.security.csrf import enforce_csrf
 from pharmaos_api.services import access_management_service as access_svc
 from pharmaos_api.services import users_admin_service as svc
+from pharmaos_api.services.authorization_service import (
+    OVERRIDES_MANAGE,
+    USER_ACCESS_READ,
+    USERS_MANAGE,
+    USERS_READ,
+)
 from pharmaos_api.services.user_service import safe_get_user_phone
 
 router = APIRouter(prefix="/api/v1/users", tags=["users"])
 
-# Every route in this router is super_admin-only (settings.users).
-_guard = Depends(require_aliased_permission("settings.users", "users.manage"))
+# Reads and writes are separate capabilities (see authorization_service).
+_read = Depends(require_capability(USERS_READ))
+_manage = Depends(require_capability(USERS_MANAGE))
+_access_read = Depends(require_capability(USER_ACCESS_READ))
+_overrides = Depends(require_capability(OVERRIDES_MANAGE))
 
 _USERNAME = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9._-]+$")
 _PASSWORD = Field(min_length=8, max_length=128)
@@ -109,7 +119,7 @@ async def list_users(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=svc.MAX_PAGE_SIZE),
     session: AsyncSession = Depends(get_session),
-    _: None = _guard,
+    _: None = _read,
 ) -> dict[str, object]:
     users, total = await svc.list_users(session, skip=skip, limit=limit)
     return success_envelope(
@@ -124,7 +134,7 @@ async def create_user(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.create_user(
@@ -144,7 +154,7 @@ async def create_user(
 async def get_user_branches(
     user_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    _: None = _guard,
+    _: None = _read,
 ) -> dict[str, object]:
     user = await svc.get_user(session, user_id)
     ids = await svc.get_user_branch_ids(session, user.id)
@@ -155,7 +165,7 @@ async def get_user_branches(
 async def get_user_access(
     user_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    _: None = _guard,
+    _: None = _access_read,
 ) -> dict[str, object]:
     user = await svc.get_user(session, user_id)
     return success_envelope(await access_svc.effective_access(session, user))
@@ -168,7 +178,7 @@ async def update_user_permission_overrides(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _overrides,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)
@@ -190,7 +200,7 @@ async def set_user_branches(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)
@@ -202,7 +212,7 @@ async def set_user_branches(
 async def get_user(
     user_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    _: None = _guard,
+    _: None = _read,
 ) -> dict[str, object]:
     user = await svc.get_user(session, user_id)
     return success_envelope(_serialize(user))
@@ -215,7 +225,7 @@ async def update_profile(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)
@@ -237,7 +247,7 @@ async def change_role(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)
@@ -252,7 +262,7 @@ async def set_active(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)
@@ -267,7 +277,7 @@ async def set_status(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)
@@ -284,7 +294,7 @@ async def revoke_sessions(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)
@@ -299,7 +309,7 @@ async def reset_password(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)
@@ -319,7 +329,7 @@ async def delete_user(
     request: Request,
     session: AsyncSession = Depends(get_session),
     actor: User = Depends(get_current_user),
-    _: None = _guard,
+    _: None = _manage,
 ) -> dict[str, object]:
     enforce_csrf(request)
     user = await svc.get_user(session, user_id)

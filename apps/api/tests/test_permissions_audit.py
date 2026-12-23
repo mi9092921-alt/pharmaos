@@ -85,6 +85,7 @@ def _classified() -> list[tuple[str, str, bool, bool]]:
                     "require_permission",
                     "require_any_permission",
                     "require_aliased_permission",
+                    "require_capability",
                     "require_mobile_access",
                 )
             )

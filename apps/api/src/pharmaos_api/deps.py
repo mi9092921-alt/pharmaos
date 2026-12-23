@@ -7,6 +7,7 @@ Backend checks are authoritative — frontend guards are UX only.
 
 import uuid
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +18,9 @@ from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import User
 from pharmaos_api.security.jwt import decode_token
 from pharmaos_api.services.auth_service import get_active_user_by_id
+
+if TYPE_CHECKING:
+    from pharmaos_api.services.authorization_service import Capability
 
 # Auth modes that must NOT accept the browser cookie (plan §5.1): a mobile
 # request is authenticated by its Bearer token alone, so a stale web cookie in
@@ -196,6 +200,21 @@ def require_aliased_permission(*permission_codes: str) -> Callable[..., Awaitabl
         from pharmaos_api.services.authorization_service import has_aliased_permission
 
         if not await has_aliased_permission(session, current_user, permission_codes):
+            raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
+
+    return _check
+
+
+def require_capability(capability: "Capability") -> Callable[..., Awaitable[None]]:
+    """Endpoint guard for one entry of the IAM read/manage matrix."""
+
+    async def _check(
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ) -> None:
+        from pharmaos_api.services.authorization_service import has_capability
+
+        if not await has_capability(session, current_user, capability):
             raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
 
     return _check

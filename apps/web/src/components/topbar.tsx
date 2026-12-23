@@ -11,7 +11,7 @@ import { listInventoryBranches, listNotifications } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
 import { useOnline } from '@/lib/use-online';
-import { NAV_ITEMS, type NavItem } from '@/lib/nav';
+import { NAV_ITEMS, type NavItem, canAccess } from '@/lib/nav';
 import { NativeWindowControls } from '@/components/window-controls';
 
 const TOPBAR_GROUPS = [
@@ -122,7 +122,7 @@ export function Topbar() {
         items: group.hrefs
           .map((href) => NAV_ITEMS.find((item) => item.href === href))
           .filter((item): item is NavItem =>
-            Boolean(item && !item.internalOnly && item.ready && hasPermission(item.permission)),
+            Boolean(item && !item.internalOnly && item.ready && canAccess(item, hasPermission)),
           ),
       })).filter((group) => group.items.length > 0),
     [hasPermission, user?.id, user?.role],

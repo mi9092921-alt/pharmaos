@@ -1,9 +1,8 @@
 /**
  * Automated RBAC Permission Parity Guard (check:permissions).
  *
- * Ensures every permission string literal passed to:
- *   - `require_permission("...")` in `apps/api/src`
- *   - `hasPermission(..., "...")` in `apps/web/src` and `apps/mobile/src`
+ * Ensures every permission string literal passed to a permission check
+ * (API guards and helpers, `hasPermission`, `<RequirePermission>`, nav entries)
  * is defined in the canonical `PERMISSIONS` registry in
  * `packages/shared/src/permissions.ts`.
  *
@@ -78,36 +77,74 @@ if (validPermissions.size === 0) {
   throw new Error('Parsed 0 permissions from packages/shared/src/permissions.ts');
 }
 
-// 2) Scan Python API require_permission("...")
-const PY_PERM_RE = /\brequire_permission\(\s*['"]([a-z0-9_.]+)['"]\s*\)/g;
-for (const file of walk(path.join(repoRoot, 'apps/api/src'), ['.py'])) {
-  const r = rel(file);
-  const lines = readFileSync(file, 'utf8').split('\n');
-  for (let i = 0; i < lines.length; i += 1) {
-    for (const m of lines[i].matchAll(PY_PERM_RE)) {
-      if (!validPermissions.has(m[1])) {
-        problems.push(
-          `[Unknown API Permission] ${r}:${i + 1} uses require_permission("${m[1]}") not in packages/shared/src/permissions.ts`,
-        );
-      }
+// 2) Scan every permission-check call. Whole-file scan, so multi-line calls count.
+const PY_CALL_RE =
+  /\b(?:require_permission|require_any_permission|require_all_permissions|require_aliased_permission|require_capability|has_aliased_permission|has_any_permission|has_all_permissions|user_has_permission|has_permission|Capability)\(/g;
+const TS_CALL_RE =
+  /\bhasPermission\(|\bpermission=\{|\bpermission=(?=['"])|\bpermission:\s*(?=['"[])|\bIAM_ACCESS\s*=\s*(?=\{)/g;
+const CODE_RE = /['"]([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)['"]/g;
+
+/** The text a match introduces: a bracketed group (balanced) or one literal. */
+function argumentText(src, from) {
+  let i = from;
+  if (!'([{'.includes(src[i - 1])) {
+    if (src[i] === "'" || src[i] === '"') return src.slice(i, src.indexOf(src[i], i + 1) + 1);
+    i += 1;
+  }
+  let depth = 1;
+  let j = i;
+  for (; j < src.length && depth > 0; j += 1) {
+    if ('([{'.includes(src[j])) depth += 1;
+    else if (')]}'.includes(src[j])) depth -= 1;
+  }
+  return src.slice(from, j);
+}
+
+function findCodes(src, callRe) {
+  const found = [];
+  for (const call of src.matchAll(callRe)) {
+    const start = call.index + call[0].length;
+    const text = argumentText(src, start);
+    for (const m of text.matchAll(CODE_RE)) {
+      found.push({ code: m[1], line: src.slice(0, start + m.index).split('\n').length });
     }
+  }
+  return found;
+}
+
+// Self-test: a guard that silently stops matching would pass everything.
+for (const [sample, re] of [
+  ['require_permission("a.b")', PY_CALL_RE],
+  ['require_any_permission("x.y", "a.b")', PY_CALL_RE],
+  ['require_aliased_permission(\n  "x.y",\n  "a.b",\n)', PY_CALL_RE],
+  ['has_aliased_permission(session, actor, ("x.y", "a.b"))', PY_CALL_RE],
+  ['user_has_permission(session, user, "a.b")', PY_CALL_RE],
+  ['X = Capability(("a.b",), ("x.y",))', PY_CALL_RE],
+  ["useAuth((s) => s.hasPermission('a.b'))", TS_CALL_RE],
+  ["hasPermission(role, 'a.b')", TS_CALL_RE],
+  ["<RequirePermission permission={['x.y', 'a.b']}>", TS_CALL_RE],
+  ['<RequirePermission permission="a.b">', TS_CALL_RE],
+  ["{ permission: 'a.b' }", TS_CALL_RE],
+  ["const IAM_ACCESS = { read: ['a.b'] }", TS_CALL_RE],
+]) {
+  if (!findCodes(sample, re).some((f) => f.code === 'a.b')) {
+    throw new Error(`check:permissions self-test failed for: ${sample}`);
   }
 }
 
-// 3) Scan TS/TSX hasPermission(..., "...")
-const TS_PERM_RE = /\bhasPermission\(\s*[^,]+,\s*['"]([a-z0-9_.]+)['"]\s*\)/g;
-for (const dir of [path.join(repoRoot, 'apps/web/src'), path.join(repoRoot, 'apps/mobile/src')]) {
-  for (const file of walk(dir, ['.ts', '.tsx'])) {
+const targets = [
+  { dir: 'apps/api/src', exts: ['.py'], re: PY_CALL_RE, label: 'API' },
+  { dir: 'apps/web/src', exts: ['.ts', '.tsx'], re: TS_CALL_RE, label: 'UI' },
+  { dir: 'apps/mobile/src', exts: ['.ts', '.tsx'], re: TS_CALL_RE, label: 'UI' },
+];
+for (const { dir, exts, re, label } of targets) {
+  for (const file of walk(path.join(repoRoot, dir), exts)) {
     if (isTestFile(file)) continue;
-    const r = rel(file);
-    const lines = readFileSync(file, 'utf8').split('\n');
-    for (let i = 0; i < lines.length; i += 1) {
-      for (const m of lines[i].matchAll(TS_PERM_RE)) {
-        if (!validPermissions.has(m[1])) {
-          problems.push(
-            `[Unknown UI Permission] ${r}:${i + 1} uses hasPermission(..., "${m[1]}") not in packages/shared/src/permissions.ts`,
-          );
-        }
+    for (const { code, line } of findCodes(readFileSync(file, 'utf8'), re)) {
+      if (!validPermissions.has(code)) {
+        problems.push(
+          `[Unknown ${label} Permission] ${rel(file)}:${line} uses "${code}" not in packages/shared/src/permissions.ts`,
+        );
       }
     }
   }

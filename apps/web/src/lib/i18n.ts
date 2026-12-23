@@ -680,6 +680,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'po.created_ok': 'تم إنشاء أمر الشراء',
     'po.action_ok': 'تم تحديث حالة الأمر',
     'po.received_ok': 'تم تسجيل الاستلام',
+    'po.receive_conflict':
+      'تعذّر تأكيد الاستلام السابق. راجع الكميات المستلمة ثم أعد إدخال المتبقي.',
     'po.status_draft': 'مسودة',
     'po.status_pending_approval': 'بانتظار الاعتماد',
     'po.status_approved': 'معتمد',
@@ -2845,6 +2847,8 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'po.created_ok': 'Purchase order created',
     'po.action_ok': 'Order status updated',
     'po.received_ok': 'Receipt recorded',
+    'po.receive_conflict':
+      'This receipt could not be confirmed. Check the received quantities, then enter what is left.',
     'po.status_draft': 'Draft',
     'po.status_pending_approval': 'Pending approval',
     'po.status_approved': 'Approved',

@@ -14,7 +14,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
-import { NAV_ITEMS, type NavItem } from '@/lib/nav';
+import { NAV_ITEMS, type NavItem, canAccess } from '@/lib/nav';
 
 const DEFAULT_RAIL_HREFS = ['/', '/pos', '/inventory', '/notifications', '/reports'];
 const FIXED_RAIL_HREFS = ['/', '/notifications'];
@@ -59,7 +59,7 @@ function Rail() {
   const availableItems = useMemo(
     () =>
       NAV_ITEMS.filter(
-        (item) => !item.internalOnly && item.ready && hasPermission(item.permission),
+        (item) => !item.internalOnly && item.ready && canAccess(item, hasPermission),
       ),
     [hasPermission, user?.id, user?.role, user?.permissions],
   );

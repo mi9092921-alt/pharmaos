@@ -751,6 +751,27 @@ async def test_reusing_idempotency_key_with_different_payload_conflicts(admin, b
     assert detail.json()["data"]["items"][0]["qty_received"] == "5.000"
 
 
+async def test_a_key_with_no_recorded_payload_is_not_reported_as_success(admin, branch, db_session):  # type: ignore[no-untyped-def]
+    """Keys written before payload_hash existed cannot be proven to be resends."""
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session)
+    key = f"legacy-{uuid.uuid4().hex[:8]}"
+    await db_session.execute(
+        text(
+            "INSERT INTO purchase_receipt_keys (purchase_order_id, key) "
+            "VALUES (CAST(:p AS uuid), :k)"
+        ).bindparams(p=po_id, k=key)
+    )
+    await db_session.commit()
+
+    r = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=_receipt(item_id, "BATCH-L", "5", key=key),
+    )
+    assert r.status_code == 409, r.text
+
+
 async def test_concurrent_receives_serialize_and_never_exceed_ordered(
     admin, branch, db_session: AsyncSession
 ):  # type: ignore[no-untyped-def]

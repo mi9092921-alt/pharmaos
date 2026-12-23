@@ -36,6 +36,7 @@ import {
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
+import { IAM_ACCESS } from '@/lib/iam-access';
 import { toast } from '@/lib/toast-store';
 
 const ROLE_CODES = Object.values(SystemRole);
@@ -50,7 +51,7 @@ const EMPTY_FORM: CreateUserInput = {
 
 export default function UsersPage() {
   return (
-    <RequirePermission permission={['settings.users', 'users.manage']}>
+    <RequirePermission permission={[...IAM_ACCESS.usersRead]}>
       <UsersPageContent />
     </RequirePermission>
   );
@@ -59,6 +60,8 @@ export default function UsersPage() {
 function UsersPageContent() {
   const qc = useQueryClient();
   const currentUser = useAuth((s) => s.user);
+  const canManage = useAuth((s) => IAM_ACCESS.usersManage.some((p) => s.hasPermission(p)));
+  const canOverride = useAuth((s) => IAM_ACCESS.overridesManage.some((p) => s.hasPermission(p)));
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<CreateUserInput>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
@@ -197,9 +200,11 @@ function UsersPageContent() {
       <PageHeader
         title={t('users.title')}
         actions={
-          <Button onClick={() => setShowForm((v) => !v)}>
-            {showForm ? t('users.cancel') : t('users.add')}
-          </Button>
+          canManage && (
+            <Button onClick={() => setShowForm((v) => !v)}>
+              {showForm ? t('users.cancel') : t('users.add')}
+            </Button>
+          )
         }
       />
 
@@ -305,12 +310,16 @@ function UsersPageContent() {
                         <Select
                           className="h-8"
                           value={u.role ?? ''}
-                          disabled={isSelf}
+                          disabled={isSelf || !canManage}
                           title={isSelf ? t('users.cannot_modify_self') : undefined}
                           onChange={(e) =>
                             setRoleConfirm({ id: u.id, role: e.target.value, name: u.full_name })
                           }
                         >
+                          {/* A viewer may not list roles: keep the user's own code shown. */}
+                          {u.role && !roleOptions.some((role) => role.code === u.role) && (
+                            <option value={u.role}>{u.role}</option>
+                          )}
                           {roleOptions.map((role) => (
                             <option key={role.code} value={role.code}>
                               {role.label}
@@ -324,44 +333,52 @@ function UsersPageContent() {
                         </Badge>
                       </td>
                       <td className="flex flex-wrap gap-2 p-2">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            setEditTarget(u);
-                            setEditFullName(u.full_name);
-                            setEditPhone(u.phone ?? '');
-                          }}
-                        >
-                          {t('users.edit')}
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant={u.account_status === 'active' ? 'outline' : 'primary'}
-                          disabled={isSelf}
-                          title={isSelf ? t('users.cannot_modify_self') : undefined}
-                          onClick={() => {
-                            setStatusTarget(u);
-                            setStatusValue(u.account_status === 'active' ? 'suspended' : 'active');
-                            setStatusReason('');
-                          }}
-                        >
-                          {u.account_status === 'active' ? t('users.suspend') : t('users.activate')}
-                        </Button>
-                        {!isSelf && (
-                          <Button size="sm" variant="ghost" onClick={() => setSessionTarget(u)}>
-                            {t('users.revoke_sessions')}
-                          </Button>
+                        {canManage && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setEditTarget(u);
+                                setEditFullName(u.full_name);
+                                setEditPhone(u.phone ?? '');
+                              }}
+                            >
+                              {t('users.edit')}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant={u.account_status === 'active' ? 'outline' : 'primary'}
+                              disabled={isSelf}
+                              title={isSelf ? t('users.cannot_modify_self') : undefined}
+                              onClick={() => {
+                                setStatusTarget(u);
+                                setStatusValue(
+                                  u.account_status === 'active' ? 'suspended' : 'active',
+                                );
+                                setStatusReason('');
+                              }}
+                            >
+                              {u.account_status === 'active'
+                                ? t('users.suspend')
+                                : t('users.activate')}
+                            </Button>
+                            {!isSelf && (
+                              <Button size="sm" variant="ghost" onClick={() => setSessionTarget(u)}>
+                                {t('users.revoke_sessions')}
+                              </Button>
+                            )}
+                            <Button size="sm" variant="ghost" onClick={() => setResetTarget(u)}>
+                              {t('users.reset_password')}
+                            </Button>
+                          </>
                         )}
-                        <Button size="sm" variant="ghost" onClick={() => setResetTarget(u)}>
-                          {t('users.reset_password')}
-                        </Button>
-                        {!isSelf && (
+                        {!isSelf && canOverride && (
                           <Button size="sm" variant="outline" onClick={() => openAccessEditor(u)}>
                             {t('users.manage_access')}
                           </Button>
                         )}
-                        {!isSelf && (
+                        {!isSelf && canManage && (
                           <Button
                             size="sm"
                             variant="ghost"

@@ -8,7 +8,7 @@ import { listCustomers, searchMedications } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { getLocale } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { NAV_ITEMS } from '@/lib/nav';
+import { NAV_ITEMS, canAccess } from '@/lib/nav';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 type Result = { id: string; label: string; detail?: string; href: string; icon: IconName };
@@ -25,7 +25,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const navigation = useMemo(
     () =>
       NAV_ITEMS.filter(
-        (item) => !item.internalOnly && item.ready && hasPermission(item.permission),
+        (item) => !item.internalOnly && item.ready && canAccess(item, hasPermission),
       ),
     [hasPermission, user],
   );

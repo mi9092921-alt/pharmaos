@@ -20,4 +20,24 @@ ALTER TABLE purchase_items
         AND qty_received >= 0
         AND qty_received <= qty_ordered
         AND unit_cost >= 0
-    );
+    ) NOT VALID;
+
+-- NOT VALID still enforces the rule on every new or updated row. Older rows may
+-- already break it (the receive bug fixed here); inventory is never rewritten
+-- silently, so they are reported and the constraint is validated only when clean.
+DO $$
+DECLARE
+    bad BIGINT;
+BEGIN
+    SELECT count(*) INTO bad
+    FROM purchase_items
+    WHERE NOT (qty_ordered > 0 AND qty_received >= 0
+               AND qty_received <= qty_ordered AND unit_cost >= 0);
+
+    IF bad = 0 THEN
+        ALTER TABLE purchase_items VALIDATE CONSTRAINT chk_po_item_qty;
+    ELSE
+        RAISE WARNING 'chk_po_item_qty left NOT VALID: % purchase_items row(s) break it. Reconcile them, then run ALTER TABLE purchase_items VALIDATE CONSTRAINT chk_po_item_qty;', bad;
+    END IF;
+END
+$$;

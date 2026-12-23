@@ -18,11 +18,13 @@ import {
   type PermissionCatalogEntry,
 } from '@/lib/api';
 import { formatApiErrorMessage, t } from '@/lib/i18n';
+import { IAM_ACCESS } from '@/lib/iam-access';
+import { useAuth } from '@/lib/auth-store';
 import { toast } from '@/lib/toast-store';
 
 export default function RolesPage() {
   return (
-    <RequirePermission permission={['settings.users', 'roles.manage']}>
+    <RequirePermission permission={[...IAM_ACCESS.rolesRead]}>
       <RolesPageContent />
     </RequirePermission>
   );
@@ -30,6 +32,7 @@ export default function RolesPage() {
 
 function RolesPageContent() {
   const qc = useQueryClient();
+  const canManage = useAuth((s) => IAM_ACCESS.rolesManage.some((p) => s.hasPermission(p)));
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [permissionDraft, setPermissionDraft] = useState<Set<string>>(new Set());
   const [permissionSearch, setPermissionSearch] = useState('');
@@ -155,7 +158,9 @@ function RolesPageContent() {
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         title={t('roles.title')}
-        actions={<Button onClick={() => setShowCreate(true)}>{t('roles.create')}</Button>}
+        actions={
+          canManage && <Button onClick={() => setShowCreate(true)}>{t('roles.create')}</Button>
+        }
       />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(15rem,22rem)_1fr]">
@@ -202,7 +207,7 @@ function RolesPageContent() {
                         ? t(`role.${selectedRole.code}`)
                         : selectedRole.name_ar}
                     </h2>
-                    <div className="flex gap-2">
+                    <div className={canManage ? 'flex gap-2' : 'hidden'}>
                       <Button size="sm" variant="outline" onClick={() => openClone(selectedRole)}>
                         {t('roles.copy')}
                       </Button>
@@ -235,7 +240,7 @@ function RolesPageContent() {
                       key={permission.code}
                       permission={permission}
                       checked={permissionDraft.has(permission.code)}
-                      disabled={selectedRole.is_system}
+                      disabled={selectedRole.is_system || !canManage}
                       onChange={(checked) => {
                         setPermissionDraft((current) => {
                           const next = new Set(current);
@@ -247,7 +252,7 @@ function RolesPageContent() {
                     />
                   ))}
                 </div>
-                {!selectedRole.is_system && (
+                {!selectedRole.is_system && canManage && (
                   <div className="space-y-3">
                     {preview && (
                       <div className="rounded-[var(--radius-md)] bg-surface p-3 text-sm">

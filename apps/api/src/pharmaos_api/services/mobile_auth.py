@@ -337,6 +337,13 @@ async def resolve_mobile_session(
     return user
 
 
+def _claim_uuid(payload: dict[str, Any], name: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(str(payload[name]))
+    except (ValueError, KeyError):
+        raise ApiError(ErrorCode.MOB_TOKEN_EXPIRED, 401) from None
+
+
 async def refresh(
     session: AsyncSession,
     *,
@@ -365,9 +372,10 @@ async def refresh(
         session, nonce=nonce, purpose="refresh", thumbprint=device["key_thumbprint"]
     )
     verify_device_signature(device["public_key"], signature, nonce.encode())
-    dsid = uuid.UUID(str(payload.get("dsid") or ""))
+    dsid = _claim_uuid(payload, "dsid")
+    user_id = _claim_uuid(payload, "sub")
     row = await _session_row(session, dsid, for_update=True)
-    if row["device_id"] != device["id"] or row["user_id"] != uuid.UUID(str(payload["sub"])):
+    if row["device_id"] != device["id"] or row["user_id"] != user_id:
         raise ApiError(ErrorCode.MOB_TOKEN_EXPIRED, 401)
     if row["refresh_jti_hash"] != sha256_hex(str(payload.get("jti"))):
         raise ApiError(ErrorCode.MOB_TOKEN_EXPIRED, 401)
@@ -407,7 +415,8 @@ async def refresh(
     )
     if rotated.first() is None:
         # Someone else rotated first: this request is a resend, not a second session.
-        await session.rollback()
+        # Commit, not rollback: the nonce spent above must stay spent.
+        await session.commit()
         return await _replay(
             session, row=await _session_row(session, dsid), user=user, device=device
         )
@@ -531,7 +540,7 @@ async def logout(session: AsyncSession, *, refresh_token: str, device_id: uuid.U
     """No access token, no active session and no `mobile.access` required — a
     device that lost access must still be able to end its session."""
     payload = decode_token(refresh_token, expected_type="refresh", expected_audience=AUD_MOBILE)
-    row = await _session_row(session, uuid.UUID(str(payload.get("dsid") or "")))
+    row = await _session_row(session, _claim_uuid(payload, "dsid"))
     if row["device_id"] != device_id:
         raise ApiError(ErrorCode.MOB_TOKEN_EXPIRED, 401)
     await session.execute(

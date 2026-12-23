@@ -13,8 +13,9 @@ from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Permission, User, UserPermissionOverride
 from pharmaos_api.services import audit_service, iam_guard
 from pharmaos_api.services.authorization_service import (
+    OVERRIDES_MANAGE,
     get_effective_permissions,
-    has_aliased_permission,
+    has_capability,
 )
 
 
@@ -74,7 +75,7 @@ async def update_overrides(
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="At least one change is required.")
     if actor.id == target.id:
         raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
-    if not await has_aliased_permission(session, actor, ("settings.users", "permissions.manage")):
+    if not await has_capability(session, actor, OVERRIDES_MANAGE):
         raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
 
     locked_target = (

@@ -177,6 +177,7 @@ async def set_user_branches(
         session, actor=actor, user_id=user.id, branch_ids=branch_ids
     )
     user.token_version = user.token_version + 1
+    user.mobile_token_version = user.mobile_token_version + 1
     user.updated_by = actor.id
     await audit_service.record(
         session,
@@ -307,6 +308,7 @@ async def change_user_role(
     user.role_id = role.id
     user.updated_by = actor.id
     user.token_version = user.token_version + 1  # re-issue JWT role claim
+    user.mobile_token_version = user.mobile_token_version + 1
     await audit_service.record(
         session,
         AuditAction.USER_ROLE_CHANGED,

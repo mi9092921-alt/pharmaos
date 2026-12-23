@@ -1,5 +1,6 @@
 'use client';
 
+import { ERROR_CODES } from '@pharmaos/shared';
 import {
   ConfirmDialog,
   Badge,
@@ -657,7 +658,17 @@ function OrderDetailModal({
       refresh();
       toast.success(t('po.received_ok'));
     },
-    onError: (e) => toast.error(errorText(errorCodeOf(e))),
+    onError: (e) => {
+      if (errorCodeOf(e) !== ERROR_CODES.SYNC_CONFLICT) {
+        toast.error(errorText(errorCodeOf(e)));
+        return;
+      }
+      // Show what was really received before the user decides to send again.
+      receiveKeyRef.current = null;
+      setRows({});
+      refresh();
+      toast.error(t('po.receive_conflict'));
+    },
   });
 
   const setRow = (itemId: string, patch: Partial<ReceiptRow>) =>

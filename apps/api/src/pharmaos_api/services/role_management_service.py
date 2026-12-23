@@ -35,18 +35,22 @@ async def list_roles(session: AsyncSession) -> list[dict[str, object]]:
         .order_by(Role.is_system.desc(), Role.name_ar, Role.code)
     )
     role_rows = list(rows)
+    codes_by_role: dict[uuid.UUID, list[str]] = {}
+    grants = await session.execute(
+        select(RolePermission.role_id, Permission.code)
+        .join(Permission, RolePermission.permission_id == Permission.id)
+        .where(
+            RolePermission.role_id.in_([role.id for role, _ in role_rows]),
+            RolePermission.is_deleted.is_(False),
+            Permission.is_deleted.is_(False),
+        )
+        .order_by(Permission.code)
+    )
+    for role_id, code in grants:
+        codes_by_role.setdefault(role_id, []).append(code)
+
     result: list[dict[str, object]] = []
     for role, user_count in role_rows:
-        permission_rows = await session.execute(
-            select(Permission.code)
-            .join(RolePermission, RolePermission.permission_id == Permission.id)
-            .where(
-                RolePermission.role_id == role.id,
-                RolePermission.is_deleted.is_(False),
-                Permission.is_deleted.is_(False),
-            )
-            .order_by(Permission.code)
-        )
         result.append(
             {
                 "id": str(role.id),
@@ -55,7 +59,7 @@ async def list_roles(session: AsyncSession) -> list[dict[str, object]]:
                 "description": role.description,
                 "is_system": role.is_system,
                 "user_count": int(user_count),
-                "permissions": list(permission_rows.scalars()),
+                "permissions": codes_by_role.get(role.id, []),
             }
         )
     return result
