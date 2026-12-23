@@ -251,6 +251,14 @@ async def complete_pairing(
     if still_live is not None:
         await session.rollback()
         raise ApiError(ErrorCode.MOB_PAIRING_INVALID, 400)
+    # Its older requests can no longer be approved, so stop offering them.
+    await session.execute(
+        text(
+            "UPDATE mobile_pairing_requests SET state = 'expired' "
+            "WHERE state = 'pending' AND key_thumbprint = :t AND id <> :p"
+        ),
+        {"t": thumbprint, "p": row},
+    )
     device_id = (
         await session.execute(
             text(

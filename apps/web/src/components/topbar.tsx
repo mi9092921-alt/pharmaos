@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { listInventoryBranches, listNotifications } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
+import { useOnline } from '@/lib/use-online';
 import { NAV_ITEMS, type NavItem } from '@/lib/nav';
 import { NativeWindowControls } from '@/components/window-controls';
 
@@ -102,6 +103,7 @@ function useDesktopToasts(branchIds: string[], enabled: boolean) {
  * behind a first-branch-only query); it links to the /notifications center. */
 export function Topbar() {
   const router = useRouter();
+  const online = useOnline();
   const pathname = usePathname();
   const user = useAuth((s) => s.user);
   const canNotifications = useAuth((s) => s.hasPermission('notifications.view'));
@@ -237,6 +239,13 @@ export function Topbar() {
             );
           })}
         </nav>
+        <span
+          role="status"
+          className={`ms-auto flex flex-none items-center gap-1 text-xs ${online ? 'text-muted-text' : 'font-bold text-warning-text'}`}
+        >
+          <span className={`pharma-online-dot ${online ? '' : 'is-offline'}`} aria-hidden="true" />
+          {online ? t('shell.online') : t('shell.offline')}
+        </span>
         <NativeWindowControls />
       </header>
     </>

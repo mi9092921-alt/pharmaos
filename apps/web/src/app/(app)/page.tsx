@@ -10,7 +10,9 @@ import {
   getAlertsSummary,
   getCurrentCashSession,
   getCurrentTill,
+  getSettings,
   listCustomers,
+  listInventoryBranches,
   listPurchaseSuppliers,
   searchMedications,
 } from '@/lib/api';
@@ -90,6 +92,7 @@ export default function DashboardHome() {
   const [dataSearchLoading, setDataSearchLoading] = useState(false);
   const canAlerts = hasPermission('alerts.view');
   const canCashier = hasPermission('cashier.open_session');
+  const canSettings = hasPermission('settings.view');
   const summaryQuery = useQuery({
     queryKey: ['alerts-summary'],
     queryFn: () => getAlertsSummary({}),
@@ -101,10 +104,25 @@ export default function DashboardHome() {
   const currentTillQuery = useQuery({
     queryKey: ['current-till'],
     queryFn: getCurrentTill,
-    enabled: canCashier,
+    enabled: canCashier && canSettings,
     staleTime: 30_000,
   });
-  const currentBranchId = currentTillQuery.data?.till?.branch_id;
+  const branchesQuery = useQuery({
+    queryKey: ['inv-branches'],
+    queryFn: listInventoryBranches,
+    enabled: hasPermission('inventory.view'),
+  });
+  const branches = branchesQuery.data ?? [];
+  const tillBranchId = currentTillQuery.data?.till?.branch_id;
+  // With one branch there is nothing to ask the till registry.
+  const currentBranchId = tillBranchId ?? (branches.length === 1 ? branches[0]?.id : undefined);
+  const nameBranch = branches.find((b) => b.id === currentBranchId) ?? branches[0];
+  const settingsQuery = useQuery({
+    queryKey: ['branch-settings', nameBranch?.id],
+    queryFn: () => getSettings(nameBranch?.id as string),
+    enabled: canSettings && Boolean(nameBranch),
+  });
+  const pharmacyName = settingsQuery.data?.pharmacy_name || nameBranch?.name || t('app.name');
   const cashSessionQuery = useQuery({
     queryKey: ['current-cash-session', currentBranchId],
     queryFn: () => getCurrentCashSession(currentBranchId as string),
@@ -244,7 +262,7 @@ export default function DashboardHome() {
       <section className="pharma-welcome" aria-label={t('dashboard.summary_label')}>
         <div className="pharma-pharmacy-name">
           <span className={`pharma-online-dot ${online ? '' : 'is-offline'}`} />
-          <strong>{t('dashboard.default_pharmacy')}</strong>
+          <strong>{pharmacyName}</strong>
           <span className="pharma-separator">·</span>
           <span>{online ? t('shell.online') : t('shell.offline')}</span>
         </div>

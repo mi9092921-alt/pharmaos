@@ -12,6 +12,7 @@
  * Tailwind palette literals). Guarded by `scripts/check-theme-colors.mjs`.
  */
 :root {
+  --pharma-rail-w: 46px;
   color-scheme: light;
 
   /* Primary — Pharmacy Blue (default accent) */
@@ -726,7 +727,7 @@ html[data-theme='dark'] .pharma-topbar-brand img {
   top: 44px;
   z-index: 70;
   display: flex;
-  width: 46px;
+  width: var(--pharma-rail-w);
   height: auto;
   min-height: 0;
   flex: none;
@@ -1495,8 +1496,8 @@ html[data-theme='dark'] .pharma-topbar-brand img {
   .pharma-topbar-context {
     display: none;
   }
-  .pharma-rail {
-    width: 43px;
+  :root {
+    --pharma-rail-w: 43px;
   }
   .pharma-rail-button {
     width: 32px;
@@ -1562,8 +1563,8 @@ html[data-theme='dark'] .pharma-topbar-brand img {
 }
 
 @media (max-width: 390px) {
-  .pharma-rail {
-    width: 38px;
+  :root {
+    --pharma-rail-w: 38px;
   }
   .pharma-rail-button {
     width: 30px;
@@ -1825,7 +1826,8 @@ html[data-theme='dark'] .pharma-topbar-brand img {
 }
 .pos-pay-bar {
   position: fixed;
-  inset-inline: 0;
+  inset-inline-start: var(--pharma-rail-w); /* the rail sits above; do not slide under it */
+  inset-inline-end: 0;
   bottom: 0;
   z-index: 50;
   min-height: 72px;

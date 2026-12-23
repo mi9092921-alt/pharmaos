@@ -1,6 +1,5 @@
 'use client';
 
-import { hasPermission } from '@pharmaos/shared';
 import { Icon, SearchField, type IconName } from '@pharmaos/ui';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -16,7 +15,8 @@ type Result = { id: string; label: string; detail?: string; href: string; icon: 
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
-  const role = useAuth((state) => state.user?.role);
+  const user = useAuth((state) => state.user);
+  const hasPermission = useAuth((state) => state.hasPermission);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Result[]>([]);
   const [loading, setLoading] = useState(false);
@@ -25,9 +25,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const navigation = useMemo(
     () =>
       NAV_ITEMS.filter(
-        (item) => !item.internalOnly && item.ready && hasPermission(role, item.permission),
+        (item) => !item.internalOnly && item.ready && hasPermission(item.permission),
       ),
-    [role],
+    [hasPermission, user],
   );
 
   useEffect(() => {

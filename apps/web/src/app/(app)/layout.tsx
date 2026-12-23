@@ -10,6 +10,7 @@ import { Toaster } from '@/components/toaster';
 import { Topbar } from '@/components/topbar';
 import { TabBar } from '@/components/tab-bar';
 import { ChangePasswordScreen } from '@/components/change-password-screen';
+import { CommandPaletteMount } from '@/components/command-palette-mount';
 import { FloatingWindowControls } from '@/components/window-controls';
 import { LicenseUploadButton } from '@/components/license-upload';
 import { ApiRequestError, fetchMe, getLicenseStatus, getSetupStatus } from '@/lib/api';
@@ -162,6 +163,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           </main>
         </div>
       </div>
+      <CommandPaletteMount />
       <Toaster />
     </div>
   );

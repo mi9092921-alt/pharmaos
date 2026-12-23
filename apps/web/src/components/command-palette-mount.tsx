@@ -8,9 +8,11 @@ export function CommandPaletteMount() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      // Physical key: works under the Arabic layout too.
+      if ((event.ctrlKey || event.metaKey) && event.code === 'KeyK') {
         event.preventDefault();
-        setOpen((value) => !value);
+        // Never stack over a payment or confirm dialog.
+        setOpen((value) => !value && !document.querySelector('[role="dialog"]'));
       }
     };
     document.addEventListener('keydown', onKey);

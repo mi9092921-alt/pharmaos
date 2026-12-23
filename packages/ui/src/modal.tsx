@@ -55,9 +55,12 @@ export function Modal({ open, onClose, title, children, className, size = 'md' }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    // Autofocus: first field when present (forms), else the dialog itself.
-    const firstField = ref.current?.querySelector<HTMLElement>(FOCUSABLE);
-    (firstField ?? ref.current)?.focus();
+    // Autofocus: keep a field that asked for it (autoFocus runs before this
+    // effect), else the first focusable, else the dialog itself.
+    if (!ref.current?.contains(document.activeElement)) {
+      const firstField = ref.current?.querySelector<HTMLElement>(FOCUSABLE);
+      (firstField ?? ref.current)?.focus();
+    }
 
     const onKey = (e: KeyboardEvent) => {
       if (overlayStack[overlayStack.length - 1] !== id) return;
