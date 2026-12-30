@@ -197,7 +197,7 @@ function adjacencies() {
       .replace(/(^|[^:])\/\/[^\n]*/g, '$1')
       .split('\n');
     lines.forEach((line, i) => {
-      for (const util of Object.keys(STATE_UTIL))
+      for (const [util] of Object.entries(STATE_UTIL))
         if (
           new RegExp(`(?:^|[\\s'"\`{])${util.replace(/[.[\]()]/g, '\\$&')}(?:[\\s'"\`}]|$)`).test(
             line,

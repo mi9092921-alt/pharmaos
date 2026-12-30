@@ -70,7 +70,8 @@ if (scanned.files === 0) {
 }
 
 for (const f of findings) console.error(`  ${f.class} (${f.file}:${f.line}) - ${f.why}`);
-for (const name of Object.keys(declared)) console.error(`  declared: ${name} - ${declared[name]}`);
+for (const [name, reason] of Object.entries(declared))
+  console.error(`  declared: ${name} - ${reason}`);
 
 if (findings.length) {
   console.error(

@@ -668,11 +668,9 @@ function main(argv) {
           `${file} declares ${hits.length}, ratchet ${allowed} - lower it to ${hits.length} with --write-ratchet`,
         );
     }
-    for (const file of Object.keys(budget))
+    for (const [file, allowed] of Object.entries(budget))
       if (!byFile.has(file))
-        problems.push(
-          `${file} has a ratchet of ${budget[file]} and no literal left - delete the line`,
-        );
+        problems.push(`${file} has a ratchet of ${allowed} and no literal left - delete the line`);
 
     // The person who added a literal has to be able to see what they added, in which file, and
     // where that leaves the total. A count that only says "over budget" sends them looking.

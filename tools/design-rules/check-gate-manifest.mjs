@@ -463,7 +463,8 @@ if (PLANT) {
 const missingScript = gated.filter((name) => !scripts[name]);
 const checkScripts = Object.keys(scripts).filter((name) => name.startsWith('check:'));
 const undeclared = checkScripts.filter((name) => !gated.includes(name) && !NOT_IN_RUNNER[name]);
-const staleDeclarations = Object.keys(NOT_IN_RUNNER).filter((name) => gated.includes(name));
+const notInRunnerNames = Object.keys(NOT_IN_RUNNER);
+const staleDeclarations = notInRunnerNames.filter((name) => gated.includes(name));
 
 console.log(
   `gate-manifest: ${gated.length} gates in the runner, ${checkScripts.length} check:* scripts, ${Object.keys(NOT_IN_RUNNER).length} declared outside the runner`,
@@ -777,7 +778,7 @@ const machineRuns = (() => {
   }
   const set = new Set(CI_ARRAY ?? []);
   // A CERTIFIED GATE RUNS EVEN WHEN NO STEP NAMES IT.
-  for (const name of Object.keys(CERTIFIED_BY_WORKFLOW)) set.add(name);
+  for (const [name] of Object.entries(CERTIFIED_BY_WORKFLOW)) set.add(name);
   const mentions = new Map();
   for (const [name, command] of Object.entries(scripts)) {
     const calls = new Set([...String(command).matchAll(/check:[a-z0-9:_-]+/g)].map((m) => m[0]));

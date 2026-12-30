@@ -4,6 +4,8 @@
  * t(`errors.${code}`) — never hardcoded in the API layer.
  */
 
+import { FINANCIAL_PERMISSION } from '@pharmaos/shared';
+
 export const i18nConfig = {
   defaultLocale: 'ar',
   locales: ['ar', 'en'],
@@ -83,7 +85,7 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'perm.receivables.view': 'عرض المستحقات',
     'perm.reports.audit': 'تقرير التدقيق',
     'perm.reports.export': 'تصدير التقارير',
-    'perm.reports.financial': 'تقارير الأرباح والخسائر',
+    [`perm.${FINANCIAL_PERMISSION}`]: 'تقارير الأرباح والخسائر',
     'perm.reports.inventory': 'تقارير المخزون',
     'perm.reports.sales': 'تقارير المبيعات',
     'perm.roles.manage': 'إدارة الأدوار',
@@ -2306,7 +2308,7 @@ const dictionaries: Record<Locale, Record<string, string>> = {
     'perm.receivables.view': 'view debts',
     'perm.reports.audit': 'the audit report',
     'perm.reports.export': 'export reports',
-    'perm.reports.financial': 'profit and loss reports',
+    [`perm.${FINANCIAL_PERMISSION}`]: 'profit and loss reports',
     'perm.reports.inventory': 'inventory reports',
     'perm.reports.sales': 'sales reports',
     'perm.roles.manage': 'manage roles',

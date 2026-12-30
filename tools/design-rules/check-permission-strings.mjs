@@ -67,11 +67,16 @@ if (arStart === -1 || enStart === -1) {
     'apps/web/src/lib/i18n.ts no longer has an `ar` and an `en` block - this check cannot tell the languages apart',
   );
 } else {
+  const financialPermission =
+    shared.match(/export const FINANCIAL_PERMISSION = '([^']+)'/)?.[1] ?? '';
   const blocks = { ar: i18n.slice(arStart, enStart), en: i18n.slice(enStart) };
   for (const [locale, block] of Object.entries(blocks)) {
     const strings = new Set(
       [...block.matchAll(/'(perm\.[a-z_.]+)':/g)].map((m) => m[1].replace(/^perm\./, '')),
     );
+    if (financialPermission && block.includes('[`perm.${FINANCIAL_PERMISSION}`]:')) {
+      strings.add(financialPermission);
+    }
     const missing = [...codes].filter((code) => !strings.has(code)).sort();
     if (plant) missing.push('planted.missing_code');
     if (missing.length) {

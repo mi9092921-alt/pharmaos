@@ -31,7 +31,7 @@ STATUS = {
     "GET /api/v1/inventory/price-checks": "probed",
     "GET /api/v1/inventory/batches": "probed",
     "GET /api/v1/inventory/expiry-alerts": "probed",
-    # REFUSED, NOT PROBED, AND THE REFUSAL IS THE PROOF. A caller without reports.financial cannot reach
+    # REFUSED, NOT PROBED, AND THE REFUSAL IS THE PROOF. A caller without FINANCIAL_PERMISSION cannot reach
     # the listing at all (403), and the rows are additionally passed through hide_cost_fields, so a
     # relaxation of the permission does not hand the numbers back. The probe states it in EXPECTED_REFUSED.
     "GET /api/v1/catalog/price-below-cost": f"refused: 403 without {FINANCIAL_PERMISSION}",

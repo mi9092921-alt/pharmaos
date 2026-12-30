@@ -417,10 +417,10 @@ const compareRowCounts = (recorded, measured) => {
       }
     });
   }
-  for (const key of Object.keys(recorded)) {
+  for (const [key, value] of Object.entries(recorded)) {
     const gate = key.split('|')[0];
     if (!measured[gate])
-      notes.push(`${key} recorded ${recorded[key]} and this run measured no number for it`);
+      notes.push(`${key} recorded ${value} and this run measured no number for it`);
   }
   return { problems, notes };
 };

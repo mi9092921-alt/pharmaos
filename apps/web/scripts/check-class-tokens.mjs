@@ -247,8 +247,8 @@ if (PLANT) {
 }
 
 const ratchet = JSON.parse(readFileSync(RATCHET_FILE, 'utf8'));
-const dead = [...used]
-  .filter(([token]) => !present.has(token))
+const dead = [...used.entries()]
+  .filter((entry) => !present.has(entry[0]))
   .sort(([a], [b]) => a.localeCompare(b));
 
 if (PLANT) {
@@ -272,7 +272,7 @@ if (PLANT) {
   process.exit(0);
 }
 
-const unexpected = dead.filter(([token]) => !ratchet.includes(token));
+const unexpected = dead.filter((entry) => !ratchet.includes(entry[0]));
 const stale = ratchet.filter((token) => !dead.some(([deadToken]) => deadToken === token));
 
 // EVERY GATE COUNTS WHAT IT LOOKED AT, AND A COUNT OF ZERO REFUSES A VERDICT. An empty source walk

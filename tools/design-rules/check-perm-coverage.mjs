@@ -73,10 +73,14 @@ export const readCodes = (source) => {
 };
 
 /** The perm.* entries in the web dictionaries, with how many dictionaries carry each. */
-export const readWords = (dictionary) => {
+export const readWords = (dictionary, constants = new Map()) => {
   const words = new Map();
   for (const m of dictionary.matchAll(/'perm\.([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)'\s*:/g)) {
     words.set(m[1], (words.get(m[1]) ?? 0) + 1);
+  }
+  for (const m of dictionary.matchAll(/\[`perm\.\$\{(\w+)\}`\]\s*:/g)) {
+    const resolved = constants.get(m[1]);
+    if (resolved) words.set(resolved, (words.get(resolved) ?? 0) + 1);
   }
   return words;
 };
@@ -207,7 +211,14 @@ const SELF_TEST = () => {
 
 if (process.argv.includes('--self-test')) SELF_TEST();
 
-const { codes, reason } = readCodes(readOrRefuse(SOURCE, 'the permission source of truth'));
+const permissionSource = readOrRefuse(SOURCE, 'the permission source of truth');
+const { codes, reason } = readCodes(permissionSource);
+const permissionConstants = new Map();
+for (const m of permissionSource.matchAll(
+  /export const (\w+)\s*=\s*'([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+)'/g,
+)) {
+  permissionConstants.set(m[1], m[2]);
+}
 if (reason) {
   console.error(`REFUSING a verdict: ${reason}.`);
   process.exit(2);
@@ -219,7 +230,7 @@ if (codes.length < 40) {
   );
   process.exit(2);
 }
-const words = readWords(readOrRefuse(DICTIONARY, 'the web dictionaries'));
+const words = readWords(readOrRefuse(DICTIONARY, 'the web dictionaries'), permissionConstants);
 const findings = diff(codes, words);
 const translated = codes.filter((code) => (words.get(code) ?? 0) >= 2).length;
 const headings = [...words.keys()].filter((word) => word.startsWith('group.')).length;

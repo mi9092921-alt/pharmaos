@@ -78,7 +78,7 @@ if (argv.includes('--plant'))
 
 const unit = `${files.length} component file(s) scanned, ${Object.keys(declared).length} declared`;
 for (const f of findings) console.error(`  ${f.file}:${f.line}  ${f.text}`);
-for (const k of Object.keys(declared)) console.error(`  declared: ${k} - ${declared[k]}`);
+for (const [k, reason] of Object.entries(declared)) console.error(`  declared: ${k} - ${reason}`);
 
 if (files.length === 0) {
   console.error(

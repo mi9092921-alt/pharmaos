@@ -83,9 +83,9 @@ export function escapesIn(source) {
       while ((m = SINGLE.exec(node.value.raw)) !== null)
         out.push({ line: node.loc.start.line, escape: m[0] });
     }
-    for (const key of Object.keys(node)) {
+    for (const [key, value] of Object.entries(node)) {
       if (key === 'loc' || key === 'range' || key === 'parent') continue;
-      visit(node[key]);
+      visit(value);
     }
   };
   visit(ast);

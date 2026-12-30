@@ -278,7 +278,7 @@ for (const file of files) {
     problems.push(`${file}: its owner ${declared.gate} is not in the runner's gate list`);
   }
   const ratchet = JSON.parse(readFileSync(join(DIR, file), 'utf8'));
-  for (const key of Object.keys(ratchet)) {
+  for (const [key] of Object.entries(ratchet)) {
     entries += 1;
     if (declared.shape === 'opaque') continue;
     const path = declared.shape === 'path-with-rule' ? key.slice(key.indexOf(':') + 1) : key;
