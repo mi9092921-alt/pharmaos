@@ -1,0 +1,4 @@
+{
+  "_readme": "Counted-noun findings the source scan is allowed to keep, each with the reason it is not the defect. Keyed file::text, where text is the finding as the gate prints it. The list may only fall: an entry whose finding disappears fails the gate as stale.",
+  "exempt": {}
+}

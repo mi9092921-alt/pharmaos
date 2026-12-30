@@ -39,7 +39,7 @@ export default function ExpiryScreen() {
           >
             <Row
               title={item.medication_name}
-              value={`${item.expiry_date} · ${item.days_left}ي · ${label('bucket', item.bucket)}`}
+              value={`${item.expiry_date} · ${item.days_left}${t('batch.days_short')} · ${label('bucket', item.bucket)}`}
             />
           </Text>
         )}

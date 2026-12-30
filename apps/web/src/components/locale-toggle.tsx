@@ -50,8 +50,8 @@ export function LocaleToggle({ className }: { className?: string }) {
           onClick={() => ask('ar')}
           className={`${segBase} ${
             locale === 'ar'
-              ? 'bg-primary-600 text-white'
-              : 'bg-white text-slate-600 hover:bg-primary-50'
+              ? 'bg-primary-600 text-primary-foreground'
+              : 'bg-surface-elevated text-text-secondary hover:bg-primary-50'
           }`}
         >
           ع
@@ -62,8 +62,8 @@ export function LocaleToggle({ className }: { className?: string }) {
           onClick={() => ask('en')}
           className={`${segBase} ${
             locale === 'en'
-              ? 'bg-primary-600 text-white'
-              : 'bg-white text-slate-600 hover:bg-primary-50'
+              ? 'bg-primary-600 text-primary-foreground'
+              : 'bg-surface-elevated text-text-secondary hover:bg-primary-50'
           }`}
         >
           EN

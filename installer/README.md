@@ -32,7 +32,7 @@ C:\ProgramData\PharmaOS\              البيانات (مالكها المست�
 ## أول تشغيل (wizard عربي)
 
 `device-init` (كلمة مرور DB في الذاكرة → initdb → keystore → حذف آمن) →
-`migrate` (30 ترحيل + RBAC seeds من SQL المجمّد) → wizard: مالك النظام + الفرع +
+`migrate` (كل الترحيلات — العدد الفعلي يطبعه `node installer/check-migration-count.mjs` + RBAC seeds من SQL المجمّد) → wizard: مالك النظام + الفرع +
 **كلمة مرور ويندوز مرة واحدة** (لتسجيل المهام "تعمل حتى بدون تسجيل دخول" — لا تُخزَّن) →
 عرض **مفتاح استعادة النسخ الاحتياطي مرة واحدة** → `setup-complete`.
 

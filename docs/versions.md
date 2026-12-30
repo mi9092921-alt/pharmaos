@@ -16,6 +16,12 @@
 
 All pinned exactly per the governing rule; upgraded only as one tested wave.
 
+## API dev dependency — httpx2 (added 2026-12)
+
+| Package | Version | Rationale                                                                           |
+| ------- | ------- | ----------------------------------------------------------------------------------- |
+| httpx2  | 2.18.1  | Dev only: `starlette.testclient` deprecates `httpx`. Runtime `httpx` pin unchanged. |
+
 ## Approved matrix (from CLAUDE.md v1.1 — verified & pinned at project start)
 
 ### Runtime

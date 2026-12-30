@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Branch, CustomerStoreCreditEntry, Invoice, Payment
 from pharmaos_api.services import cashier_service, store_credit_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_receivables_w2 import (  # noqa: F401  (fixtures + helpers)
     _customer,
     _env,
@@ -90,7 +91,7 @@ async def test_return_as_store_credit_issues_a_balance_that_can_be_spent(
     summary = await cashier_service.session_summary(db_session, env.drawer)
     assert summary["expected_cash"] == "190.00"
 
-    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=pharmacy_today())
     assert report["total_sales"] == "120.00"
     assert report["store_credit_sales"] == {"count": 1, "total": "30.00"}
     assert report["refunds_store_credit"]["total"] == "30.00"

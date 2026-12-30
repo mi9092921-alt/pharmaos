@@ -27,6 +27,7 @@ from pharmaos_api import pg_bin
 from pharmaos_api.migrations_runner import run_migrations
 from pharmaos_api.security import crypto, keystore
 from pharmaos_api.services import backup_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.rbac_seed_support import fetch_permission_codes as _fetch_permission_codes
 from tests.rbac_seed_support import seeded_permission_codes as _seeded_permission_codes
 
@@ -479,7 +480,7 @@ async def _seed_sale(dsn: str) -> None:
             branch_id=branch.id,
             medication_id=med.id,
             batch_number=f"RESTORE-{uuid_mod.uuid4().hex[:6]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=720),
+            expiry_date=pharmacy_today() + dt.timedelta(days=720),
             quantity=Decimal(1_000),
             purchase_price=Decimal("5.00"),
         )

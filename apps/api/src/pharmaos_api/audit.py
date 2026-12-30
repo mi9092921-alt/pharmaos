@@ -74,9 +74,22 @@ class AuditAction:
     USER_BRANCHES_CHANGED = "user.branches_changed"
     USER_PASSWORD_RESET = "user.password_reset"  # noqa: S105  audit action name, not a secret
     USER_PROFILE_CHANGED = "user.profile_changed"
+    USER_PERMISSION_GRANTED = "user.permission_granted"
+    USER_PERMISSION_DENIED = "user.permission_denied"
+    USER_PERMISSION_RESTORED = "user.permission_restored"
+    PRIVILEGE_ESCALATION_DENIED = "privilege_escalation.denied"
+    AUTHORIZATION_DENIED = "authorization.denied"
+    ROLE_CREATED = "role.created"
+    ROLE_PERMISSIONS_CHANGED = "role.permissions_changed"
+    ROLE_DELETED = "role.deleted"
+    USER_PASSWORD_CHANGED = "user.password_changed"  # noqa: S105
+    USER_STATUS_CHANGED = "user.status_changed"
+    USER_SESSIONS_REVOKED = "user.sessions_revoked"
+    USER_PASSWORD_CHANGE_REQUIRED = "user.password_change_required"  # noqa: S105
     # Finance
     EXPENSE_DELETED = "expense.deleted"
     CUSTOMER_BRANCHES_CHANGED = "customer.branches_changed"
+    CUSTOMER_PII_VIEWED = "customer.pii_viewed"
     SETTINGS_CHANGED = "settings.changed"
     BACKUP_CREATED = "backup.created"
     BACKUP_RESTORED = "backup.restored"

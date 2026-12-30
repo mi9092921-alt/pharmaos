@@ -46,6 +46,7 @@ from pharmaos_api.models import (
     User,
 )
 from pharmaos_api.security.passwords import verify_password
+from pharmaos_api.services.auth_service import assert_password_current
 
 
 class DdiDatasetError(RuntimeError):
@@ -1034,6 +1035,8 @@ async def reverify_and_issue_ack(
         )
         await session.commit()
         raise ApiError(ErrorCode.DDI_REAUTH_FAILED, 401)
+
+    assert_password_current(target_user)
 
     return await issue_ack_token(
         session,

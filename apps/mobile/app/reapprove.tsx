@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { t } from '../src/i18n';
 import { confirmReapproval } from '../src/session';
 import { styles } from '../src/ui';
 
@@ -23,7 +24,7 @@ export default function ReapproveScreen() {
       await confirmReapproval(code.trim());
       router.replace('/login');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'فشل إعادة الاعتماد');
+      setError(e instanceof Error ? e.message : t('reapprove.failed'));
     } finally {
       setBusy(false);
     }
@@ -31,11 +32,8 @@ export default function ReapproveScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.heading}>تمت استعادة نسخة احتياطية</Text>
-      <Text style={styles.rowTitle}>
-        يلزم إعادة اعتماد هذا الجهاز من سطح المكتب. اطلب من المدير توليد رمز من صفحة الأجهزة، ثم
-        أدخله هنا.
-      </Text>
+      <Text style={styles.heading}>{t('reapprove.heading')}</Text>
+      <Text style={styles.rowTitle}>{t('reapprove.body')}</Text>
       <TextInput
         style={input}
         value={code}
@@ -48,13 +46,13 @@ export default function ReapproveScreen() {
         <ActivityIndicator />
       ) : (
         <Text style={styles.link} onPress={submit}>
-          تأكيد
+          {t('reapprove.confirm')}
         </Text>
       )}
       {error ? <Text style={styles.warn}>{error}</Text> : null}
       <View style={{ height: 12 }} />
       <Text style={styles.link} onPress={() => router.replace('/login')}>
-        رجوع إلى الدخول
+        {t('reapprove.back')}
       </Text>
     </ScrollView>
   );

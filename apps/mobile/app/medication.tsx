@@ -68,7 +68,9 @@ function Body({ found, fallbackName }: { found: Item | null; fallbackName?: stri
       <Row title={t('med.reorder')} value={found.reorder_point ?? '—'} />
       <Row title={t('med.status')} value={t(`inv.${found.status}`)} />
       {found.is_low_stock ? <Text style={styles.warn}>{t('inv.low')}</Text> : null}
-      {found.valuation ? <Row title={t('med.valuation')} value={`${found.valuation} ج.م`} /> : null}
+      {found.valuation ? (
+        <Row title={t('med.valuation')} value={`${found.valuation} ${t('currency.egp')}`} />
+      ) : null}
       <Text style={styles.badge}>{found.medication_id}</Text>
     </>
   );

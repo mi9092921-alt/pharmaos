@@ -25,8 +25,9 @@ from pharmaos_api.models import (
     User,
 )
 from pharmaos_api.security.passwords import hash_password
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=365)).isoformat()
 SH = "/api/v1/shortages"
 
 
@@ -100,7 +101,7 @@ async def _receive(
         branch_id=branch.id,
         medication_id=med.id,
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=300),
+        expiry_date=pharmacy_today() + dt.timedelta(days=300),
         quantity=Decimal(qty),
         purchase_price=Decimal(price),
     )

@@ -1,0 +1,829 @@
+{
+  "measured_at": "2026-12-24",
+  "command": "mypy src/pharmaos_api (apps/api/pyproject.toml, strict)",
+  "scope": "src/pharmaos_api only; the test tree is not yet analysable (see the gate header)",
+  "_meta": {
+    "mypy": "2.2.0",
+    "python": "3.12.16",
+    "platform": "linux",
+    "recorded_by": "node tools/design-rules/check-api-types.mjs --update"
+  },
+  "total": 122,
+  "files": {
+    "src/pharmaos_api/branch_access.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 332,
+          "code": "unused-ignore",
+          "message": "Unused \"type: ignore\" comment"
+        },
+        {
+          "line": 335,
+          "code": "arg-type",
+          "message": "Argument 1 to \"append\" of \"list\" has incompatible type \"Any | None\"; expected \"Callable[..., Awaitable[None]]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/catalog_workbook_import.py": {
+      "count": 4,
+      "errors": [
+        {
+          "line": 732,
+          "code": "arg-type",
+          "message": "Argument 1 to \"dict\" has incompatible type \"int | SupportsKeysAndGetItem[str, int]\"; expected \"SupportsKeysAndGetItem[str, int]\""
+        },
+        {
+          "line": 736,
+          "code": "assignment",
+          "message": "Incompatible types in assignment (expression has type \"Sequence[Row[Any]]\", variable has type \"dict[str, int]\")"
+        },
+        {
+          "line": 751,
+          "code": "str-unpack",
+          "message": "Unpacking a string is disallowed"
+        },
+        {
+          "line": 751,
+          "code": "assignment",
+          "message": "Incompatible types in assignment (expression has type \"str\", variable has type \"int\")"
+        }
+      ]
+    },
+    "src/pharmaos_api/cli.py": {
+      "count": 3,
+      "errors": [
+        {
+          "line": 652,
+          "code": "call-overload",
+          "message": "No overload variant of \"list\" matches argument type \"object\""
+        },
+        {
+          "line": 673,
+          "code": "index",
+          "message": "Unsupported target for indexed assignment (\"object\")"
+        },
+        {
+          "line": 701,
+          "code": "attr-defined",
+          "message": "\"Result[Any]\" has no attribute \"rowcount\""
+        }
+      ]
+    },
+    "src/pharmaos_api/licensing/key_rotation.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 98,
+          "code": "unused-ignore",
+          "message": "Unused \"type: ignore\" comment"
+        },
+        {
+          "line": 111,
+          "code": "arg-type",
+          "message": "Argument \"signing_licence_kid\" to \"ReleaseKeys\" has incompatible type \"str | Any | None\"; expected \"str\""
+        }
+      ]
+    },
+    "src/pharmaos_api/models/user_preferences.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 17,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"UUID\""
+        }
+      ]
+    },
+    "src/pharmaos_api/printing/escpos.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 498,
+          "code": "list-item",
+          "message": "List item 0 has incompatible type \"tuple[None, Decimal]\"; expected \"tuple[Decimal, Decimal]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/routers/cashier.py": {
+      "count": 4,
+      "errors": [
+        {
+          "line": 543,
+          "code": "no-untyped-def",
+          "message": "Function is missing a type annotation for one or more parameters"
+        },
+        {
+          "line": 550,
+          "code": "arg-type",
+          "message": "Argument 2 to \"reported_expected\" has incompatible type \"dict[str, object]\"; expected \"dict[str, str | int]\""
+        },
+        {
+          "line": 562,
+          "code": "arg-type",
+          "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"UUID | None\"; expected \"UUID\""
+        },
+        {
+          "line": 566,
+          "code": "arg-type",
+          "message": "Argument 2 to \"_frozen_summary\" has incompatible type \"dict[str, str | int]\"; expected \"dict[str, object]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/routers/pos_draft.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 47,
+          "code": "no-untyped-def",
+          "message": "Function is missing a return type annotation"
+        },
+        {
+          "line": 165,
+          "code": "no-any-return",
+          "message": "Returning Any from function declared to return \"bool\""
+        }
+      ]
+    },
+    "src/pharmaos_api/routers/pos.py": {
+      "count": 3,
+      "errors": [
+        {
+          "line": 1249,
+          "code": "misc",
+          "message": "List comprehension has incompatible type List[tuple[str, str, Decimal]]; expected List[tuple[str, str, str]]"
+        },
+        {
+          "line": 1773,
+          "code": "arg-type",
+          "message": "Argument 1 to \"dict\" has incompatible type \"Sequence[Row[tuple[UUID, str | None]]]\"; expected \"Iterable[tuple[UUID, str]]\""
+        },
+        {
+          "line": 1783,
+          "code": "arg-type",
+          "message": "Argument 1 to \"dict\" has incompatible type \"Sequence[Row[tuple[UUID, str | None]]]\"; expected \"Iterable[tuple[UUID, str]]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/alerts_service.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 420,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"Callable[[Any], int]\""
+        },
+        {
+          "line": 420,
+          "code": "truthy-function",
+          "message": "Function \"count\" could always be true in boolean context"
+        }
+      ]
+    },
+    "src/pharmaos_api/services/analytics_service.py": {
+      "count": 10,
+      "errors": [
+        {
+          "line": 614,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"tuple\""
+        },
+        {
+          "line": 620,
+          "code": "arg-type",
+          "message": "Argument 1 to \"_by\" has incompatible type \"Sequence[Row[Any]]\"; expected \"list[tuple[Any, ...]]\""
+        },
+        {
+          "line": 621,
+          "code": "arg-type",
+          "message": "Argument 1 to \"_by\" has incompatible type \"Sequence[Row[Any]]\"; expected \"list[tuple[Any, ...]]\""
+        },
+        {
+          "line": 622,
+          "code": "arg-type",
+          "message": "Argument 1 to \"_by\" has incompatible type \"Sequence[Row[Any]]\"; expected \"list[tuple[Any, ...]]\""
+        },
+        {
+          "line": 665,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"object\""
+        },
+        {
+          "line": 761,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"tuple\""
+        },
+        {
+          "line": 766,
+          "code": "assignment",
+          "message": "Incompatible types in assignment (expression has type \"Sequence[Row[Any]]\", variable has type \"list[tuple[Any, ...]]\")"
+        },
+        {
+          "line": 805,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"tuple\""
+        },
+        {
+          "line": 890,
+          "code": "arg-type",
+          "message": "Argument 1 to \"_product\" has incompatible type \"Row[Any]\"; expected \"tuple[Any, ...]\""
+        },
+        {
+          "line": 891,
+          "code": "arg-type",
+          "message": "Argument 1 to \"_product\" has incompatible type \"Row[Any]\"; expected \"tuple[Any, ...]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/backup_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 206,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"object\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/cashier_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 1256,
+          "code": "arg-type",
+          "message": "Argument 1 to \"get\" of \"dict\" has incompatible type \"UUID | None\"; expected \"UUID\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/catalog_pipeline/release.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 660,
+          "code": "dict-item",
+          "message": "Dict entry 8 has incompatible type \"str\": \"dict[str, int]\"; expected \"str\": \"int\""
+        },
+        {
+          "line": 661,
+          "code": "dict-item",
+          "message": "Dict entry 9 has incompatible type \"str\": \"str\"; expected \"str\": \"int\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/catalog_service.py": {
+      "count": 5,
+      "errors": [
+        {
+          "line": 331,
+          "code": "arg-type",
+          "message": "Argument 1 to \"order_by\" of \"GenerativeSelect\" has incompatible type \"*list[object]\"; expected \"Literal[_NoArg.NO_ARG] | str | ColumnElement[Any] | _HasClauseElement[Any] | SQLCoreOperations[Any] | ExpressionElementRole[Any] | TypedColumnsClauseRole[Any] | Callable[[], ColumnElement[Any]] | LambdaElement | None\""
+        },
+        {
+          "line": 331,
+          "code": "arg-type",
+          "message": "Argument 1 to \"order_by\" of \"GenerativeSelect\" has incompatible type \"*list[object]\"; expected \"str | ColumnElement[Any] | _HasClauseElement[Any] | SQLCoreOperations[Any] | ExpressionElementRole[Any] | TypedColumnsClauseRole[Any] | Callable[[], ColumnElement[Any]] | LambdaElement\""
+        },
+        {
+          "line": 335,
+          "code": "arg-type",
+          "message": "Argument 2 to \"order_by\" of \"GenerativeSelect\" has incompatible type \"*list[object]\"; expected \"str | ColumnElement[Any] | _HasClauseElement[Any] | SQLCoreOperations[Any] | ExpressionElementRole[Any] | TypedColumnsClauseRole[Any] | Callable[[], ColumnElement[Any]] | LambdaElement\""
+        },
+        {
+          "line": 345,
+          "code": "arg-type",
+          "message": "Argument 3 to \"order_by\" of \"GenerativeSelect\" has incompatible type \"*list[object]\"; expected \"str | ColumnElement[Any] | _HasClauseElement[Any] | SQLCoreOperations[Any] | ExpressionElementRole[Any] | TypedColumnsClauseRole[Any] | Callable[[], ColumnElement[Any]] | LambdaElement\""
+        },
+        {
+          "line": 353,
+          "code": "arg-type",
+          "message": "Argument 3 to \"order_by\" of \"GenerativeSelect\" has incompatible type \"*list[object]\"; expected \"str | ColumnElement[Any] | _HasClauseElement[Any] | SQLCoreOperations[Any] | ExpressionElementRole[Any] | TypedColumnsClauseRole[Any] | Callable[[], ColumnElement[Any]] | LambdaElement\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/catalog_snapshot.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 398,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/compliance/ereceipt_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 1427,
+          "code": "assignment",
+          "message": "Incompatible types in assignment (expression has type \"object\", variable has type \"SQLCoreOperations[str | None] | str | None\")"
+        }
+      ]
+    },
+    "src/pharmaos_api/services/compliance/eta_adapter.py": {
+      "count": 14,
+      "errors": [
+        {
+          "line": 153,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 253,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 280,
+          "code": "index",
+          "message": "Unsupported target for indexed assignment (\"object\")"
+        },
+        {
+          "line": 286,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 368,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 369,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 436,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 529,
+          "code": "no-any-return",
+          "message": "Returning Any from function declared to return \"int\""
+        },
+        {
+          "line": 564,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 565,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 679,
+          "code": "return",
+          "message": "Missing return statement"
+        },
+        {
+          "line": 682,
+          "code": "return",
+          "message": "Missing return statement"
+        },
+        {
+          "line": 685,
+          "code": "return",
+          "message": "Missing return statement"
+        },
+        {
+          "line": 714,
+          "code": "return-value",
+          "message": "Incompatible return value type (got \"pharmaos_api.services.compliance.eta_http_adapter.HttpEtaAdapter\", expected \"LocalSimulatorEtaAdapter | pharmaos_api.services.compliance.eta_adapter.HttpEtaAdapter | UnconfiguredEtaAdapter\")"
+        }
+      ]
+    },
+    "src/pharmaos_api/services/compliance/eta_canonical.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 117,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        },
+        {
+          "line": 131,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"dict\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/compliance/eta_http_adapter.py": {
+      "count": 15,
+      "errors": [
+        {
+          "line": 102,
+          "code": "no-untyped-def",
+          "message": "Function is missing a type annotation for one or more parameters"
+        },
+        {
+          "line": 134,
+          "code": "union-attr",
+          "message": "Item \"None\" of \"str | None\" has no attribute \"rstrip\""
+        },
+        {
+          "line": 135,
+          "code": "union-attr",
+          "message": "Item \"None\" of \"str | None\" has no attribute \"rstrip\""
+        },
+        {
+          "line": 136,
+          "code": "union-attr",
+          "message": "Item \"None\" of \"str | None\" has no attribute \"rstrip\""
+        },
+        {
+          "line": 137,
+          "code": "arg-type",
+          "message": "Argument \"client_id\" to \"EtaCredentials\" has incompatible type \"str | None\"; expected \"str\""
+        },
+        {
+          "line": 139,
+          "code": "arg-type",
+          "message": "Argument \"pos_serial\" to \"EtaCredentials\" has incompatible type \"str | None\"; expected \"str\""
+        },
+        {
+          "line": 140,
+          "code": "arg-type",
+          "message": "Argument \"pos_os_version\" to \"EtaCredentials\" has incompatible type \"str | None\"; expected \"str\""
+        },
+        {
+          "line": 141,
+          "code": "arg-type",
+          "message": "Argument \"pos_model_framework\" to \"EtaCredentials\" has incompatible type \"str | None\"; expected \"str\""
+        },
+        {
+          "line": 182,
+          "code": "no-untyped-def",
+          "message": "Function is missing a type annotation for one or more parameters"
+        },
+        {
+          "line": 369,
+          "code": "no-any-return",
+          "message": "Returning Any from function declared to return \"dict[str, object] | None\""
+        },
+        {
+          "line": 383,
+          "code": "no-any-return",
+          "message": "Returning Any from function declared to return \"tuple[int, dict[str, str], str]\""
+        },
+        {
+          "line": 415,
+          "code": "index",
+          "message": "Value of type \"object\" is not indexable"
+        },
+        {
+          "line": 420,
+          "code": "index",
+          "message": "Value of type \"object\" is not indexable"
+        },
+        {
+          "line": 422,
+          "code": "index",
+          "message": "Value of type \"object\" is not indexable"
+        },
+        {
+          "line": 498,
+          "code": "no-untyped-def",
+          "message": "Function is missing a return type annotation"
+        }
+      ]
+    },
+    "src/pharmaos_api/services/compliance/eta_provisioning.py": {
+      "count": 3,
+      "errors": [
+        {
+          "line": 35,
+          "code": "no-untyped-def",
+          "message": "Function is missing a type annotation for one or more parameters"
+        },
+        {
+          "line": 94,
+          "code": "no-untyped-def",
+          "message": "Function is missing a type annotation for one or more parameters"
+        },
+        {
+          "line": 112,
+          "code": "no-untyped-def",
+          "message": "Function is missing a type annotation for one or more parameters"
+        }
+      ]
+    },
+    "src/pharmaos_api/services/config_service.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 106,
+          "code": "call-overload",
+          "message": "No overload variant of \"list\" matches argument type \"object\""
+        },
+        {
+          "line": 117,
+          "code": "no-any-return",
+          "message": "Returning Any from function declared to return \"list[str]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/customer_merge_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 360,
+          "code": "attr-defined",
+          "message": "\"Result[Any]\" has no attribute \"rowcount\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/customer_service.py": {
+      "count": 3,
+      "errors": [
+        {
+          "line": 321,
+          "code": "attr-defined",
+          "message": "\"object\" has no attribute \"__iter__\"; maybe \"__dir__\" or \"__str__\"? (not iterable)"
+        },
+        {
+          "line": 1148,
+          "code": "arg-type",
+          "message": "Argument 1 to \"dict\" has incompatible type \"Sequence[Row[tuple[UUID | None, datetime]]]\"; expected \"Iterable[tuple[UUID, object]]\""
+        },
+        {
+          "line": 1161,
+          "code": "attr-defined",
+          "message": "\"object\" has no attribute \"isoformat\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/cutover_import.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 296,
+          "code": "attr-defined",
+          "message": "Module \"pharmaos_api.services.pilot_import\" does not explicitly export attribute \"medication_name_key\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/ddi_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 2340,
+          "code": "arg-type",
+          "message": "Argument \"dataset_version\" to \"compute_check_hash\" has incompatible type \"str | None\"; expected \"str\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/employment_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 117,
+          "code": "call-overload",
+          "message": "No overload variant of \"reversed\" matches argument type \"object\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/gate_environment.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 136,
+          "code": "union-attr",
+          "message": "Item \"None\" of \"Path | None\" has no attribute \"parent\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/inventory_service.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 1460,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"object\""
+        },
+        {
+          "line": 3167,
+          "code": "arg-type",
+          "message": "Argument 1 to \"Decimal\" has incompatible type \"object\"; expected \"Decimal | float | str | tuple[int, Sequence[int], int]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/numbering.py": {
+      "count": 6,
+      "errors": [
+        {
+          "line": 229,
+          "code": "unused-ignore",
+          "message": "Unused \"type: ignore\" comment"
+        },
+        {
+          "line": 229,
+          "code": "no-any-return",
+          "message": "Returning Any from function declared to return \"int\""
+        },
+        {
+          "line": 229,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"object\""
+        },
+        {
+          "line": 247,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"object\""
+        },
+        {
+          "line": 286,
+          "code": "unused-ignore",
+          "message": "Unused \"type: ignore\" comment"
+        },
+        {
+          "line": 286,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"object\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/opening_balance_service.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 277,
+          "code": "arg-type",
+          "message": "Argument 1 to \"_json\" has incompatible type \"list[dict[str, str | None]]\"; expected \"list[dict[str, str]]\""
+        },
+        {
+          "line": 302,
+          "code": "arg-type",
+          "message": "Argument 1 to \"_json\" has incompatible type \"list[dict[str, str | None]]\"; expected \"list[dict[str, str]]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/operational_health.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 449,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"object\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/parked_sale_service.py": {
+      "count": 4,
+      "errors": [
+        {
+          "line": 144,
+          "code": "misc",
+          "message": "Value expression in dictionary comprehension has incompatible type \"str\"; expected type \"dict[str, str]\""
+        },
+        {
+          "line": 214,
+          "code": "arg-type",
+          "message": "Argument 3 to \"parked_json\" has incompatible type \"dict[str, dict[str, str]]\"; expected \"dict[str, str] | None\""
+        },
+        {
+          "line": 342,
+          "code": "arg-type",
+          "message": "Argument 2 to \"current_pricing\" has incompatible type \"Sequence[ParkedSale]\"; expected \"list[ParkedSale]\""
+        },
+        {
+          "line": 343,
+          "code": "arg-type",
+          "message": "Argument 3 to \"parked_json\" has incompatible type \"dict[str, dict[str, str]]\"; expected \"dict[str, str] | None\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/pilot_import.py": {
+      "count": 5,
+      "errors": [
+        {
+          "line": 388,
+          "code": "unused-ignore",
+          "message": "Unused \"type: ignore\" comment"
+        },
+        {
+          "line": 598,
+          "code": "arg-type",
+          "message": "Argument \"internal_code\" to \"_queue_duplicate_candidate\" has incompatible type \"object\"; expected \"str | None\""
+        },
+        {
+          "line": 800,
+          "code": "unused-ignore",
+          "message": "Unused \"type: ignore\" comment"
+        },
+        {
+          "line": 801,
+          "code": "unused-ignore",
+          "message": "Unused \"type: ignore\" comment"
+        },
+        {
+          "line": 802,
+          "code": "unused-ignore",
+          "message": "Unused \"type: ignore\" comment"
+        }
+      ]
+    },
+    "src/pharmaos_api/services/privacy_service.py": {
+      "count": 5,
+      "errors": [
+        {
+          "line": 257,
+          "code": "attr-defined",
+          "message": "\"Result[Any]\" has no attribute \"rowcount\""
+        },
+        {
+          "line": 273,
+          "code": "attr-defined",
+          "message": "\"Result[Any]\" has no attribute \"rowcount\""
+        },
+        {
+          "line": 744,
+          "code": "call-overload",
+          "message": "No overload variant of \"int\" matches argument type \"object\""
+        },
+        {
+          "line": 1065,
+          "code": "attr-defined",
+          "message": "\"Result[Any]\" has no attribute \"rowcount\""
+        },
+        {
+          "line": 1070,
+          "code": "attr-defined",
+          "message": "\"Result[Any]\" has no attribute \"rowcount\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/purchase_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 584,
+          "code": "arg-type",
+          "message": "Argument 1 to \"sorted\" has incompatible type \"list[str] | None\"; expected \"Iterable[str]\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/sales_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 1649,
+          "code": "arg-type",
+          "message": "Argument \"batch_id\" to \"record_dispense\" has incompatible type \"UUID | None\"; expected \"UUID\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/shortage_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 34,
+          "code": "attr-defined",
+          "message": "Module \"pharmaos_api.services.inventory_service\" does not explicitly export attribute \"LOW_STOCK_THRESHOLD_SQL\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/staff_profile_service.py": {
+      "count": 1,
+      "errors": [
+        {
+          "line": 137,
+          "code": "no-any-return",
+          "message": "Returning Any from function declared to return \"str | None\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/staff_service.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 52,
+          "code": "type-arg",
+          "message": "Missing type arguments for generic type \"list\""
+        },
+        {
+          "line": 60,
+          "code": "attr-defined",
+          "message": "\"type\" has no attribute \"branch_id\""
+        }
+      ]
+    },
+    "src/pharmaos_api/services/users_admin_service.py": {
+      "count": 2,
+      "errors": [
+        {
+          "line": 158,
+          "code": "arg-type",
+          "message": "Argument 1 to \"append\" of \"list\" has incompatible type \"ColumnElement[bool]\"; expected \"BinaryExpression[bool]\""
+        },
+        {
+          "line": 160,
+          "code": "arg-type",
+          "message": "Argument 1 to \"append\" of \"list\" has incompatible type \"ColumnElement[bool]\"; expected \"BinaryExpression[bool]\""
+        }
+      ]
+    }
+  }
+}

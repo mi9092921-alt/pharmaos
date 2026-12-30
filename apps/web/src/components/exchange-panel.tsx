@@ -331,8 +331,8 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
         <p className="text-3xl" role="img" aria-label={t('errors.E-AUTH-002')}>
           🔒
         </p>
-        <p className="text-lg font-semibold text-slate-800">{t('errors.E-AUTH-002')}</p>
-        <p className="text-sm text-slate-500">{t('require_permission.hint')}</p>
+        <p className="text-lg font-semibold text-text">{t('errors.E-AUTH-002')}</p>
+        <p className="text-sm text-muted-text">{t('require_permission.hint')}</p>
       </div>
     );
   }
@@ -349,7 +349,7 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
 
   return (
     <div className="space-y-6">
-      <p className="text-sm text-slate-600">{t('exchange.intro')}</p>
+      <p className="text-sm text-text-secondary">{t('exchange.intro')}</p>
 
       <form
         className="flex flex-wrap items-end gap-3"
@@ -380,12 +380,10 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
 
       {invoice && (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border bg-white px-3 py-2 text-sm">
-            <span className="text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-border bg-surface-elevated px-3 py-2 text-sm">
+            <span className="text-text-secondary">
               {t('returns.invoice_number')}:{' '}
-              <span className="font-mono font-semibold text-slate-800">
-                {invoice.invoice_number}
-              </span>
+              <span className="font-mono font-semibold text-text">{invoice.invoice_number}</span>
             </span>
             <Badge tone={invoice.status === 'completed' ? 'success' : 'danger'}>
               {t(`returns.status_${invoice.status}`) === `returns.status_${invoice.status}`
@@ -397,7 +395,7 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
           {invoice.status !== 'completed' ? (
             <p className="text-sm text-danger">{t('returns.not_completed')}</p>
           ) : creditSale ? (
-            <p className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+            <p className="rounded-[var(--radius-md)] border border-warning-border bg-warning-soft px-3 py-2 text-sm text-warning-text">
               {t('exchange.blocked_credit')}
             </p>
           ) : (
@@ -405,13 +403,13 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
               {/* 1) what comes back */}
               <Card>
                 <CardContent className="space-y-3 pt-6">
-                  <h2 className="text-sm font-bold text-slate-700">
+                  <h2 className="text-sm font-bold text-text-secondary">
                     {t('exchange.returns_title')}
                   </h2>
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[34rem] text-sm">
                       <thead>
-                        <tr className="border-b border-border text-xs text-slate-500">
+                        <tr className="border-b border-border text-xs text-muted-text">
                           <th className="p-2 text-start">{t('returns.medication')}</th>
                           <th className="p-2 text-start">{t('returns.sold')}</th>
                           <th className="p-2 text-start">{t('returns.returnable')}</th>
@@ -424,14 +422,16 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
                           const max = Number(line.returnable_qty);
                           return (
                             <tr key={line.invoice_item_id} className="border-b border-border/60">
-                              <td className="p-2 font-medium text-slate-800">
+                              <td className="p-2 font-medium text-text">
                                 {line.trade_name_ar ?? line.trade_name}
-                                <span className="ms-1 text-xs text-slate-400">
+                                <span className="ms-1 text-xs text-text-subtle">
                                   ({line.packaging_name_ar})
                                 </span>
                               </td>
-                              <td className="p-2 tabular-nums text-slate-600">{line.sold_qty}</td>
-                              <td className="p-2 tabular-nums text-slate-600">
+                              <td className="p-2 tabular-nums text-text-secondary">
+                                {line.sold_qty}
+                              </td>
+                              <td className="p-2 tabular-nums text-text-secondary">
                                 {line.returnable_qty}
                               </td>
                               <td className="p-2">
@@ -449,7 +449,7 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
                                   placeholder="0"
                                 />
                               </td>
-                              <td className="p-2 tabular-nums text-slate-600">
+                              <td className="p-2 tabular-nums text-text-secondary">
                                 {formatMoney(line.unit_price, currency)}
                               </td>
                             </tr>
@@ -464,7 +464,7 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
               {/* 2) what goes out instead */}
               <Card>
                 <CardContent className="space-y-3 pt-6">
-                  <h2 className="text-sm font-bold text-slate-700">
+                  <h2 className="text-sm font-bold text-text-secondary">
                     {t('exchange.replacements_title')}
                   </h2>
                   <div className="relative">
@@ -486,12 +486,12 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
                       placeholder={t('exchange.add_placeholder')}
                     />
                     {searching && (
-                      <p className="absolute mt-1 text-xs text-slate-500">{t('pos.searching')}</p>
+                      <p className="absolute mt-1 text-xs text-muted-text">{t('pos.searching')}</p>
                     )}
                     {results && (
-                      <div className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
+                      <div className="absolute z-10 mt-1 max-h-56 w-full overflow-y-auto rounded-[var(--radius-md)] border border-border bg-surface-elevated shadow-lg">
                         {results.length === 0 ? (
-                          <p className="px-3 py-2 text-sm text-slate-500">
+                          <p className="px-3 py-2 text-sm text-muted-text">
                             {t('exchange.search_empty')}
                           </p>
                         ) : (
@@ -511,14 +511,14 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
                   </div>
 
                   {lines.length === 0 ? (
-                    <p className="py-4 text-center text-sm text-slate-500">
+                    <p className="py-4 text-center text-sm text-muted-text">
                       {t('exchange.no_replacements')}
                     </p>
                   ) : (
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[34rem] text-sm">
                         <thead>
-                          <tr className="border-b border-border text-xs text-slate-500">
+                          <tr className="border-b border-border text-xs text-muted-text">
                             <th className="p-2 text-start">{t('inventory.medication')}</th>
                             <th className="p-2 text-start">{t('pos.unit')}</th>
                             <th className="p-2 text-start">{t('pos.qty')}</th>
@@ -530,7 +530,7 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
                         <tbody>
                           {lines.map((line) => (
                             <tr key={line.key} className="border-b border-border/60">
-                              <td className="p-2 font-medium text-slate-800">{line.name}</td>
+                              <td className="p-2 font-medium text-text">{line.name}</td>
                               <td className="p-2">
                                 <Select
                                   className="h-8"
@@ -552,10 +552,10 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
                                   onChange={(e) => setQty(line.key, e.target.value)}
                                 />
                               </td>
-                              <td className="p-2 tabular-nums text-slate-600">
+                              <td className="p-2 tabular-nums text-text-secondary">
                                 {formatMoney(line.unitPrice, currency)}
                               </td>
-                              <td className="p-2 tabular-nums font-semibold text-slate-800">
+                              <td className="p-2 tabular-nums font-semibold text-text">
                                 {formatMoneyHalfEven(lineTotal(line))}
                               </td>
                               <td className="p-2">
@@ -574,7 +574,7 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
                       </table>
                     </div>
                   )}
-                  <p className="text-xs text-slate-400">{t('exchange.add_hint')}</p>
+                  <p className="text-xs text-text-subtle">{t('exchange.add_hint')}</p>
                 </CardContent>
               </Card>
 
@@ -636,7 +636,7 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
                               placeholder={formatMoneyHalfEven(differenceEst)}
                             />
                             {changeEst !== null && (
-                              <p className="text-xs text-slate-600">
+                              <p className="text-xs text-text-secondary">
                                 {t('exchange.change')}:{' '}
                                 <span className="font-semibold tabular-nums">
                                   {formatMoneyHalfEven(changeEst)}
@@ -675,7 +675,7 @@ export function ExchangePanel({ branchId, currency }: { branchId: string; curren
 
                   <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
                     {!canSubmit && (
-                      <span className="me-auto text-xs text-slate-500">
+                      <span className="me-auto text-xs text-muted-text">
                         {t('exchange.need_both')}
                       </span>
                     )}
@@ -715,9 +715,9 @@ function Summary({
         highlight ? 'border-primary-500 bg-primary-50/60' : 'border-border'
       }`}
     >
-      <p className="text-[11px] text-slate-500">{label}</p>
-      <p className="tabular-nums text-lg font-bold text-slate-900">
-        {value} <span className="text-xs font-medium text-slate-500">{currency}</span>
+      <p className="text-[11px] text-muted-text">{label}</p>
+      <p className="tabular-nums text-lg font-bold text-text">
+        {value} <span className="text-xs font-medium text-muted-text">{currency}</span>
       </p>
     </div>
   );
@@ -737,36 +737,34 @@ function ExchangeResultCard({
     <Card>
       <CardContent className="space-y-4 pt-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold text-slate-900">{t('exchange.done')}</h2>
+          <h2 className="text-lg font-bold text-text">{t('exchange.done')}</h2>
           <Badge tone="success">{t(`exchange.settle_${result.settlement_method}`)}</Badge>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="rounded-[var(--radius-md)] border border-border p-3">
-            <p className="text-[11px] text-slate-500">{t('exchange.credit_note')}</p>
-            <p className="font-mono text-sm font-semibold text-slate-800">{result.return_number}</p>
-            <p className="mt-1 tabular-nums text-sm text-slate-600">
+            <p className="text-[11px] text-muted-text">{t('exchange.credit_note')}</p>
+            <p className="font-mono text-sm font-semibold text-text">{result.return_number}</p>
+            <p className="mt-1 tabular-nums text-sm text-text-secondary">
               {formatMoney(result.return_total, currency)}
             </p>
           </div>
           <div className="rounded-[var(--radius-md)] border border-border p-3">
-            <p className="text-[11px] text-slate-500">{t('exchange.new_invoice')}</p>
-            <p className="font-mono text-sm font-semibold text-slate-800">
-              {result.new_invoice_number}
-            </p>
-            <p className="mt-1 tabular-nums text-sm text-slate-600">
+            <p className="text-[11px] text-muted-text">{t('exchange.new_invoice')}</p>
+            <p className="font-mono text-sm font-semibold text-text">{result.new_invoice_number}</p>
+            <p className="mt-1 tabular-nums text-sm text-text-secondary">
               {formatMoney(result.new_total, currency)}
             </p>
           </div>
         </div>
         <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-primary-500 bg-primary-50/60 p-3">
-          <span className="text-sm text-slate-700">
+          <span className="text-sm text-text-secondary">
             {difference > 0
               ? t('exchange.difference_pay')
               : difference < 0
                 ? t('exchange.difference_back')
                 : t('exchange.difference_none')}
           </span>
-          <span className="tabular-nums text-lg font-bold text-slate-900">
+          <span className="tabular-nums text-lg font-bold text-text">
             {formatMoney(Math.abs(difference).toFixed(2), currency)}
           </span>
         </div>

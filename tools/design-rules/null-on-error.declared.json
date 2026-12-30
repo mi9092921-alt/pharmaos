@@ -1,0 +1,8 @@
+{
+  "apps/web/src/lib/command-api.ts:35": "Not an absence: this is the invoice lookup for a return, and E-VAL-001 from it means 'no such invoice' rather than 'could not find out' - the code is the answer, and null is the value the caller branches on. The throw on every other error is the part that keeps the two apart.",
+  "apps/web/src/components/counter-badge.tsx:136": "A FAILURE-ONLY SURFACE'S NULL IS ITS QUIET STATE. The component renders a role=alert paragraph naming the counters that could not be read, and returns null when every counter answered. Absence here means 'all of them were read', which is the opposite of the vanishing surface this gate is about.",
+  "apps/web/src/components/license-upload.tsx:47": "FAILURE-ONLY SURFACE, same shape. LicenseRefusal exists to show a refusal or a failure and returns null when there is neither; when there is one it renders a role=alert sentence. Its null is the no-problem case, not an unknown one.",
+  "apps/web/src/lib/below-cost.ts:69": "A CLASSIFIER, NOT A SURFACE. belowCostFromError maps an error to a refusal when the code is E-POS-002 or E-POS-003; null means 'not this error', and the caller then shows the generic sentence. Nothing is rendered or withheld by this line.",
+  "apps/web/src/lib/price-change.ts:85": "A CLASSIFIER, NOT A SURFACE, same shape as belowCostFromError: it recognises the price-change refusal codes and returns null for every other error, which the caller reports generically.",
+  "apps/web/src/lib/server-busy.ts:69": "A CLASSIFIER, NOT A SURFACE. serverBusy identifies the 503-busy case and hands back a retry-after; null means 'not busy', and the caller keeps its existing path."
+}

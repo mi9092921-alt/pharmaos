@@ -11,7 +11,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       ref={ref}
       className={cn(
         // --control-h-md (44px): matches Input and default buttons.
-        'h-[var(--control-h-md)] rounded-[var(--radius-md)] border border-border bg-white px-3 text-sm',
+        'h-[var(--control-h-md)] rounded-[var(--radius-md)] border border-border bg-surface-elevated px-3 text-sm',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
         'disabled:cursor-not-allowed disabled:opacity-60',
         className,

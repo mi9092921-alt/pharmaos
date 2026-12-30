@@ -29,8 +29,10 @@ object PharmaOsOkHttpFactory {
         tmf.init(keyStore)
         val ctx = SSLContext.getInstance("TLS")
         ctx.init(null, arrayOf<X509TrustManager>(trust), null)
-        OkHttpClientProvider.setOkHttpClientFactory { builder ->
-            builder.sslSocketFactory(ctx.socketFactory, trust)
+        OkHttpClientProvider.setOkHttpClientFactory {
+            OkHttpClientProvider.createClientBuilder(context)
+                .sslSocketFactory(ctx.socketFactory, trust)
+                .build()
         }
         installed = true
     }

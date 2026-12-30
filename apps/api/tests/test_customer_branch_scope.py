@@ -36,8 +36,8 @@ async def test_customer_detail_is_hidden_from_foreign_branch(
 async def test_customer_list_is_limited_to_member_branches(
     client, db_session: AsyncSession, customer_world: World  # type: ignore[no-untyped-def]
 ) -> None:
-    customer_a = Customer(name="A-only", phone="01000000001")
-    customer_b = Customer(name="B-only", phone="01000000002")
+    customer_a = Customer(name="A-only", phone="01099110001")
+    customer_b = Customer(name="B-only", phone="01099110002")
     db_session.add_all([customer_a, customer_b])
     await db_session.flush()
     db_session.add_all(

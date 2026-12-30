@@ -33,6 +33,7 @@ from pharmaos_api.models import (
 )
 from pharmaos_api.services import inventory_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -95,7 +96,7 @@ async def _stock_med(
         branch_id=branch_id,
         medication_id=med.id,
         batch_number=f"INV-{uuid.uuid4().hex[:8]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(tablets),
         purchase_price=purchase_price,
     )
@@ -232,7 +233,7 @@ async def test_stock_level_csv_neutralizes_formula_injection(
         branch_id=branch.id,
         medication_id=med.id,
         batch_number=f"INV-{uuid.uuid4().hex[:8]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(100),
         purchase_price=Decimal("1.00"),
     )
@@ -276,7 +277,7 @@ async def test_inventory_valuation_report_totals_and_ranking(
             branch_id=branch.id,
             medication_id=med_x,
             batch_number=f"Q-{uuid.uuid4().hex[:8]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=180),
+            expiry_date=pharmacy_today() + dt.timedelta(days=180),
             quantity=Decimal(300),
             purchase_price=Decimal("5.00"),
             status="quarantined",
@@ -319,7 +320,7 @@ async def test_movement_report_by_type_and_movers(
         cashier=actor,
     )
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await inventory_service.movement_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -344,7 +345,7 @@ async def test_movement_report_by_type_and_movers(
 async def test_movement_report_rejects_reversed_range(
     db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today()
+    today = pharmacy_today()
     with pytest.raises(ApiError):
         await inventory_service.movement_report(
             db_session, branch_id=branch.id, date_from=today, date_to=today - dt.timedelta(days=1)
@@ -439,7 +440,7 @@ async def test_inventory_valuation_and_movement_endpoints_smoke(
     assert set(val_data) >= {"items", "pagination", "totals"}
     assert val_data["totals"]["sellable_value"] == "600.00"
 
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     mv = await client.get(
         "/api/v1/reports/inventory/movement",
         params={"branch_id": str(branch.id), "date_from": today, "date_to": today},

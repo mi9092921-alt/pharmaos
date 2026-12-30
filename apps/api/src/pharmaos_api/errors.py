@@ -23,6 +23,8 @@ class ErrorCode:
     VALIDATION_FAILED = "E-VAL-001"
     UNAUTHORIZED = "E-AUTH-001"
     PERMISSION_DENIED = "E-AUTH-002"
+    CONCURRENT_MODIFICATION = "E-AUTH-006"
+    PASSWORD_CHANGE_REQUIRED = "E-AUTH-007"  # noqa: S105
     ACCOUNT_LOCKED = "E-AUTH-003"
     CSRF_FAILED = "E-AUTH-004"
     RATE_LIMITED = "E-AUTH-005"
@@ -140,6 +142,8 @@ _FALLBACK_MESSAGES: dict[str, str] = {
     ErrorCode.VALIDATION_FAILED: "Validation failed.",
     ErrorCode.UNAUTHORIZED: "Authentication required.",
     ErrorCode.PERMISSION_DENIED: "Permission denied.",
+    ErrorCode.CONCURRENT_MODIFICATION: "The access data changed. Reload and try again.",
+    ErrorCode.PASSWORD_CHANGE_REQUIRED: "You must change your password first.",
     ErrorCode.ACCOUNT_LOCKED: "Account temporarily locked after repeated failed attempts.",
     ErrorCode.CSRF_FAILED: "CSRF verification failed.",
     ErrorCode.RATE_LIMITED: "Too many requests. Try again later.",

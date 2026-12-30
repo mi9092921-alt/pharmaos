@@ -29,8 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Branch, Medication, Role, User
 from pharmaos_api.security.passwords import hash_password
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=365)).isoformat()
 
 # A key that names money on these payloads. The scan below fails if any of them
 # comes back with a number for a role that may not see cost — so a new cost field
@@ -135,8 +136,8 @@ async def _stock_payloads(
                 "/api/v1/reports/inventory/expiry-waste",
                 {
                     "branch_id": branch_id,
-                    "date_from": dt.date.today().isoformat(),
-                    "date_to": dt.date.today().isoformat(),
+                    "date_from": pharmacy_today().isoformat(),
+                    "date_to": pharmacy_today().isoformat(),
                 },
             )
         )
@@ -382,6 +383,7 @@ async def _receive_po(client: httpx.AsyncClient, csrf: str, po_id: str, item_id:
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"cost-gate-{uuid.uuid4().hex[:12]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -389,7 +391,7 @@ async def _receive_po(client: httpx.AsyncClient, csrf: str, po_id: str, item_id:
                     "expiry_date": FUTURE,
                     "quantity": "10",
                 }
-            ]
+            ],
         },
     )
 

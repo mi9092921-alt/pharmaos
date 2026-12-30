@@ -105,6 +105,9 @@ export interface SessionUser {
   username: string;
   full_name: string;
   role: string | null;
+  permissions: string[];
+  account_status?: 'pending' | 'active' | 'suspended' | 'deactivated';
+  password_change_required?: boolean;
 }
 
 export function login(username: string, password: string) {
@@ -132,6 +135,13 @@ export function getSetupStatus() {
 
 export function logout() {
   return apiFetch<{ logged_out: boolean }>('/api/v1/auth/logout', { method: 'POST' });
+}
+
+export function changePassword(currentPassword: string, newPassword: string) {
+  return apiFetch<{ changed: boolean; csrf_token: string }>('/api/v1/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
 }
 
 // ---- Device license (P4-M2 gate; M3 activation UI pending) ----
@@ -173,6 +183,10 @@ export interface ManagedUser {
   role: string | null;
   phone: string | null;
   is_active: boolean;
+  account_status: 'pending' | 'active' | 'suspended' | 'deactivated';
+  password_change_required: boolean;
+  last_login_at: string | null;
+  status_reason: string | null;
   created_at: string;
 }
 
@@ -209,6 +223,24 @@ export function setUserActive(id: string, active: boolean) {
   });
 }
 
+export function setUserStatus(
+  id: string,
+  status: 'pending' | 'active' | 'suspended' | 'deactivated',
+  reason: string,
+) {
+  return apiFetch<ManagedUser>(`/api/v1/users/${id}/status`, {
+    method: 'POST',
+    body: JSON.stringify({ status, reason }),
+  });
+}
+
+export function revokeUserSessions(id: string, reason: string) {
+  return apiFetch<{ revoked: boolean }>(`/api/v1/users/${id}/sessions/revoke`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
+}
+
 export function updateUserProfile(
   id: string,
   values: { full_name?: string; phone?: string | null; set_phone?: boolean },
@@ -230,6 +262,151 @@ export function deleteUser(id: string) {
   return apiFetch<{ deleted: boolean }>(`/api/v1/users/${id}`, {
     method: 'DELETE',
   });
+}
+
+export interface PermissionCatalogEntry {
+  code: string;
+  module: string | null;
+  resource: string | null;
+  action: string | null;
+  name_ar: string | null;
+  name_en: string | null;
+  description: string | null;
+  risk_level: string;
+  delegable: boolean;
+  requires_step_up: boolean;
+  scope: string;
+  status: string;
+}
+
+export interface EffectivePermission {
+  code: string;
+  granted: boolean;
+  source: 'role' | 'user_allow' | 'user_deny' | 'none';
+  role_granted: boolean;
+  effect: 'allow' | 'deny' | null;
+  expires_at: string | null;
+  risk_level: string;
+  requires_step_up: boolean;
+  scope: string;
+}
+
+export interface UserAccess {
+  user_id: string;
+  version: number;
+  permissions: EffectivePermission[];
+}
+
+export function listPermissionCatalog() {
+  return apiFetch<PermissionCatalogEntry[]>('/api/v1/permissions');
+}
+
+export function getUserAccess(id: string) {
+  return apiFetch<UserAccess>(`/api/v1/users/${id}/access`);
+}
+
+export function updateUserPermissionOverrides(
+  id: string,
+  input: {
+    expected_version: number;
+    reason: string;
+    changes: Array<{
+      code: string;
+      effect: 'allow' | 'deny' | 'inherit';
+      expires_at?: string | null;
+    }>;
+  },
+) {
+  return apiFetch<UserAccess>(`/api/v1/users/${id}/permission-overrides`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export interface ManagedRole {
+  id: string;
+  code: string;
+  name_ar: string;
+  description: string | null;
+  is_system: boolean;
+  user_count: number;
+  permissions: string[];
+}
+
+export function listRoles() {
+  return apiFetch<ManagedRole[]>('/api/v1/roles');
+}
+
+export function createRole(input: { code: string; name_ar: string; description?: string | null }) {
+  return apiFetch<ManagedRole>('/api/v1/roles', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateRolePermissions(id: string, permissionCodes: string[]) {
+  return apiFetch<{ id: string; code: string; permissions: string[] }>(
+    `/api/v1/roles/${id}/permissions`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ permission_codes: permissionCodes }),
+    },
+  );
+}
+
+export interface RoleChangePreview {
+  role_id: string;
+  added: string[];
+  removed: string[];
+  affected_users: number;
+}
+
+export function previewRolePermissions(id: string, permissionCodes: string[]) {
+  return apiFetch<RoleChangePreview>(`/api/v1/roles/${id}/permissions/preview`, {
+    method: 'POST',
+    body: JSON.stringify({ permission_codes: permissionCodes }),
+  });
+}
+
+export function cloneRole(input: {
+  source_role_id: string;
+  code: string;
+  name_ar: string;
+  description?: string | null;
+}) {
+  return apiFetch<ManagedRole>('/api/v1/roles/clone', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteRole(id: string) {
+  return apiFetch<{ deleted: boolean }>(`/api/v1/roles/${id}`, { method: 'DELETE' });
+}
+
+export interface RoleComparison {
+  roles: Array<{ id: string; code: string; name_ar: string }>;
+  permissions: Array<{ code: string; grants: Record<string, boolean> }>;
+}
+
+export function compareRoles(ids: string[]) {
+  const query = ids.map((id) => `role_ids=${encodeURIComponent(id)}`).join('&');
+  return apiFetch<RoleComparison>(`/api/v1/roles/compare?${query}`);
+}
+
+export interface AccessAuditEvent {
+  id: string;
+  action: string;
+  actor_user_id: string | null;
+  actor_username: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export function listAccessAuditEvents(limit = 100) {
+  return apiFetch<AccessAuditEvent[]>(`/api/v1/audit/access-events?limit=${limit}`);
 }
 
 // ---- Branch & settings (P1-M4) ----
@@ -1412,10 +1589,14 @@ export function purchaseOrderAction(id: string, action: 'submit' | 'approve' | '
   return apiFetch<PurchaseOrder>(`/api/v1/purchases/orders/${id}/${action}`, { method: 'POST' });
 }
 
-export function receivePurchaseOrder(id: string, receipts: NewReceiptLine[]) {
+export function receivePurchaseOrder(
+  id: string,
+  receipts: NewReceiptLine[],
+  idempotencyKey: string,
+) {
   return apiFetch<PurchaseOrder>(`/api/v1/purchases/orders/${id}/receive`, {
     method: 'POST',
-    body: JSON.stringify({ receipts }),
+    body: JSON.stringify({ receipts, idempotency_key: idempotencyKey }),
   });
 }
 

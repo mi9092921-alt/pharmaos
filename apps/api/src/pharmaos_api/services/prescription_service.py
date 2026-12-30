@@ -11,7 +11,7 @@ the items whenever a sale dispenses against one (see recompute_status).
 import datetime as dt
 import logging
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import func, select
@@ -173,7 +173,7 @@ async def create_prescription(
                 ErrorCode.VALIDATION_FAILED, 422, message="Packaging does not match medication."
             )
         factor = await _smallest_unit_factor(session, entry.medication_id, packaging.level)
-        smallest = (entry.quantity * factor).quantize(Decimal("0.001"))
+        smallest = (entry.quantity * factor).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
         session.add(
             PrescriptionItem(
                 branch_id=branch_id,

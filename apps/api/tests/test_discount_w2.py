@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Branch, Invoice
 from pharmaos_api.services import cashier_service, discount_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_pos_api import _login, _seed_role_user
 from tests.test_receivables_w2 import (  # noqa: F401  (fixtures + helpers)
     Env,
@@ -299,7 +300,7 @@ async def test_a_return_refunds_pro_rata_of_the_discounted_price(
     # float 100 + 54.00 sale − 27.00 refund (half of what was actually paid).
     summary = await cashier_service.session_summary(db_session, env.drawer)
     assert summary["expected_cash"] == "127.00"
-    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=pharmacy_today())
     assert report["total_sales"] == "54.00"
 
 

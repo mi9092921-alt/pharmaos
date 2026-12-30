@@ -35,7 +35,7 @@ import datetime as dt
 import io
 import uuid
 from collections.abc import Sequence
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import cast
 
 from sqlalchemy import text
@@ -92,11 +92,11 @@ def _bucket_date(column: str, gran: str) -> str:
 
 
 def _q2(value: object) -> Decimal:
-    return Decimal(str(value)).quantize(Decimal("0.01"))
+    return Decimal(str(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _q3(value: object) -> Decimal:
-    return Decimal(str(value)).quantize(Decimal("0.001"))
+    return Decimal(str(value)).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
 
 
 def _validate(date_from: dt.date, date_to: dt.date, granularity: str) -> str:

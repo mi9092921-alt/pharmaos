@@ -109,8 +109,8 @@ export const DateInput = React.forwardRef<HTMLInputElement, DateInputProps>(
         className={cn(
           'bidi-date-input',
           // --control-h-md (44px): matches Input and default buttons.
-          'flex h-[var(--control-h-md)] w-full rounded-[var(--radius-md)] border border-border bg-white px-3 text-sm',
-          'placeholder:text-slate-400',
+          'flex h-[var(--control-h-md)] w-full rounded-[var(--radius-md)] border border-border bg-surface-elevated px-3 text-sm',
+          'placeholder:text-text-subtle',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500',
           'disabled:cursor-not-allowed disabled:opacity-60',
           // Dates are numeric — tabular figures keep segments aligned.

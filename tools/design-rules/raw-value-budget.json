@@ -1,0 +1,19 @@
+{
+  "apps/web/src/app/(app)/cashier/page.tsx": 1,
+  "apps/web/src/app/(app)/design/page.tsx": 1,
+  "apps/web/src/app/(app)/design/stage-view.tsx": 1,
+  "apps/web/src/app/(app)/page.tsx": 3,
+  "apps/web/src/app/(app)/pos/page.tsx": 6,
+  "apps/web/src/app/(app)/returns/page.tsx": 1,
+  "apps/web/src/app/(app)/settings/branches/page.tsx": 1,
+  "apps/web/src/components/catalog-grid.tsx": 3,
+  "apps/web/src/components/counter-badge.tsx": 1,
+  "apps/web/src/components/exchange-panel.tsx": 2,
+  "apps/web/src/components/parked-sales.tsx": 1,
+  "apps/web/src/components/prescription-print-sheet.tsx": 12,
+  "apps/web/src/components/till-z-report.tsx": 1,
+  "apps/web/src/components/top-menus.tsx": 1,
+  "apps/web/src/components/totp-card.tsx": 1,
+  "packages/ui/src/drawer.tsx": 1,
+  "packages/ui/src/popover.tsx": 2
+}

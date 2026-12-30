@@ -1,0 +1,4 @@
+{
+  "note": "KNOWN REDS, ONE ENTRY, AND IT MAY ONLY SHRINK. Keyed by file:line on purpose: a line key goes STALE the moment an edit moves the cell, and a baseline that survives edits silently is a baseline that becomes permanent. An entry that stops firing prints STALE and fails the run, so removing the fix without removing the entry is caught too.",
+  "known": []
+}

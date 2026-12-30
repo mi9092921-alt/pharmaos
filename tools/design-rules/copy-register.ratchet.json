@@ -1,0 +1,17 @@
+{
+  "note": "Colloquial strings recorded 2026-12-22, to be converted as their screens come under review. A key not in this file that is colloquial fails; a recorded key whose text changed fails, because the text is the fingerprint of what was accepted.",
+  "count": 11,
+  "strings": {
+    "account.totp.hint": "حساب المالك هو اللي بيقدر يعمل مستخدمين ويغيّر الأسعار ويسترجع نسخة احتياطية، فمحتاج خطوة زيادة غير كلمة السر. الكود بيتولد في تطبيق مصادقة على موبايلك.",
+    "inventory.public_price_hint": "لو الفاتورة فيها السعر المعتمد، اكتبه هنا. بيتسجّل شاهد تاني على السعر، ومش إجباري.",
+    "inventory.price_check_above_note": "البيع أعلى من السعر المعتمد مخالفة، مش مجرد تحذير. راجع السعر قبل البيع.",
+    "inventory.price_check_contradicts": "السعر اللي على الفاتورة يخالف السعر المعتمد المسجّل. الاتنين محفوظين، ومفيش حاجة اتغيرت.",
+    "inventory.price_check_confirmed": "الفاتورة تؤكد السعر المعتمد، فبقى له شاهد تاني.",
+    "returns.condition_sound_effect": "يرجع للمخزون ويتباع تاني",
+    "returns.condition_damaged_effect": "مش يرجع للرف تاني. الفلوس ترجع برضه",
+    "cashier.till_z_unattributed": "فيه {n} على الفرع مش مرتبطة بنقطة بيع، ومش بتتحسب هنا",
+    "cashier.till_z_no_tills": "مفيش نقاط بيع مسجّلة على الفرع ده لسه",
+    "cashier.no_session": "مفيش وردية مفتوحة. افتح وردية عشان تبدأ",
+    "cashier.empty_day": "مفيش ورديات النهارده"
+  }
+}

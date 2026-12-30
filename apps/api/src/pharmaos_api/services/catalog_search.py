@@ -16,8 +16,9 @@ The layers, in rank order:
   3. substring  search_squash LIKE '%query%'  (GIN trigram) and the Latin trade
                 name, which the fold never rewrites (GIN trigram on lower())
   4. similar    trigram similarity >= the operator's default threshold
-  5. typo       levenshtein_less_equal <= 2, bounded by the trigram index so the
-                edit-distance function only runs on plausible candidates
+  5. typo       levenshtein_less_equal <= 2, bounded by the trigram index for
+                Latin names and by an indexed Arabic prefix/length window for
+                Arabic names (pg_trgm does not tokenize Arabic letters)
 
 Every layer after the first two runs the digit guard from arabic_search: a digit
 run in the query must appear as a whole run in the candidate, so a search for
@@ -156,8 +157,15 @@ WITH candidates AS (
     FROM medications m
     WHERE NOT m.is_deleted
       AND (NOT :active_only OR m.is_active)
-      AND (m.name_ar_squash % :sq
-           OR lower(m.trade_name) % lower(:q))
+      AND (
+          (m.name_ar_squash % :sq OR lower(m.trade_name) % lower(:q))
+          OR (
+              :arabic_query
+              AND m.name_ar_squash LIKE :typo_prefix
+              AND abs(length(m.name_ar_squash) - length(:sq)) <= :maxd
+          )
+      )
+    ORDER BY abs(length(m.name_ar_squash) - length(:sq)), m.name_ar_squash, m.trade_name
     LIMIT :cand
 )
 SELECT id, name_ar, trade_name
@@ -218,6 +226,11 @@ async def search_medication_ids(
         "q": folded,
         "sq": squashed,
         "active_only": active_only,
+        # pg_trgm treats Arabic words as having no usable trigrams. The typo
+        # layer therefore uses the first three folded characters plus a length
+        # window to keep the Levenshtein candidate set index-backed.
+        "arabic_query": any("\u0600" <= char <= "\u06ff" for char in folded),
+        "typo_prefix": f"{squashed[:3]}%",
     }
     maxd = 1 if len(squashed) <= _TYPO_SHORT else 2
     seen: set[uuid.UUID] = set()

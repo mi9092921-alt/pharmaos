@@ -18,7 +18,7 @@ import io
 import re
 import uuid
 from collections.abc import Collection
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, cast
 
 from sqlalchemy import bindparam, func, select, text
@@ -60,7 +60,7 @@ def _require_stored_precision(value: Decimal, quant: Decimal, label: str) -> Non
     so an operator who types 0.0004 gets a successful response for an operation
     that stored 0.000. Reject it at the boundary instead of rounding it away.
     """
-    if value != value.quantize(quant):
+    if value != value.quantize(quant, rounding=ROUND_HALF_UP):
         # Decimal.exponent is an int for every finite value; the type also allows
         # the special-form strings, which a quantize() argument never is.
         exp = quant.as_tuple().exponent
@@ -377,8 +377,10 @@ async def receive_stock(
         # 1.0004 box would otherwise become 1.000 smallest units with no complaint.
         _require_stored_precision(quantity, _QTY, "Quantity")
         _require_stored_precision(purchase_price, PURCHASE_PRICE_QUANT, "Purchase price")
-        quantity = (quantity * factor).quantize(_QTY)
-        purchase_price = (purchase_price / factor).quantize(PURCHASE_PRICE_QUANT)
+        quantity = (quantity * factor).quantize(_QTY, rounding=ROUND_HALF_UP)
+        purchase_price = (purchase_price / factor).quantize(
+            PURCHASE_PRICE_QUANT, rounding=ROUND_HALF_UP
+        )
     batch = await receive_batch(
         session,
         actor=actor,
@@ -435,7 +437,9 @@ async def update_batch_purchase_price(
     if packaging_id is not None:
         _, factor = await _resolve_packaging(session, batch.medication_id, packaging_id)
         _require_stored_precision(purchase_price, PURCHASE_PRICE_QUANT, "Purchase price")
-        purchase_price = (purchase_price / factor).quantize(PURCHASE_PRICE_QUANT)
+        purchase_price = (purchase_price / factor).quantize(
+            PURCHASE_PRICE_QUANT, rounding=ROUND_HALF_UP
+        )
     _require_stored_precision(purchase_price, PURCHASE_PRICE_QUANT, "Purchase price")
     if purchase_price == batch.purchase_price:
         return batch
@@ -1384,7 +1388,9 @@ async def expiry_alerts(session: AsyncSession, *, branch_id: uuid.UUID) -> dict[
     for r in rows:
         days_left = (r.expiry_date - today).days
         quantity = Decimal(r.quantity)
-        value = (quantity * Decimal(r.purchase_price)).quantize(Decimal("0.01"))
+        value = (quantity * Decimal(r.purchase_price)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         grouped[_bucket_for(days_left)].append(
             {
                 "batch_id": str(r.id),
@@ -1457,7 +1463,7 @@ async def batch_status_report(session: AsyncSession, *, branch_id: uuid.UUID) ->
     locked_value = Decimal(0)
     for status in _REPORT_STATUSES:
         count, quantity, value = agg.get(status, (0, Decimal(0), Decimal(0)))
-        value = value.quantize(Decimal("0.01"))
+        value = value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         by_status[status] = {
             "count": count,
             "total_quantity": str(quantity),
@@ -1467,7 +1473,9 @@ async def batch_status_report(session: AsyncSession, *, branch_id: uuid.UUID) ->
         total_value += value
         if status in _LOCKED_STATUSES:
             locked_value += value
-    sellable_value = agg.get("active", (0, Decimal(0), Decimal(0)))[2].quantize(Decimal("0.01"))
+    sellable_value = agg.get("active", (0, Decimal(0), Decimal(0)))[2].quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
 
     return {
         "branch_id": str(branch_id),
@@ -1675,8 +1683,8 @@ async def inventory_valuation_report(
             "medication_id": str(r.medication_id),
             "trade_name": r.trade_name,
             "trade_name_ar": r.trade_name_ar,
-            "quantity": str(Decimal(r.qty).quantize(Decimal("0.001"))),
-            "value": str(Decimal(r.value).quantize(Decimal("0.01"))),
+            "quantity": str(Decimal(r.qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
+            "value": str(Decimal(r.value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
         }
         for r in rows
     ]
@@ -1734,7 +1742,9 @@ async def movement_report(
     for r in type_rows:
         by_type[r.movement_type] = {
             "count": int(r.n),
-            "net_quantity": str(Decimal(r.net_qty).quantize(Decimal("0.001"))),
+            "net_quantity": str(
+                Decimal(r.net_qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            ),
         }
     total_movements = sum(int(r.n) for r in type_rows)
 
@@ -1758,7 +1768,7 @@ async def movement_report(
             "medication_id": str(r.medication_id),
             "trade_name": r.trade_name,
             "trade_name_ar": r.trade_name_ar,
-            "qty_sold": str(Decimal(r.qty_sold).quantize(Decimal("0.001"))),
+            "qty_sold": str(Decimal(r.qty_sold).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
         }
         for r in fast_rows
     ]
@@ -1790,7 +1800,7 @@ async def movement_report(
             "trade_name": r.trade_name,
             "trade_name_ar": r.trade_name_ar,
             "cached_quantity": str(r.cached_quantity),
-            "qty_sold": str(Decimal(r.qty_sold).quantize(Decimal("0.001"))),
+            "qty_sold": str(Decimal(r.qty_sold).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
         }
         for r in slow_rows
     ]
@@ -1908,8 +1918,8 @@ async def expiry_waste_report(
         trend[int(r.week_idx)] = {
             "week": int(r.week_idx),
             "count": int(r.n),
-            "quantity": str(Decimal(r.qty).quantize(Decimal("0.001"))),
-            "value": str(Decimal(r.value).quantize(Decimal("0.01"))),
+            "quantity": str(Decimal(r.qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
+            "value": str(Decimal(r.value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
         }
 
     return {
@@ -1921,8 +1931,12 @@ async def expiry_waste_report(
         "locked_value": status_report["locked_value"],
         "waste_swept": {
             "count": int(waste_row.n),
-            "quantity": str(Decimal(waste_row.qty).quantize(Decimal("0.001"))),
-            "value": str(Decimal(waste_row.value).quantize(Decimal("0.01"))),
+            "quantity": str(
+                Decimal(waste_row.qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            ),
+            "value": str(
+                Decimal(waste_row.value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            ),
         },
         "trend": trend,
     }

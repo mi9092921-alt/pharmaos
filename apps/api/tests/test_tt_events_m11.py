@@ -28,8 +28,9 @@ from pharmaos_api.security.passwords import hash_password
 from pharmaos_api.services import inventory_service, sales_service
 from pharmaos_api.services.compliance import eda_tt_adapter, tt_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = dt.date.today() + dt.timedelta(days=400)
+FUTURE = pharmacy_today() + dt.timedelta(days=400)
 
 
 @pytest.fixture

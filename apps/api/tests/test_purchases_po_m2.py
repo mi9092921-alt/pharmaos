@@ -16,8 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Branch, Medication, MedicationPackaging, Role, User
 from pharmaos_api.security.passwords import hash_password
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=365)).isoformat()
 
 
 async def _seed_user(db_session: AsyncSession, role_code: str) -> str:
@@ -247,6 +248,7 @@ async def test_full_lifecycle_receive_updates_inventory(admin, branch, db_sessio
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"life-40-{uuid.uuid4().hex[:10]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -254,7 +256,7 @@ async def test_full_lifecycle_receive_updates_inventory(admin, branch, db_sessio
                     "expiry_date": FUTURE,
                     "quantity": "40",
                 }
-            ]
+            ],
         },
     )
     assert r.status_code == 200, r.text
@@ -270,6 +272,7 @@ async def test_full_lifecycle_receive_updates_inventory(admin, branch, db_sessio
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"life-60-{uuid.uuid4().hex[:10]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -277,7 +280,7 @@ async def test_full_lifecycle_receive_updates_inventory(admin, branch, db_sessio
                     "expiry_date": FUTURE,
                     "quantity": "60",
                 }
-            ]
+            ],
         },
     )
     assert r2.json()["data"]["status"] == "received"
@@ -323,6 +326,7 @@ async def test_receive_converts_packaging_level_to_smallest_units(
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"pkg-1-{uuid.uuid4().hex[:10]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -330,7 +334,7 @@ async def test_receive_converts_packaging_level_to_smallest_units(
                     "expiry_date": FUTURE,
                     "quantity": "1",
                 }
-            ]
+            ],
         },
     )
     assert r.status_code == 200, r.text
@@ -355,6 +359,7 @@ async def test_receive_converts_packaging_level_to_smallest_units(
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"pkg-2-{uuid.uuid4().hex[:10]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -362,7 +367,7 @@ async def test_receive_converts_packaging_level_to_smallest_units(
                     "expiry_date": FUTURE,
                     "quantity": "1",
                 }
-            ]
+            ],
         },
     )
     assert r2.json()["data"]["status"] == "received"
@@ -440,6 +445,7 @@ async def test_partially_received_po_can_be_cancelled(admin, branch, db_session:
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"life-40-{uuid.uuid4().hex[:10]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -447,7 +453,7 @@ async def test_partially_received_po_can_be_cancelled(admin, branch, db_session:
                     "expiry_date": FUTURE,
                     "quantity": "40",
                 }
-            ]
+            ],
         },
     )
     assert r.json()["data"]["status"] == "partially_received"
@@ -488,6 +494,7 @@ async def test_invalid_transitions(admin, branch, db_session: AsyncSession):  # 
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"inv-draft-{uuid.uuid4().hex[:10]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -495,7 +502,7 @@ async def test_invalid_transitions(admin, branch, db_session: AsyncSession):  # 
                     "expiry_date": FUTURE,
                     "quantity": "1",
                 }
-            ]
+            ],
         },
     )
     assert rec.status_code == 422
@@ -574,6 +581,7 @@ async def test_permission_tiers(client, branch, db_session: AsyncSession):  # ty
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": ph_csrf},
         json={
+            "idempotency_key": f"perm-ph-{uuid.uuid4().hex[:10]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -581,7 +589,7 @@ async def test_permission_tiers(client, branch, db_session: AsyncSession):  # ty
                     "expiry_date": FUTURE,
                     "quantity": "10",
                 }
-            ]
+            ],
         },
     )
     assert rec.status_code == 200, rec.text
@@ -624,6 +632,7 @@ async def _approved_po(client, csrf, branch, db_session, *, qty="20", cost="12.0
 
 def _receipt(item_id, batch, qty, key=None):  # type: ignore[no-untyped-def]
     body = {
+        "idempotency_key": key if key is not None else f"po-rcv-{uuid.uuid4().hex[:12]}",
         "receipts": [
             {
                 "purchase_item_id": item_id,
@@ -631,10 +640,8 @@ def _receipt(item_id, batch, qty, key=None):  # type: ignore[no-untyped-def]
                 "expiry_date": FUTURE,
                 "quantity": qty,
             }
-        ]
+        ],
     }
-    if key is not None:
-        body["idempotency_key"] = key
     return body
 
 
@@ -685,6 +692,175 @@ async def test_a_repeated_receipt_with_the_same_key_receives_once(admin, branch,
     )
     assert second.status_code == 200, second.text
     assert second.json()["data"]["items"][0]["qty_received"] == "10.000"
+
+    movements = (
+        await db_session.execute(
+            text(
+                "SELECT COALESCE(SUM(quantity_delta), 0) FROM stock_movements "
+                "WHERE reference_type = 'purchase_order' AND reference_id = CAST(:p AS uuid) "
+                "AND movement_type = 'purchase_in'"
+            ).bindparams(p=po_id)
+        )
+    ).scalar_one()
+    assert Decimal(str(movements)) == Decimal("10")
+
+
+async def test_receive_requires_idempotency_key(admin, branch, db_session):  # type: ignore[no-untyped-def]
+    """F-BIZ-002: receiving without idempotency_key must be rejected with 422."""
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session)
+    r = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json={
+            "receipts": [
+                {
+                    "purchase_item_id": item_id,
+                    "batch_number": "BATCH-NOKEY",
+                    "expiry_date": FUTURE,
+                    "quantity": "5",
+                }
+            ]
+        },
+    )
+    assert r.status_code == 422, r.text
+
+
+async def test_reusing_idempotency_key_with_different_payload_conflicts(admin, branch, db_session):  # type: ignore[no-untyped-def]
+    """F-BIZ-002: reusing a key with a different receipt payload must return 409."""
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session)
+    key = f"conflict-{uuid.uuid4().hex[:8]}"
+
+    first = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=_receipt(item_id, "BATCH-C1", "5", key=key),
+    )
+    assert first.status_code == 200, first.text
+
+    second = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=_receipt(item_id, "BATCH-C2", "8", key=key),
+    )
+    assert second.status_code == 409, second.text
+    assert second.json()["error"]["code"] == "E-SYN-001"
+
+    detail = await client.get(f"/api/v1/purchases/orders/{po_id}")
+    assert detail.json()["data"]["items"][0]["qty_received"] == "5.000"
+
+
+async def test_a_key_with_no_recorded_payload_is_not_reported_as_success(admin, branch, db_session):  # type: ignore[no-untyped-def]
+    """Keys written before payload_hash existed cannot be proven to be resends."""
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session)
+    key = f"legacy-{uuid.uuid4().hex[:8]}"
+    await db_session.execute(
+        text(
+            "INSERT INTO purchase_receipt_keys (purchase_order_id, key) "
+            "VALUES (CAST(:p AS uuid), :k)"
+        ).bindparams(p=po_id, k=key)
+    )
+    await db_session.commit()
+
+    r = await client.post(
+        f"/api/v1/purchases/orders/{po_id}/receive",
+        headers={"X-CSRF-Token": csrf},
+        json=_receipt(item_id, "BATCH-L", "5", key=key),
+    )
+    assert r.status_code == 409, r.text
+
+
+async def test_concurrent_receives_serialize_and_never_exceed_ordered(
+    admin, branch, db_session: AsyncSession
+):  # type: ignore[no-untyped-def]
+    """F-BIZ-002: concurrent receives with same key or different keys must not
+    inflate stock or push qty_received past qty_ordered."""
+    import asyncio
+    from datetime import date
+
+    from pharmaos_api.db import get_session_factory
+    from pharmaos_api.models import PurchaseOrder, User
+    from pharmaos_api.services import purchase_service as posvc
+
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session, qty="20")
+    actor = (
+        await db_session.execute(select(User).where(User.is_deleted.is_(False)).limit(1))
+    ).scalar_one()
+
+    async def _run_receive(batch: str, qty: str, key: str) -> str:
+        async with get_session_factory()() as sess:
+            po = (
+                await sess.execute(
+                    select(PurchaseOrder).where(PurchaseOrder.id == uuid.UUID(po_id))
+                )
+            ).scalar_one()
+            try:
+                await posvc.receive(
+                    sess,
+                    actor=actor,
+                    po=po,
+                    receipts=[
+                        posvc.ReceiptLineIn(
+                            purchase_item_id=uuid.UUID(item_id),
+                            batch_number=batch,
+                            expiry_date=date.fromisoformat(FUTURE),
+                            quantity=Decimal(qty),
+                        )
+                    ],
+                    idempotency_key=key,
+                )
+                return "ok"
+            except Exception as exc:  # noqa: BLE001
+                return getattr(exc, "code", type(exc).__name__)
+
+    # Case 1: two concurrent receives with the SAME key for qty 10.
+    same_key = f"conc-same-{uuid.uuid4().hex[:8]}"
+    res_same = await asyncio.gather(
+        _run_receive("CONC-S", "10", same_key),
+        _run_receive("CONC-S", "10", same_key),
+    )
+    assert res_same == ["ok", "ok"], res_same
+
+    # Case 2: two concurrent receives with DIFFERENT keys for qty 10 each (only 10 left).
+    res_diff = await asyncio.gather(
+        _run_receive("CONC-D1", "10", f"conc-d1-{uuid.uuid4().hex[:8]}"),
+        _run_receive("CONC-D2", "10", f"conc-d2-{uuid.uuid4().hex[:8]}"),
+    )
+    assert sorted(res_diff) == ["E-VAL-001", "ok"], res_diff
+
+    detail = await client.get(f"/api/v1/purchases/orders/{po_id}")
+    assert detail.json()["data"]["items"][0]["qty_received"] == "20.000"
+    assert detail.json()["data"]["status"] == "received"
+
+    movements = (
+        await db_session.execute(
+            text(
+                "SELECT COALESCE(SUM(quantity_delta), 0) FROM stock_movements "
+                "WHERE reference_type = 'purchase_order' AND reference_id = CAST(:p AS uuid) "
+                "AND movement_type = 'purchase_in'"
+            ).bindparams(p=po_id)
+        )
+    ).scalar_one()
+    assert Decimal(str(movements)) == Decimal("20")
+
+
+async def test_db_check_rejects_qty_received_over_ordered(admin, branch, db_session: AsyncSession):  # type: ignore[no-untyped-def]
+    """F-BIZ-002: DB CHECK constraint blocks qty_received > qty_ordered directly."""
+    from sqlalchemy.exc import IntegrityError
+
+    client, csrf = admin
+    po_id, item_id = await _approved_po(client, csrf, branch, db_session, qty="10")
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            await db_session.execute(
+                text(
+                    "UPDATE purchase_items SET qty_received = 11 WHERE id = CAST(:i AS uuid)"
+                ).bindparams(i=item_id)
+            )
+            await db_session.flush()
 
 
 async def test_the_po_lifecycle_leaves_audit_rows(admin, branch, db_session):  # type: ignore[no-untyped-def]

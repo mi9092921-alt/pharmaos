@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Branch
 from pharmaos_api.services import cashier_service, expense_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_exchange_w2 import _item_id
 from tests.test_pos_api import _login, _seed_role_user
 from tests.test_receivables_w2 import Env, _env, _post, _sale, actor, branch
@@ -185,7 +186,7 @@ async def test_z_report_shows_the_days_drawer_movements(
     await _move(client, env, "in", "40.00", "owner_deposit")
     await _move(client, env, "in", "10.00", "float_topup")
     await _move(client, env, "out", "25.00", "safe_drop")
-    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=pharmacy_today())
     assert report["drawer_cash_in"] == {"count": 2, "total": "50.00"}
     assert report["drawer_cash_out"] == {"count": 1, "total": "25.00"}
 
@@ -306,7 +307,7 @@ async def test_cash_expense_racing_a_payout_cannot_overdraw_the_drawer(
                 "branch_id": str(branch.id),
                 "expense_category_id": str(category.id),
                 "amount": "100.00",
-                "expense_date": dt.date.today().isoformat(),
+                "expense_date": pharmacy_today().isoformat(),
                 "description": "drawer race",
                 "payment_method": "cash",
             },

@@ -24,8 +24,9 @@ from pharmaos_api.errors import ApiError
 from pharmaos_api.models import Branch, Medication, Role, User
 from pharmaos_api.security.passwords import hash_password
 from pharmaos_api.services.inventory_service import normalize_shelf_location
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=365)).isoformat()
 SETTINGS = "/api/v1/inventory/settings"
 
 

@@ -61,7 +61,7 @@ export function QueryState({
   if (isEmpty) {
     return (
       <div className="space-y-3 py-10 text-center">
-        <p className="text-sm text-slate-500">{emptyText}</p>
+        <p className="text-sm text-muted-text">{emptyText}</p>
         {emptyAction}
       </div>
     );

@@ -1,0 +1,9 @@
+{
+  "measured_at": "2026-12-19",
+  "command": "eslint --format json --rule '{\"@typescript-eslint/no-use-before-define\":[\"error\",{\"functions\":false,\"classes\":false,\"variables\":true,\"allowNamedExports\":false}]}' apps/web/src",
+  "scope": "apps/web/src/**/*.{ts,tsx}",
+  "rule": "@typescript-eslint/no-use-before-define",
+  "why": "Each entry was a const read before its declaration line inside a callback - a temporal dead zone error TypeScript cannot see. The list may only fall: fix one and delete its line in the same commit. It is empty as of 22 Dec 2026: all four recorded reads were fixed and the gate reported them as FIXED with no hit left, so the record was the only thing still red.",
+  "total": 0,
+  "entries": []
+}

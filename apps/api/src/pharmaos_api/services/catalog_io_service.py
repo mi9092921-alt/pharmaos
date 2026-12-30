@@ -46,7 +46,7 @@ import datetime as dt
 import io
 import uuid
 from collections.abc import Sequence
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, cast
 
 from sqlalchemy import and_, insert, select, text
@@ -434,7 +434,7 @@ def _parse_stock_threshold(raw: str) -> Decimal | None:
         return None
     if not value.is_finite() or value < 0 or value > MAX_IMPORT_STOCK_LEVEL:
         return None
-    qty = value.quantize(_QTY_3)
+    qty = value.quantize(_QTY_3, rounding=ROUND_HALF_UP)
     return qty if qty == value else None
 
 
@@ -450,7 +450,7 @@ def _parse_price(raw: str, *, places: int = 2) -> Decimal | None:
     if not value.is_finite() or value < 0 or value > MAX_IMPORT_PRICE:
         return None
     quant = _PRICE_4 if places == 4 else _PRICE_2
-    price = value.quantize(quant)
+    price = value.quantize(quant, rounding=ROUND_HALF_UP)
     return price if price == value else None
 
 
@@ -745,7 +745,7 @@ async def import_catalog(
         qty_raw = (raw.get("quantity") or "").strip()
         if qty_raw:
             try:
-                quantity = Decimal(qty_raw).quantize(_QTY_3)
+                quantity = Decimal(qty_raw).quantize(_QTY_3, rounding=ROUND_HALF_UP)
             except InvalidOperation:
                 quantity = Decimal("-1")
             if quantity <= 0:

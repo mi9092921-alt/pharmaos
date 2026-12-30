@@ -13,6 +13,7 @@ write down, and what to do if it fails.
 | Every route reachable   | `pytest tests/test_mobile_screen_coverage.py` | every client call is used by a screen, every screen is in the stack                               |
 | Error codes handled     | `pytest tests/test_mobile_error_map.py`       | each `E-MOB-*` in the server registry has a phone behaviour, and every Arabic string key resolves |
 | Types                   | `cd apps/mobile && npx tsc --noEmit`          | the app compiles against the server's response shapes                                             |
+| Unit tests              | `cd apps/mobile && pnpm test`                 | error registry, i18n coverage, pairing client, HTTP client, and session/cache wipe invariants     |
 | PKI                     | `pytest tests/test_pki_service.py`            | root/leaf issuance, SAN/EKU, lifetimes, Caddyfile contents                                        |
 
 Those cover logic and contracts. They do **not** cover anything that needs a real Android
@@ -27,12 +28,12 @@ proves, how long it takes and whether it is safe on the live install. This file 
 of the device gates; the two lists are meant to be read together and are not two copies of the
 same work.
 
-| Gate  | Script                     | Safe on the live install?                                                            |
-| ----- | -------------------------- | ------------------------------------------------------------------------------------ |
-| G1d-1 | `Verify-RotationTask.ps1`  | yes, read-only                                                                       |
-| G2    | `Verify-Caddy.ps1`         | yes, read-only probes                                                                |
-| G1b   | `Verify-RotationCycle.ps1` | no — scratch install only, refuses otherwise and restores the certificate on failure |
-| G11   | `Verify-Firewall.ps1`      | not written yet                                                                      |
+| Gate  | Script                     | Safe on the live install?                                                                  |
+| ----- | -------------------------- | ------------------------------------------------------------------------------------------ |
+| G1d-1 | `Verify-RotationTask.ps1`  | yes, read-only                                                                             |
+| G2    | `Verify-Caddy.ps1`         | yes, read-only probes                                                                      |
+| G1b   | `Verify-RotationCycle.ps1` | no — scratch install only, refuses otherwise and restores the certificate on failure       |
+| G11   | `Verify-Firewall.ps1`      | yes, read-only on live install (upgrade/uninstall/multi-NIC halves need a scratch install) |
 
 ## Before you start
 

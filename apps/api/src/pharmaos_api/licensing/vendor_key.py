@@ -19,12 +19,12 @@ from pharmaos_api.licensing.errors import LicensingError
 logger = logging.getLogger(__name__)
 
 VENDOR_LICENSE_PUBLIC_KEY_PEM: str | None = """-----BEGIN PUBLIC KEY-----
-MCowBQYDK2VwAyEAPgDB0/q3SNz5vwQz1Ca1byoPifzIDh+4J99bKlmeUpo=
+MCowBQYDK2VwAyEAgUwLPVMcY4zaUSj5bsFzzjGl1VXQUP5byAgMlnjh/hQ=
 -----END PUBLIC KEY-----
 """
 
 
-VENDOR_LICENSE_ACCEPTED_KIDS: frozenset[str] = frozenset({"0627f4cb"})
+VENDOR_LICENSE_ACCEPTED_KIDS: frozenset[str] = frozenset({"6ea2c6bf"})
 
 
 def vendor_public_key() -> Ed25519PublicKey:

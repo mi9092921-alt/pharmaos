@@ -218,6 +218,7 @@ GLOBAL_PATH_IDS = {
     "branch_id",  # covered by the explicit branch rule
     "session_id",  # resolved per router (SESSION_ID_TABLES)
     "user_id",  # settings.users (super_admin only)
+    "role_id",  # roles are global IAM configuration, not branch-owned data
     "medication_id",
     "barcode_id",
     "supplier_id",

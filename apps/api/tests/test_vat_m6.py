@@ -23,6 +23,7 @@ from pharmaos_api.models import (
 from pharmaos_api.printing.escpos import render_receipt
 from pharmaos_api.services import inventory_service, sales_service, tax_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -83,7 +84,7 @@ async def _receive(
         branch_id=branch.id,
         medication_id=uuid.UUID(med_id),
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(qty),
         purchase_price=Decimal("1.00"),
     )

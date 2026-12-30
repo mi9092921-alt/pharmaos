@@ -17,7 +17,7 @@ This is a customer sub-ledger, not a general ledger (CLAUDE.md Non-Goals).
 """
 
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import func, select
@@ -41,7 +41,7 @@ MAX_PAGE_SIZE = 100
 
 
 def _q2(value: Decimal) -> Decimal:
-    return value.quantize(_CENT)
+    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
 
 
 async def lock_customer(session: AsyncSession, customer_id: uuid.UUID) -> Customer:

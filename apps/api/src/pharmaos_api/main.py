@@ -30,6 +30,7 @@ from pharmaos_api.middleware import (
 )
 from pharmaos_api.models import User
 from pharmaos_api.routers import (
+    access_audit,
     alerts,
     auth,
     backup,
@@ -50,6 +51,7 @@ from pharmaos_api.routers import (
     mobile_pairing,
     notifications,
     parked,
+    permissions,
     pos,
     prescriptions,
     printer_setup,
@@ -57,6 +59,7 @@ from pharmaos_api.routers import (
     receivables,
     reports,
     returns,
+    roles,
     setup,
     shortages,
     stocktake,
@@ -510,6 +513,9 @@ def create_app(license_scheduler: bool = True) -> FastAPI:
     app.include_router(parked.router)
     app.include_router(exchanges.router)
     app.include_router(users.router)
+    app.include_router(permissions.router)
+    app.include_router(access_audit.router)
+    app.include_router(roles.router)
     app.include_router(config.router)
     app.include_router(till_printers.router)
     app.include_router(tills.router)

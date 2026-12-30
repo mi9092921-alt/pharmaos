@@ -1,0 +1,83 @@
+{
+  "measured_at_commit": "fe0af095",
+  "measured_at_utc": "2026-12-20T18:34:38.995Z",
+  "generated_by": "node scripts/register-header.mjs --measure",
+  "results": {
+    "check:api-types": {
+      "status": "abstained",
+      "code": 78
+    },
+    "check:colour": {
+      "status": "red",
+      "code": 1
+    },
+    "check:contrast": {
+      "status": "red",
+      "code": 1
+    },
+    "check:design": {
+      "status": "red",
+      "code": 1
+    },
+    "check:direction": {
+      "status": "red",
+      "code": 1
+    },
+    "check:fields": {
+      "status": "green",
+      "code": 0
+    },
+    "check:format": {
+      "status": "red",
+      "code": 1
+    },
+    "check:i18n": {
+      "status": "green",
+      "code": 0
+    },
+    "check:icons": {
+      "status": "abstained",
+      "code": 78
+    },
+    "check:labels": {
+      "status": "abstained",
+      "code": 78
+    },
+    "check:leading": {
+      "status": "red",
+      "code": 1
+    },
+    "check:money": {
+      "status": "red",
+      "code": 1
+    },
+    "check:numeral-system": {
+      "status": "red",
+      "code": 1
+    },
+    "check:states": {
+      "status": "green",
+      "code": 0
+    },
+    "check:tables": {
+      "status": "green",
+      "code": 0
+    },
+    "check:tokens": {
+      "status": "green",
+      "code": 0
+    },
+    "lint": {
+      "status": "red",
+      "code": 2
+    },
+    "test": {
+      "status": "skipped",
+      "reason": "left out by --skip; the suite outlives one command window on this box"
+    },
+    "typecheck": {
+      "status": "skipped",
+      "reason": "left out by --skip; the suite outlives one command window on this box"
+    }
+  }
+}

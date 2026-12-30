@@ -164,6 +164,8 @@ function createMainWindow(): void {
     minWidth: 1024,
     minHeight: 700,
     show: false,
+    frame: false,
+    backgroundColor: '#fbfdff',
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
@@ -171,6 +173,19 @@ function createMainWindow(): void {
       sandbox: true,
       preload: path.join(__dirname, 'preload.js'),
     },
+  });
+
+  ipcMain.handle('window:minimize', () => window.minimize());
+  ipcMain.handle('window:toggle-maximize', () => {
+    if (window.isMaximized()) window.unmaximize();
+    else window.maximize();
+    return window.isMaximized();
+  });
+  ipcMain.handle('window:close', () => window.close());
+  window.once('closed', () => {
+    ipcMain.removeHandler('window:minimize');
+    ipcMain.removeHandler('window:toggle-maximize');
+    ipcMain.removeHandler('window:close');
   });
 
   const uiUrl = process.env.PHARMAOS_UI_URL ?? 'http://127.0.0.1:3000';

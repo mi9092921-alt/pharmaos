@@ -8,6 +8,10 @@ import { useEffect } from 'react';
 import { Sidebar } from '@/components/sidebar';
 import { Toaster } from '@/components/toaster';
 import { Topbar } from '@/components/topbar';
+import { TabBar } from '@/components/tab-bar';
+import { ChangePasswordScreen } from '@/components/change-password-screen';
+import { CommandPaletteMount } from '@/components/command-palette-mount';
+import { FloatingWindowControls } from '@/components/window-controls';
 import { LicenseUploadButton } from '@/components/license-upload';
 import { ApiRequestError, fetchMe, getLicenseStatus, getSetupStatus } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
@@ -39,7 +43,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const setupQuery = useQuery({
     queryKey: ['setup-status'],
     queryFn: getSetupStatus,
-    enabled: !!data?.user,
+    enabled: !!data?.user && !data.user.password_change_required,
     staleTime: 60_000,
   });
   // Live license gate (P4-M2): a session can outlive its license. The
@@ -77,7 +81,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (isLoading || (isError && code === 'E-AUTH-001')) {
     return (
-      <div className="flex min-h-screen items-center justify-center gap-3 text-slate-500">
+      <div className="flex min-h-screen items-center justify-center gap-3 text-muted-text">
         <Spinner />
         <span>{t('shell.loading')}</span>
       </div>
@@ -88,26 +92,48 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // states answer /me with E-LIC-*. Show the activation screen with the device
   // HWID instead of hanging — the full /activation upload flow lands in P4-M3.
   if (isError && code !== null && code.startsWith('E-LIC-')) {
-    return <LicenseRequiredScreen code={code} onRetry={() => void refetch()} />;
+    return (
+      <>
+        <FloatingWindowControls />
+        <LicenseRequiredScreen code={code} onRetry={() => void refetch()} />
+      </>
+    );
   }
 
   // Live re-gate: the license degraded while a session was already loaded.
   if (data?.user && !licenseOperational) {
     return (
-      <LicenseRequiredScreen
-        code="E-LIC-001"
-        onRetry={() => {
-          void licenseQuery.refetch();
-          void refetch();
-        }}
-      />
+      <>
+        <FloatingWindowControls />
+        <LicenseRequiredScreen
+          code="E-LIC-001"
+          onRetry={() => {
+            void licenseQuery.refetch();
+            void refetch();
+          }}
+        />
+      </>
     );
   }
 
   if (isError || !data?.user) {
     // API unreachable, 5xx, or any other boot failure — actionable error with
     // a retry button (CLAUDE.md UX rules: clear errors with resolution steps).
-    return <BootErrorScreen onRetry={() => void refetch()} />;
+    return (
+      <>
+        <FloatingWindowControls />
+        <BootErrorScreen onRetry={() => void refetch()} />
+      </>
+    );
+  }
+
+  if (data.user.password_change_required) {
+    return (
+      <>
+        <FloatingWindowControls />
+        <ChangePasswordScreen onDone={() => void refetch()} />
+      </>
+    );
   }
 
   return (
@@ -117,25 +143,27 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     // scrolled and the sidebar/topbar slid out of view, leaving the sidebar's
     // stretched white background as an empty strip (it looked "disappeared").
     // print: variants unpin the shell so full-length receipts still paginate.
-    <div className="flex h-screen overflow-hidden print:h-auto print:overflow-visible">
-      <Sidebar />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <Topbar />
-        {setupQuery.data && !setupQuery.data.backup_key_exported && (
-          <div
-            role="alert"
-            className="mx-6 mt-4 rounded-[var(--radius-md)] border border-warning/50 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900"
-          >
-            {t('shell.backup_key_warning')}
-          </div>
-        )}
-        {/* min-h-0 is the linchpin: a flex item defaults to min-height:auto,
-            so without it <main> grows to its content height instead of
-            scrolling, and overflow-y-auto never engages. */}
-        <main className="min-h-0 flex-1 overflow-y-auto p-6 print:overflow-visible">
-          {children}
-        </main>
+    <div className="pharma-shell flex h-screen flex-col overflow-hidden print:h-auto print:overflow-visible">
+      <Topbar />
+      <div className="pharma-shell-workspace flex min-h-0 flex-1">
+        <Sidebar />
+        <div className="pharma-shell-content flex min-h-0 min-w-0 flex-1 flex-col">
+          <TabBar />
+          {setupQuery.data && !setupQuery.data.backup_key_exported && (
+            <div
+              role="alert"
+              className="pharma-setup-warning mx-6 mt-4 rounded-[var(--radius-md)] border border-warning/50 bg-warning-soft px-4 py-3 text-sm font-medium text-warning-text"
+            >
+              {t('shell.backup_key_warning')}
+            </div>
+          )}
+          {/* min-h-0 keeps the content area as the only scrolling surface. */}
+          <main className="pharma-main min-h-0 flex-1 overflow-y-auto p-6 print:overflow-visible">
+            {children}
+          </main>
+        </div>
       </div>
+      <CommandPaletteMount />
       <Toaster />
     </div>
   );
@@ -155,37 +183,34 @@ function LicenseRequiredScreen({ code, onRetry }: { code: string; onRetry: () =>
     statusQuery.data?.diagnostic === 'device_keystore_unavailable' ||
     normalizedCode === 'E-LIC-009';
   const messageCode = keystoreUnavailable ? 'E-LIC-009' : normalizedCode;
-  const licenseMessage = localizedErrorMessage(
-    messageCode,
-    'تعذر التحقق من ترخيص البرنامج — تواصل مع الدعم الفني',
-  );
+  const licenseMessage = localizedErrorMessage(messageCode, t('shell.license_fallback'));
 
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="items-center text-center">
           <div className="text-3xl font-extrabold text-primary-600">{t('app.name')}</div>
-          <CardTitle className="text-base font-medium text-slate-500">
+          <CardTitle className="text-base font-medium text-muted-text">
             {t('shell.license_title')}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div
             role="alert"
-            className="rounded-[var(--radius-md)] border border-warning/40 bg-amber-50 p-3 text-sm text-slate-700"
+            className="rounded-[var(--radius-md)] border border-warning/40 bg-warning-soft p-3 text-sm text-text-secondary"
           >
             {licenseMessage}
           </div>
 
           <div className="rounded-[var(--radius-md)] border border-border bg-surface p-3 text-center">
-            <div className="text-xs text-slate-500">{t('shell.hwid')}</div>
+            <div className="text-xs text-muted-text">{t('shell.hwid')}</div>
             {statusQuery.isLoading ? (
-              <div className="flex items-center justify-center gap-2 py-2 text-slate-500">
+              <div className="flex items-center justify-center gap-2 py-2 text-muted-text">
                 <Spinner />
               </div>
             ) : hwid ? (
               <div
-                className="mt-1 text-lg font-bold tracking-wider text-slate-800 tabular-nums"
+                className="mt-1 text-lg font-bold tracking-wider text-text tabular-nums"
                 dir="ltr"
               >
                 {hwid}
@@ -196,12 +221,12 @@ function LicenseRequiredScreen({ code, onRetry }: { code: string; onRetry: () =>
           </div>
 
           {keystoreUnavailable ? (
-            <div className="rounded-[var(--radius-md)] border border-danger/30 bg-red-50 p-3 text-sm text-danger">
+            <div className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-3 text-sm text-danger">
               {t('shell.keystore_recovery')}
             </div>
           ) : (
             <>
-              <ol className="list-none space-y-2 text-sm text-slate-600">
+              <ol className="list-none space-y-2 text-sm text-text-secondary">
                 <li>{t('shell.license_step1')}</li>
                 <li>{t('shell.license_step2')}</li>
                 <li>{t('shell.license_step3')}</li>
@@ -238,14 +263,14 @@ function BootErrorScreen({ onRetry }: { onRetry: () => void }) {
       <Card className="w-full max-w-md">
         <CardHeader className="items-center text-center">
           <div className="text-3xl font-extrabold text-primary-600">{t('app.name')}</div>
-          <CardTitle className="text-base font-medium text-slate-500">
+          <CardTitle className="text-base font-medium text-muted-text">
             {t('shell.boot_error_title')}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div
             role="alert"
-            className="rounded-[var(--radius-md)] border border-danger/30 bg-red-50 p-3 text-sm text-danger"
+            className="rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-3 text-sm text-danger"
           >
             {t('shell.boot_error_body')}
           </div>

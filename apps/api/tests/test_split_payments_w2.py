@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Branch, Payment, User
 from pharmaos_api.services import cashier_service, inventory_service, receipt_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_pos_api import _login, _make_pos_med, _seed_role_user
 
 
@@ -48,7 +49,7 @@ async def _setup(
         branch_id=branch.id,
         medication_id=uuid.UUID(ids["med_id"]),
         batch_number=f"SP-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(200),
         purchase_price=Decimal("2.00"),
     )
@@ -218,7 +219,7 @@ async def test_session_and_z_report_stay_exact_for_a_split_sale(
         branch_id=branch.id,
         medication_id=uuid.UUID(ids["med_id"]),
         batch_number=f"SP-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(200),
         purchase_price=Decimal("2.00"),
     )
@@ -240,7 +241,7 @@ async def test_session_and_z_report_stay_exact_for_a_split_sale(
     assert summary["tendered_total"] == "50.00"
     assert summary["change_total"] == "25.00"
 
-    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=dt.date.today())
+    report = await cashier_service.day_report(db_session, branch_id=branch.id, day=pharmacy_today())
     # Nothing is lost or double counted: 3 sales x 60.00 = 180.00 across cash + card.
     assert report["total_sales"] == "180.00"
     assert report["cash_in_session"]["total"] == "85.00"
@@ -359,7 +360,7 @@ async def test_sales_report_keeps_totals_with_a_mixed_bucket(
     assert (await _post(client, csrf, _sale(branch, ids, payments=split))).status_code == 200
     assert (await _post(client, csrf, _sale(branch, ids, payment_method="cash"))).status_code == 200
 
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     r = await client.get(
         "/api/v1/reports/sales",
         params={"branch_id": str(branch.id), "date_from": today, "date_to": today},
@@ -388,7 +389,7 @@ async def test_returning_a_mixed_invoice_nets_the_ledger_and_caps_the_refund(
         branch_id=branch.id,
         medication_id=uuid.UUID(ids["med_id"]),
         batch_number=f"SP-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(200),
         purchase_price=Decimal("2.00"),
     )

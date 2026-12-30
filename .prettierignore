@@ -3,6 +3,12 @@
 **/.next
 **/.turbo
 **/coverage
+**/.pharmaos-devkeys
+.pharmaos-devkeys
+**/.mypy_cache
+**/.ruff_cache
+**/.pytest_cache
+**/.pytest-tmp-*
 pnpm-lock.yaml
 apps/api
 supabase/migrations

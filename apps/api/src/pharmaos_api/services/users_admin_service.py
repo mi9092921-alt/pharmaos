@@ -27,7 +27,7 @@ from pharmaos_api.audit import AuditAction
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Branch, Role, User, UserBranch
 from pharmaos_api.security.passwords import hash_password, validate_password_policy
-from pharmaos_api.services import audit_service
+from pharmaos_api.services import audit_service, iam_guard
 from pharmaos_api.services.mobile_pairing import audit as mobile_audit
 from pharmaos_api.services.user_service import encrypt_phone
 
@@ -56,6 +56,7 @@ async def _assert_super_admin_survives(
                 .where(
                     Role.code == SUPER_ADMIN_ROLE,
                     User.is_active.is_(True),
+                    User.account_status == "active",
                     User.is_deleted.is_(False),
                 )
                 .with_for_update(of=User)
@@ -168,10 +169,15 @@ async def set_user_branches(
     session: AsyncSession, *, actor: User, user: User, branch_ids: list[uuid.UUID]
 ) -> list[uuid.UUID]:
     """Replace a user's branch memberships (audited) and invalidate their sessions."""
+    await iam_guard.assert_can_manage(session, actor, user)
+    await iam_guard.assert_can_set_branches(
+        session, actor, await get_user_branch_ids(session, user.id), branch_ids
+    )
     result = await _replace_memberships(
         session, actor=actor, user_id=user.id, branch_ids=branch_ids
     )
     user.token_version = user.token_version + 1
+    user.mobile_token_version = user.mobile_token_version + 1
     user.updated_by = actor.id
     await audit_service.record(
         session,
@@ -209,6 +215,10 @@ async def create_user(
     ).scalar_one_or_none()
     if existing is not None:
         raise ApiError(ErrorCode.USERNAME_TAKEN, 409)
+
+    await iam_guard.assert_can_assign_role(session, actor, role)
+    if branch_ids is not None:
+        await iam_guard.assert_can_set_branches(session, actor, [], branch_ids)
 
     user = User(
         username=username,
@@ -254,6 +264,7 @@ async def update_user_profile(
 ) -> User:
     """Update non-sensitive profile fields. `set_phone=True` applies `phone`
     (including clearing to None); otherwise phone is left untouched."""
+    await iam_guard.assert_can_manage(session, actor, user)
     changed: list[str] = []
     if full_name is not None and full_name != user.full_name:
         user.full_name = full_name
@@ -285,6 +296,8 @@ async def change_user_role(
     role = await _role_by_code(session, role_code)
     if user.role_id == role.id:
         return user  # no-op, no audit churn
+    await iam_guard.assert_can_manage(session, actor, user)
+    await iam_guard.assert_can_assign_role(session, actor, role)
 
     await _assert_super_admin_survives(
         session,
@@ -295,6 +308,7 @@ async def change_user_role(
     user.role_id = role.id
     user.updated_by = actor.id
     user.token_version = user.token_version + 1  # re-issue JWT role claim
+    user.mobile_token_version = user.mobile_token_version + 1
     await audit_service.record(
         session,
         AuditAction.USER_ROLE_CHANGED,
@@ -313,6 +327,7 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
         raise ApiError(
             ErrorCode.VALIDATION_FAILED, 422, message="You cannot deactivate your own account."
         )
+    await iam_guard.assert_can_manage(session, actor, user)
     if user.is_active == active:
         return user  # no-op
 
@@ -321,10 +336,12 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
     )
 
     user.is_active = active
+    user.account_status = "active" if active else "deactivated"
     user.updated_by = actor.id
     if not active:
         # Log the user out everywhere; user.deactivated is an audited operation.
         user.token_version = user.token_version + 1
+        user.mobile_token_version = user.mobile_token_version + 1
         await audit_service.record(
             session,
             AuditAction.USER_DEACTIVATED,
@@ -333,20 +350,107 @@ async def set_user_active(session: AsyncSession, *, actor: User, user: User, act
             entity_id=user.id,
             metadata={"username": user.username},
         )
+    else:
+        await audit_service.record(
+            session,
+            AuditAction.USER_STATUS_CHANGED,
+            actor=actor,
+            entity_type="user",
+            entity_id=user.id,
+            metadata={"to": "active"},
+        )
     await session.commit()
     await session.refresh(user)
     return user
 
 
+async def set_user_status(
+    session: AsyncSession,
+    *,
+    actor: User,
+    user: User,
+    status: str,
+    reason: str,
+) -> User:
+    """Apply an administrative lifecycle state and invalidate active sessions."""
+    allowed = {"pending", "active", "suspended", "deactivated"}
+    reason = reason.strip()
+    if status not in allowed or not reason:
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="A valid status and reason are required.",
+        )
+    if user.id == actor.id and status != "active":
+        raise ApiError(
+            ErrorCode.VALIDATION_FAILED,
+            422,
+            message="You cannot suspend your own account.",
+        )
+    await iam_guard.assert_can_manage(session, actor, user)
+    if user.account_status == status:
+        return user
+    removing_access = status != "active" and user.account_status == "active"
+    await _assert_super_admin_survives(
+        session, user=user, removes_super_admin=removing_access and _is_super_admin(user)
+    )
+    previous = user.account_status
+    user.account_status = status
+    user.is_active = status == "active"
+    user.status_reason = reason
+    user.updated_by = actor.id
+    user.token_version += 1
+    user.mobile_token_version += 1
+    await audit_service.record(
+        session,
+        AuditAction.USER_STATUS_CHANGED,
+        actor=actor,
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"from": previous, "to": status, "reason": reason},
+    )
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def revoke_user_sessions(
+    session: AsyncSession, *, actor: User, user: User, reason: str
+) -> None:
+    reason = reason.strip()
+    if not reason:
+        raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="A reason is required.")
+    await iam_guard.assert_can_manage(session, actor, user)
+    user.token_version += 1
+    user.mobile_token_version += 1
+    user.updated_by = actor.id
+    await audit_service.record(
+        session,
+        AuditAction.USER_SESSIONS_REVOKED,
+        actor=actor,
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"reason": reason},
+    )
+    await session.commit()
+
+
 async def reset_user_password(
-    session: AsyncSession, *, actor: User, user: User, new_password: str
+    session: AsyncSession,
+    *,
+    actor: User,
+    user: User,
+    new_password: str,
+    force_change: bool = True,
 ) -> None:
     violations = validate_password_policy(new_password)
     if violations:
         raise ApiError(
             ErrorCode.VALIDATION_FAILED, 422, message="Password policy.", details=violations
         )
+    await iam_guard.assert_can_manage(session, actor, user)
     user.password_hash = hash_password(new_password)
+    user.password_change_required = force_change
     user.updated_by = actor.id
     # An admin reset is an account-takeover capability: it belongs in the
     # append-only trail, not only in the mobile device audit table.
@@ -358,6 +462,15 @@ async def reset_user_password(
         entity_id=user.id,
         metadata={"target_username": user.username, "channel": "admin_reset"},
     )
+    if force_change:
+        await audit_service.record(
+            session,
+            AuditAction.USER_PASSWORD_CHANGE_REQUIRED,
+            actor=actor,
+            entity_type="user",
+            entity_id=user.id,
+            metadata={"target_username": user.username},
+        )
     user.token_version = user.token_version + 1  # invalidate web sessions (CLAUDE.md)
     # G5: a password change cuts the phone too. `mobile_token_version` is the only
     # counter mobile tokens compare against, so leaving it alone would keep every
@@ -379,13 +492,16 @@ async def delete_user(session: AsyncSession, *, actor: User, user: User) -> None
             422,
             message="You cannot delete your own account.",
         )
+    await iam_guard.assert_can_manage(session, actor, user)
     await _assert_super_admin_survives(
         session, user=user, removes_super_admin=user.is_active and _is_super_admin(user)
     )
     user.is_deleted = True
     user.is_active = False
+    user.account_status = "deactivated"
     user.updated_by = actor.id
     user.token_version = user.token_version + 1
+    user.mobile_token_version = user.mobile_token_version + 1
     await audit_service.record(
         session,
         AuditAction.USER_DEACTIVATED,

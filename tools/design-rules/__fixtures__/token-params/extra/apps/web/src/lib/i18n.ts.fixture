@@ -1,0 +1,11 @@
+export type Locale = 'ar' | 'en';
+
+export const dictionaries: Record<Locale, Record<string, string>> = {
+  ar: { 'cart.empty': 'السلة فارغة' },
+  en: { 'cart.empty': 'The cart is empty' },
+};
+
+export function t(key: string, params?: Record<string, string | number>, locale: Locale = 'ar'): string {
+  const text = dictionaries[locale][key] ?? dictionaries.ar[key] ?? key;
+  return params ? text.replace(/\{(\w+)\}/g, (whole, name) => String(params[name] ?? whole)) : text;
+}

@@ -1,0 +1,4 @@
+{
+  "_readme": "Migration numbers that more than one migration already carries. Pinned because a migration that has been applied somewhere cannot be renamed without becoming unapplied on that database - the collision is a fact about history, not something a check can repair. The list may only fall: a number that is no longer a collision fails, and a collision that is not listed fails. Every entry needs a reason that is not 'not yet'.",
+  "collisions": {}
+}

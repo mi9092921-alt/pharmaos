@@ -11,7 +11,7 @@ payments and the document persist or roll back together.
 """
 
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import func, select
@@ -27,7 +27,7 @@ _ZERO = Decimal("0.00")
 
 
 def _q2(value: Decimal) -> Decimal:
-    return value.quantize(_CENT)
+    return value.quantize(_CENT, rounding=ROUND_HALF_UP)
 
 
 async def balance(session: AsyncSession, customer_id: uuid.UUID) -> Decimal:

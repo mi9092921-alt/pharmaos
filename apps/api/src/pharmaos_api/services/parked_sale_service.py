@@ -25,7 +25,7 @@ requeue that releases a claim nobody finished.
 
 import datetime as dt
 import uuid
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 from typing import cast as t_cast
 
@@ -135,7 +135,7 @@ async def park(
     if clean_label is not None and len(clean_label) > MAX_LABEL:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Label is too long.")
     if expected_total is not None:
-        expected_total = Decimal(expected_total).quantize(Decimal("0.01"))
+        expected_total = Decimal(expected_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if expected_total < 0:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Negative total.")
     if currency_code is not None and len(currency_code) != 3:

@@ -7,17 +7,20 @@ Backend checks are authoritative — frontend guards are UX only.
 
 import uuid
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from fastapi import Depends, Request
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.config import get_settings
 from pharmaos_api.db import get_session
 from pharmaos_api.errors import ApiError, ErrorCode
-from pharmaos_api.models import Permission, RolePermission, User
+from pharmaos_api.models import User
 from pharmaos_api.security.jwt import decode_token
 from pharmaos_api.services.auth_service import get_active_user_by_id
+
+if TYPE_CHECKING:
+    from pharmaos_api.services.authorization_service import Capability
 
 # Auth modes that must NOT accept the browser cookie (plan §5.1): a mobile
 # request is authenticated by its Bearer token alone, so a stale web cookie in
@@ -80,6 +83,12 @@ def _extract_access_token(request: Request) -> str:
     raise ApiError(ErrorCode.UNAUTHORIZED, 401)
 
 
+#: The only routes a user holding a temporary password may call.
+_PASSWORD_CHANGE_ALLOWED = frozenset(
+    {"/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/auth/change-password"}
+)
+
+
 async def get_current_user(request: Request, session: AsyncSession = Depends(get_session)) -> User:
     """The one parser (plan §5.1): mode-aware, cached per mode only.
 
@@ -114,6 +123,8 @@ async def get_current_user(request: Request, session: AsyncSession = Depends(get
         web_user = await get_active_user_by_id(session, uuid.UUID(payload["sub"]))
         if web_user is None or payload.get("token_version") != web_user.token_version:
             raise ApiError(ErrorCode.UNAUTHORIZED, 401)
+        if web_user.password_change_required and request.url.path not in _PASSWORD_CHANGE_ALLOWED:
+            raise ApiError(ErrorCode.PASSWORD_CHANGE_REQUIRED, 403)
         mobile_user = web_user
     request.state.current_user = mobile_user
     request.state.current_user_mode = mode
@@ -123,27 +134,15 @@ async def get_current_user(request: Request, session: AsyncSession = Depends(get
 async def user_has_permission(session: AsyncSession, user: User, permission_code: str) -> bool:
     """Programmatic twin of require_permission — for CONDITIONAL behavior the
     guard pattern can't express (e.g. the shortage list redacts customer PII
-    for roles below inventory.edit). Same DB source of truth: the role's
-    grants seeded from packages/shared/permissions.ts."""
-    if user.role_id is None:
-        return False
-    stmt = (
-        select(RolePermission.id)
-        .join(Permission, Permission.id == RolePermission.permission_id)
-        .where(
-            RolePermission.role_id == user.role_id,
-            RolePermission.is_deleted.is_(False),
-            Permission.code == permission_code,
-            Permission.is_deleted.is_(False),
-        )
-        .limit(1)
-    )
-    return (await session.execute(stmt)).scalar_one_or_none() is not None
+    for roles below inventory.edit). The central authorization service is the
+    source of truth for role grants and individual overrides."""
+    from pharmaos_api.services.authorization_service import AuthorizationService
+
+    return await AuthorizationService(session).has_permission(user, permission_code)
 
 
 def require_permission(permission_code: str) -> Callable[..., Awaitable[None]]:
-    """Endpoint guard: the current user's role must hold the permission (from the DB,
-    which is seeded from packages/shared/permissions.ts — code is the source)."""
+    """Endpoint guard backed by the central authorization service."""
 
     async def _check(
         current_user: User = Depends(get_current_user),
@@ -181,20 +180,58 @@ def require_any_permission(*permission_codes: str) -> Callable[..., Awaitable[No
         current_user: User = Depends(get_current_user),
         session: AsyncSession = Depends(get_session),
     ) -> None:
-        if current_user.role_id is None:
+        from pharmaos_api.services.authorization_service import AuthorizationService
+
+        if not await AuthorizationService(session).has_any_permission(
+            current_user, permission_codes
+        ):
             raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
-        stmt = (
-            select(RolePermission.id)
-            .join(Permission, Permission.id == RolePermission.permission_id)
-            .where(
-                RolePermission.role_id == current_user.role_id,
-                RolePermission.is_deleted.is_(False),
-                Permission.code.in_(permission_codes),
-                Permission.is_deleted.is_(False),
-            )
-            .limit(1)
-        )
-        if (await session.execute(stmt)).scalar_one_or_none() is None:
+
+    return _check
+
+
+def require_aliased_permission(*permission_codes: str) -> Callable[..., Awaitable[None]]:
+    """Legacy and new code for one capability: either grants, a deny on either refuses."""
+
+    async def _check(
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ) -> None:
+        from pharmaos_api.services.authorization_service import has_aliased_permission
+
+        if not await has_aliased_permission(session, current_user, permission_codes):
+            raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
+
+    return _check
+
+
+def require_capability(capability: "Capability") -> Callable[..., Awaitable[None]]:
+    """Endpoint guard for one entry of the IAM read/manage matrix."""
+
+    async def _check(
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ) -> None:
+        from pharmaos_api.services.authorization_service import has_capability
+
+        if not await has_capability(session, current_user, capability):
+            raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
+
+    return _check
+
+
+def require_all_permissions(*permission_codes: str) -> Callable[..., Awaitable[None]]:
+    """Endpoint guard requiring every permission in the supplied set."""
+
+    async def _check(
+        current_user: User = Depends(get_current_user),
+        session: AsyncSession = Depends(get_session),
+    ) -> None:
+        from pharmaos_api.services.authorization_service import AuthorizationService
+
+        if not await AuthorizationService(session).has_all_permissions(
+            current_user, permission_codes
+        ):
             raise ApiError(ErrorCode.PERMISSION_DENIED, 403)
 
     return _check

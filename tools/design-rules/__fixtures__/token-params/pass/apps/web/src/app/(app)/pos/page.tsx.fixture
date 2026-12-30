@@ -1,0 +1,15 @@
+import { t } from '@/lib/i18n';
+
+export function StockBar({ short, lines, state }: { short: boolean; lines: number; state: 'open' | 'closed' }) {
+  const held = { count: 2 };
+  return (
+    <div>
+      {t('cart.stock_ok', { lines: String(lines) })}
+      {t('cart.empty')}
+      {t('cart.stock_ok').replace('{lines}', String(lines))}
+      {t(`status.${state}`)}
+      {t(short ? 'status.open' : 'status.closed')}
+      {t('cart.held', { ...held })}
+    </div>
+  );
+}

@@ -1,6 +1,15 @@
 'use client';
 
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Spinner } from '@pharmaos/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  PageHeader,
+  Spinner,
+} from '@pharmaos/ui';
 import { useQuery } from '@tanstack/react-query';
 
 import { getOperationalHealth, type OperationalHealth } from '@/lib/api';
@@ -39,9 +48,9 @@ function StateBadge({ ok, label }: { ok: boolean; label: string }) {
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="flex items-start justify-between gap-4 border-b border-slate-100 py-2 text-sm last:border-0">
-      <span className="text-slate-500">{label}</span>
-      <span className="text-end font-medium text-slate-800">{value}</span>
+    <div className="flex items-start justify-between gap-4 border-b border-border-subtle py-2 text-sm last:border-0">
+      <span className="text-muted-text">{label}</span>
+      <span className="text-end font-medium text-text">{value}</span>
     </div>
   );
 }
@@ -93,7 +102,7 @@ function BackupCard({ data }: { data: OperationalHealth['backup'] }) {
           }
         />
         {data.issues.length > 0 && (
-          <ul className="mt-3 space-y-1 rounded-[var(--radius-md)] bg-amber-50 p-3 text-xs text-amber-900">
+          <ul className="mt-3 space-y-1 rounded-[var(--radius-md)] bg-warning-soft p-3 text-xs text-warning-text">
             {data.issues.map((issue) => (
               <li key={issue.code}>
                 <span className="font-semibold">{t(`health.issue_${issue.code}`)}</span>
@@ -124,7 +133,7 @@ export default function SystemHealthPage() {
   if (query.isError || !query.data) {
     return (
       <div className="space-y-4 py-10 text-center">
-        <p className="text-slate-600">{t('health.load_error')}</p>
+        <p className="text-text-secondary">{t('health.load_error')}</p>
         <Button onClick={() => void query.refetch()}>{t('health.refresh')}</Button>
       </div>
     );
@@ -136,21 +145,21 @@ export default function SystemHealthPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">{t('health.title')}</h1>
-          <p className="text-sm text-slate-500">{t('health.subtitle')}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <StateBadge ok={data.overall === 'ok'} label={t(`health.overall_${data.overall}`)} />
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            {t('health.refresh')}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title={t('health.title')}
+        description={t('health.subtitle')}
+        actions={
+          <>
+            <StateBadge ok={data.overall === 'ok'} label={t(`health.overall_${data.overall}`)} />
+            <Button variant="outline" onClick={() => void query.refetch()}>
+              {t('health.refresh')}
+            </Button>
+          </>
+        }
+      />
 
       {data.verdicts.length > 0 && (
-        <div className="rounded-[var(--radius-md)] border border-warning/40 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className="rounded-[var(--radius-md)] border border-warning/40 bg-warning-soft p-3 text-sm text-warning-text">
           <p className="mb-1 font-semibold">{t('health.attention')}</p>
           <ul className="space-y-1">
             {data.verdicts.map((verdict, index) => (
@@ -276,8 +285,8 @@ export default function SystemHealthPage() {
                 </span>
               }
             />
-            <p className="pt-2 text-xs leading-6 text-slate-500">{data.services.eta.detail}</p>
-            <p className="text-xs leading-6 text-slate-500">{data.services.eda.detail}</p>
+            <p className="pt-2 text-xs leading-6 text-muted-text">{data.services.eta.detail}</p>
+            <p className="text-xs leading-6 text-muted-text">{data.services.eda.detail}</p>
           </CardContent>
         </Card>
 
@@ -322,11 +331,11 @@ export default function SystemHealthPage() {
         </CardHeader>
         <CardContent>
           {data.recent_errors.length === 0 ? (
-            <p className="text-sm text-slate-500">{t('health.no_errors')}</p>
+            <p className="text-sm text-muted-text">{t('health.no_errors')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-xs text-slate-500">
+                <tr className="text-xs text-muted-text">
                   <th className="py-1 text-start">{t('health.error_time')}</th>
                   <th className="py-1 text-start">{t('health.error_action')}</th>
                   <th className="py-1 text-start">{t('health.error_message')}</th>
@@ -334,10 +343,12 @@ export default function SystemHealthPage() {
               </thead>
               <tbody>
                 {data.recent_errors.map((row, index) => (
-                  <tr key={`${row.at}-${index}`} className="border-t border-slate-100">
-                    <td className="py-1 text-slate-500">{row.at ? formatDateTime(row.at) : '—'}</td>
+                  <tr key={`${row.at}-${index}`} className="border-t border-border-subtle">
+                    <td className="py-1 text-muted-text">
+                      {row.at ? formatDateTime(row.at) : '—'}
+                    </td>
                     <td className="py-1 font-medium">{row.action}</td>
-                    <td className="py-1 text-slate-600">{row.message ?? '—'}</td>
+                    <td className="py-1 text-text-secondary">{row.message ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

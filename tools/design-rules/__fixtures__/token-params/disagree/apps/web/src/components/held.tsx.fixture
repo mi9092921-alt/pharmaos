@@ -1,0 +1,5 @@
+import { t } from '@/lib/i18n';
+
+export function Held({ count }: { count: number }) {
+  return <p>{t('cart.held', { count })}</p>;
+}

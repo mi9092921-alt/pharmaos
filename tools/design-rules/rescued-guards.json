@@ -1,0 +1,170 @@
+[
+  {
+    "id": "a11y",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-a11y.mjs",
+    "asks": "does every control carry a name and stay reachable by keyboard?"
+  },
+  {
+    "id": "api-client",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-api-client.mjs",
+    "asks": "does every network call go through apiFetch, so CSRF, refresh and errors are not bypassed?"
+  },
+  {
+    "id": "barrel-imports",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-barrel-imports.mjs",
+    "asks": "does production source import a test library or a namespace wildcard?"
+  },
+  {
+    "id": "bundle-boundaries",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-bundle-boundaries.mjs",
+    "asks": "does a client module import a Node built-in or a server-only package?"
+  },
+  {
+    "id": "client-security",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-client-security.mjs",
+    "asks": "is there an XSS path or a secret read in client code?"
+  },
+  {
+    "id": "form-buttons",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-form-buttons.mjs",
+    "asks": "can a secondary button submit a form it sits in?"
+  },
+  {
+    "id": "internal-links",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-internal-links.mjs",
+    "asks": "does an internal link do a full page reload and drop the sale?"
+  },
+  {
+    "id": "modal-keyboard",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-modal-keyboard.mjs",
+    "asks": "does a dialog have an accessible name and a way out by keyboard?"
+  },
+  {
+    "id": "mutation-safety",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-mutation-safety.mjs",
+    "asks": "can a mutation fail with nothing said to the person who did it?"
+  },
+  {
+    "id": "native-dialogs",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-native-dialogs.mjs",
+    "asks": "does the product use a browser alert/confirm/prompt instead of its own dialog?"
+  },
+  {
+    "id": "offline-assets",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-offline-assets.mjs",
+    "asks": "does the offline product fetch a font, icon or script from the internet?"
+  },
+  {
+    "id": "print-styles",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-print-styles.mjs",
+    "asks": "does a receipt print a dark surface onto paper?"
+  },
+  {
+    "id": "query-keys",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-query-keys.mjs",
+    "asks": "does an invalidation wipe the whole query cache?"
+  },
+  {
+    "id": "routes-integrity",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-routes-integrity.mjs",
+    "asks": "does a link point at a page that exists?"
+  },
+  {
+    "id": "rtl-i18n",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-rtl-i18n.mjs",
+    "asks": "does Arabic text leak into the English dictionary?"
+  },
+  {
+    "id": "spacing",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-spacing.mjs",
+    "asks": "is a spacing, radius or control height written as a one-off number?"
+  },
+  {
+    "id": "ssr-guards",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-ssr-guards.mjs",
+    "asks": "does a module-scope browser read crash the server render?"
+  },
+  {
+    "id": "storage-keys",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-storage-keys.mjs",
+    "asks": "does a component reach into localStorage instead of a store?"
+  },
+  {
+    "id": "theme-colors",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-theme-colors.mjs",
+    "asks": "is a colour written where no theme can change it?"
+  },
+  {
+    "id": "timers-cleanup",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-timers-cleanup.mjs",
+    "asks": "does an interval or listener outlive the screen that made it?"
+  },
+  {
+    "id": "unused-i18n",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-unused-i18n.mjs",
+    "asks": "is a dictionary key carried by nothing?"
+  },
+  {
+    "id": "web-logs",
+    "cwd": "web",
+    "script": "apps/web/scripts/check-web-logs.mjs",
+    "asks": "is a console.log left in production UI code? (eslint only warns, so nothing fails today)"
+  },
+  {
+    "id": "api-logs",
+    "cwd": "root",
+    "script": "scripts/check-api-logs.mjs",
+    "asks": "does the API print instead of logging?"
+  },
+  {
+    "id": "boundaries",
+    "cwd": "root",
+    "script": "scripts/check-boundaries.mjs",
+    "asks": "does a shared package import the app that uses it?"
+  },
+  {
+    "id": "env",
+    "cwd": "root",
+    "script": "scripts/check-env.mjs",
+    "asks": "is an environment variable undocumented, or a secret in source?"
+  },
+  {
+    "id": "migrations",
+    "cwd": "root",
+    "script": "scripts/check-migrations.mjs",
+    "asks": "does a migration use CONCURRENTLY, a missing text-search config, or an unannotated DROP?"
+  },
+  {
+    "id": "money-precision",
+    "cwd": "root",
+    "script": "scripts/check-money-precision.mjs",
+    "asks": "is a monetary value put through float()?"
+  },
+  {
+    "id": "versions",
+    "cwd": "root",
+    "script": "scripts/check-versions.mjs",
+    "asks": "is a dependency pinned?"
+  }
+]

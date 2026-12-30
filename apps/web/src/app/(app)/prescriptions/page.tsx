@@ -9,6 +9,7 @@ import {
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
   Tabs,
@@ -36,6 +37,7 @@ import {
   updatePrescription,
 } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
+import { localDateIso } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { toast } from '@/lib/toast-store';
 
@@ -78,24 +80,26 @@ export default function PrescriptionsPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('prescriptions.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('prescriptions.no_branch')}</p>;
   }
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('prescriptions.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('inventory.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('prescriptions.title')}
+        actions={
+          <>
+            <Label className="text-xs">{t('inventory.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </>
+        }
+      />
 
       <div className="flex gap-1 border-b border-border">
         <Tabs
@@ -159,11 +163,11 @@ function PrescriptionsTab({ branchId }: { branchId: string }) {
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">{t('prescriptions.empty')}</p>
+            <p className="py-6 text-center text-sm text-muted-text">{t('prescriptions.empty')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('prescriptions.doctor_name')}</th>
                   <th className="p-2 text-start">{t('prescriptions.date')}</th>
                   <th className="p-2 text-start">{t('prescriptions.status')}</th>
@@ -173,8 +177,8 @@ function PrescriptionsTab({ branchId }: { branchId: string }) {
               <tbody>
                 {rows.map((p) => (
                   <tr key={p.id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">{p.doctor_name}</td>
-                    <td className="p-2 text-xs text-slate-500">{p.prescription_date}</td>
+                    <td className="p-2 font-medium text-text">{p.doctor_name}</td>
+                    <td className="p-2 text-xs text-muted-text">{p.prescription_date}</td>
                     <td className="p-2">
                       <Badge tone={STATUS_TONE[p.status] ?? 'neutral'}>
                         {t(`prescriptions.status_${p.status}`)}
@@ -246,7 +250,7 @@ function CreatePrescriptionModal({
 }) {
   const [doctorName, setDoctorName] = useState('');
   const [doctorLicense, setDoctorLicense] = useState('');
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => localDateIso());
   const [notes, setNotes] = useState('');
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [customerLabel, setCustomerLabel] = useState('');
@@ -348,7 +352,7 @@ function CreatePrescriptionModal({
                 <span>{customerLabel}</span>
                 <button
                   type="button"
-                  className="text-xs text-slate-500 hover:underline"
+                  className="text-xs text-muted-text hover:underline"
                   onClick={() => {
                     setCustomerId(null);
                     setCustomerLabel('');
@@ -365,7 +369,7 @@ function CreatePrescriptionModal({
                   placeholder={t('pos.search_customer')}
                 />
                 {customerTerm.trim().length >= 2 && (customerQuery.data ?? []).length > 0 && (
-                  <div className="absolute z-10 mt-1 max-h-40 w-full overflow-auto rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
+                  <div className="absolute z-10 mt-1 max-h-40 w-full overflow-auto rounded-[var(--radius-md)] border border-border bg-surface-elevated shadow-lg">
                     {(customerQuery.data ?? []).map((c) => (
                       <button
                         key={c.id}
@@ -401,7 +405,7 @@ function CreatePrescriptionModal({
           {medTerm.trim().length >= 2 && (
             <div className="max-h-40 overflow-auto rounded-[var(--radius-md)] border border-border">
               {(medQuery.data ?? []).length === 0 ? (
-                <p className="p-2 text-xs text-slate-500">{t('prescriptions.no_results')}</p>
+                <p className="p-2 text-xs text-muted-text">{t('prescriptions.no_results')}</p>
               ) : (
                 (medQuery.data ?? []).map((m) => (
                   <button
@@ -421,7 +425,7 @@ function CreatePrescriptionModal({
         {items.length > 0 && (
           <table className="w-full text-start text-sm">
             <thead>
-              <tr className="border-b border-border text-xs text-slate-500">
+              <tr className="border-b border-border text-xs text-muted-text">
                 <th className="p-2 text-start">{t('prescriptions.medication')}</th>
                 <th className="p-2 text-start">{t('prescriptions.packaging')}</th>
                 <th className="p-2 text-start">{t('prescriptions.quantity')}</th>
@@ -431,7 +435,7 @@ function CreatePrescriptionModal({
             <tbody>
               {items.map((it) => (
                 <tr key={it.uid} className="border-b border-border/60">
-                  <td className="p-2 text-slate-800">{it.label}</td>
+                  <td className="p-2 text-text">{it.label}</td>
                   <td className="p-2">
                     <Select
                       className="h-8"
@@ -577,7 +581,7 @@ function PrescriptionDetailModal({
             <Badge tone={STATUS_TONE[detail.status] ?? 'neutral'}>
               {t(`prescriptions.status_${detail.status}`)}
             </Badge>
-            <span className="text-xs text-slate-400">{detail.created_at.slice(0, 10)}</span>
+            <span className="text-xs text-text-subtle">{detail.created_at.slice(0, 10)}</span>
           </div>
 
           {editing ? (
@@ -607,35 +611,35 @@ function PrescriptionDetailModal({
           ) : (
             <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
               <div>
-                <div className="text-xs text-slate-500">{t('prescriptions.doctor_name')}</div>
-                <div className="text-slate-800">{detail.doctor_name}</div>
+                <div className="text-xs text-muted-text">{t('prescriptions.doctor_name')}</div>
+                <div className="text-text">{detail.doctor_name}</div>
               </div>
               <div>
-                <div className="text-xs text-slate-500">{t('prescriptions.doctor_license')}</div>
-                <div className="text-slate-800">{detail.doctor_license_no ?? '—'}</div>
+                <div className="text-xs text-muted-text">{t('prescriptions.doctor_license')}</div>
+                <div className="text-text">{detail.doctor_license_no ?? '—'}</div>
               </div>
               <div>
-                <div className="text-xs text-slate-500">{t('prescriptions.date')}</div>
-                <div className="text-slate-800">{detail.prescription_date}</div>
+                <div className="text-xs text-muted-text">{t('prescriptions.date')}</div>
+                <div className="text-text">{detail.prescription_date}</div>
               </div>
               <div>
-                <div className="text-xs text-slate-500">{t('prescriptions.customer')}</div>
-                <div className="text-slate-800">{customerQuery.data?.name ?? '—'}</div>
+                <div className="text-xs text-muted-text">{t('prescriptions.customer')}</div>
+                <div className="text-text">{customerQuery.data?.name ?? '—'}</div>
               </div>
               {detail.notes && (
                 <div className="col-span-2">
-                  <div className="text-xs text-slate-500">{t('prescriptions.notes')}</div>
-                  <div className="text-slate-800">{detail.notes}</div>
+                  <div className="text-xs text-muted-text">{t('prescriptions.notes')}</div>
+                  <div className="text-text">{detail.notes}</div>
                 </div>
               )}
             </div>
           )}
 
           <section className="space-y-2">
-            <h2 className="text-sm font-semibold text-slate-800">{t('prescriptions.items')}</h2>
+            <h2 className="text-sm font-semibold text-text">{t('prescriptions.items')}</h2>
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('prescriptions.medication')}</th>
                   <th className="p-2 text-start">{t('prescriptions.prescribed')}</th>
                   <th className="p-2 text-start">{t('prescriptions.dispensed')}</th>
@@ -645,19 +649,17 @@ function PrescriptionDetailModal({
               <tbody>
                 {detail.items.map((item) => (
                   <tr key={item.id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">
+                    <td className="p-2 font-medium text-text">
                       {item.trade_name_ar ?? item.trade_name}
-                      <span className="ms-1 text-xs text-slate-400">
+                      <span className="ms-1 text-xs text-text-subtle">
                         ({item.packaging_name_ar})
                       </span>
                     </td>
-                    <td className="p-2 tabular-nums text-slate-600">{item.prescribed_qty}</td>
-                    <td className="p-2 tabular-nums text-slate-600">
+                    <td className="p-2 tabular-nums text-text-secondary">{item.prescribed_qty}</td>
+                    <td className="p-2 tabular-nums text-text-secondary">
                       {item.dispensed_qty_smallest}
                     </td>
-                    <td className="p-2 tabular-nums text-slate-800">
-                      {item.remaining_qty_smallest}
-                    </td>
+                    <td className="p-2 tabular-nums text-text">{item.remaining_qty_smallest}</td>
                   </tr>
                 ))}
               </tbody>
@@ -724,13 +726,13 @@ function ControlledLogTab({ branchId }: { branchId: string }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Label className="text-xs text-slate-500">{t('controlled.filter_medication')}</Label>
+        <Label className="text-xs text-muted-text">{t('controlled.filter_medication')}</Label>
         {medFilter ? (
-          <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-border bg-white px-3 py-1.5 text-sm">
+          <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-border bg-surface-elevated px-3 py-1.5 text-sm">
             <span>{medFilter.trade_name_ar ?? medFilter.trade_name}</span>
             <button
               type="button"
-              className="text-xs text-slate-500 hover:underline"
+              className="text-xs text-muted-text hover:underline"
               onClick={() => setMedFilter(null)}
             >
               {t('controlled.clear_filter')}
@@ -745,7 +747,7 @@ function ControlledLogTab({ branchId }: { branchId: string }) {
               placeholder={t('prescriptions.search_med')}
             />
             {medTerm.trim().length >= 2 && (medQuery.data ?? []).length > 0 && (
-              <div className="absolute z-10 mt-1 max-h-40 w-full overflow-auto rounded-[var(--radius-md)] border border-border bg-white shadow-lg">
+              <div className="absolute z-10 mt-1 max-h-40 w-full overflow-auto rounded-[var(--radius-md)] border border-border bg-surface-elevated shadow-lg">
                 {(medQuery.data ?? []).map((m) => (
                   <button
                     key={m.id}
@@ -772,11 +774,11 @@ function ControlledLogTab({ branchId }: { branchId: string }) {
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">{t('controlled.empty')}</p>
+            <p className="py-6 text-center text-sm text-muted-text">{t('controlled.empty')}</p>
           ) : (
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
+                <tr className="border-b border-border text-xs text-muted-text">
                   <th className="p-2 text-start">{t('controlled.medication')}</th>
                   <th className="p-2 text-start">{t('controlled.batch')}</th>
                   <th className="p-2 text-start">{t('controlled.invoice')}</th>
@@ -789,19 +791,19 @@ function ControlledLogTab({ branchId }: { branchId: string }) {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">
-                      {r.trade_name_ar ?? r.trade_name}
+                    <td className="p-2 font-medium text-text">{r.trade_name_ar ?? r.trade_name}</td>
+                    <td className="p-2 font-mono text-xs text-text-secondary">{r.batch_number}</td>
+                    <td className="p-2 font-mono text-xs text-text-secondary">
+                      {r.invoice_number}
                     </td>
-                    <td className="p-2 font-mono text-xs text-slate-600">{r.batch_number}</td>
-                    <td className="p-2 font-mono text-xs text-slate-600">{r.invoice_number}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{r.quantity_dispensed}</td>
-                    <td className="p-2 text-slate-600">{r.dispensed_by_name}</td>
+                    <td className="p-2 tabular-nums text-text">{r.quantity_dispensed}</td>
+                    <td className="p-2 text-text-secondary">{r.dispensed_by_name}</td>
                     <td className="p-2">
                       <Badge tone={r.prescription_id ? 'primary' : 'neutral'}>
                         {r.prescription_id ? t('controlled.linked_rx') : t('controlled.not_linked')}
                       </Badge>
                     </td>
-                    <td className="p-2 text-xs text-slate-400">
+                    <td className="p-2 text-xs text-text-subtle">
                       {r.created_at.slice(0, 16).replace('T', ' ')}
                     </td>
                   </tr>

@@ -5,13 +5,14 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 
 import { Button, Card, CardContent, CardHeader, Icon, Input, Label, Spinner } from '@pharmaos/ui';
 
 import { ApiRequestError, getLicenseStatus, login } from '@/lib/api';
 import { LicenseUploadButton, licenseStatusLabel } from '@/components/license-upload';
+import { FloatingWindowControls } from '@/components/window-controls';
 import { useAuth } from '@/lib/auth-store';
 import { localizedErrorMessage, t } from '@/lib/i18n';
 
@@ -24,6 +25,7 @@ type LoginForm = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const setUser = useAuth((s) => s.setUser);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -38,6 +40,7 @@ export default function LoginPage() {
     setErrorCode(null);
     try {
       const data = await login(values.username, values.password);
+      queryClient.clear(); // nothing cached for the previous user survives
       setUser(data.user);
       router.replace('/');
     } catch (error) {
@@ -66,6 +69,7 @@ export default function LoginPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
+      <FloatingWindowControls />
       <Card className="relative w-full max-w-sm">
         {/* Language toggle parked in the card corner — the header stays one
             centered brand block and the form reads top-to-bottom. */}
@@ -79,7 +83,7 @@ export default function LoginPage() {
           />
           {/* <p>, not CardTitle (<h2>): the h1 below must stay the page's first
               and only heading — an h2 before h1 breaks the document outline. */}
-          <p className="text-base font-medium text-slate-500">{t('app.tagline')}</p>
+          <p className="text-base font-medium text-muted-text">{t('app.tagline')}</p>
         </CardHeader>
         <CardContent>
           <h1 className="mb-4 text-center text-lg font-bold">{t('login.title')}</h1>
@@ -88,9 +92,9 @@ export default function LoginPage() {
           {errorCode && (
             <div
               role="alert"
-              className="mb-4 rounded-[var(--radius-md)] border border-danger/30 bg-red-50 p-3 text-sm text-danger"
+              className="mb-4 rounded-[var(--radius-md)] border border-danger/30 bg-danger-soft p-3 text-sm text-danger"
             >
-              {localizedErrorMessage(errorCode, 'حدث خطأ أثناء تسجيل الدخول — حاول مجدداً')}
+              {localizedErrorMessage(errorCode, t('login.error_fallback'))}
             </div>
           )}
 
@@ -102,24 +106,23 @@ export default function LoginPage() {
           {licenseAttention && lic && (
             <div
               role={licenseDanger ? 'alert' : 'status'}
-              className={`mb-4 space-y-2 rounded-[var(--radius-md)] border p-3 text-sm text-slate-700 ${
-                licenseDanger ? 'border-danger/40 bg-red-50' : 'border-warning/70 bg-amber-50'
+              className={`mb-4 space-y-2 rounded-[var(--radius-md)] border p-3 text-sm text-text-secondary ${
+                licenseDanger
+                  ? 'border-danger/40 bg-danger-soft'
+                  : 'border-warning/70 bg-warning-soft'
               }`}
             >
               <div className="font-medium">
                 {t('settings.software_license.title')}:{' '}
                 {keystoreUnavailable
-                  ? localizedErrorMessage(
-                      'E-LIC-009',
-                      'مفاتيح أمان الجهاز غير متاحة — استعد مفاتيح الجهاز أولاً قبل تفعيل الترخيص',
-                    )
+                  ? localizedErrorMessage('E-LIC-009', t('errors.E-LIC-009'))
                   : licenseStatusLabel(lic.status)}
               </div>
               {lic.days_left != null && lic.days_left <= 14 && (
                 <div>{t('login.license_days_left', { days: lic.days_left })}</div>
               )}
               {keystoreUnavailable ? (
-                <div className="rounded-[var(--radius-sm)] border border-danger/30 bg-red-50 p-2 text-xs text-danger">
+                <div className="rounded-[var(--radius-sm)] border border-danger/30 bg-danger-soft p-2 text-xs text-danger">
                   {t('shell.keystore_recovery')}
                 </div>
               ) : (
@@ -163,7 +166,7 @@ export default function LoginPage() {
                   onClick={() => setShowPassword((v) => !v)}
                   aria-label={t(showPassword ? 'login.hide_password' : 'login.show_password')}
                   aria-pressed={showPassword}
-                  className="absolute inset-y-0 end-0.5 my-auto flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] text-slate-500 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
+                  className="absolute inset-y-0 end-0.5 my-auto flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] text-muted-text hover:text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500"
                 >
                   <Icon name={showPassword ? 'eye_off' : 'eye'} size={16} />
                 </button>
@@ -177,7 +180,7 @@ export default function LoginPage() {
             <Button type="submit" size="lg" className="w-full" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
-                  <Spinner className="size-4 border-white/70" aria-hidden />
+                  <Spinner className="size-4 border-primary-foreground/70" aria-hidden />
                   {t('login.submitting')}
                 </>
               ) : (

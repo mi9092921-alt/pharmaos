@@ -48,6 +48,7 @@ RULES: dict[str, Rule] = {
     "logout_thumb": Rule(10, 60),
     # re-approval after a restore
     "reapprove_thumb": Rule(10, 60),
+    "reapprove_code": Rule(5, 600),  # failures per issued code, for its whole TTL
     # sessions
     "refresh_token": Rule(30, 60),
     "read_session": Rule(60, 60),

@@ -1,6 +1,16 @@
 'use client';
 
-import { Badge, Button, Card, CardContent, QueryState, Select, Spinner, Tabs } from '@pharmaos/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  PageHeader,
+  QueryState,
+  Select,
+  Spinner,
+  Tabs,
+} from '@pharmaos/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
@@ -86,7 +96,7 @@ export default function AlertsPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   const data = alertsQuery.data;
@@ -94,28 +104,30 @@ export default function AlertsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('alerts.title')}</h1>
-        <div className="flex items-center gap-2">
-          {canManage && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => evaluateMutation.mutate()}
-              disabled={evaluateMutation.isPending}
-            >
-              {t('alerts.evaluate')}
-            </Button>
-          )}
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+      <PageHeader
+        title={t('alerts.title')}
+        actions={
+          <>
+            {canManage && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => evaluateMutation.mutate()}
+                disabled={evaluateMutation.isPending}
+              >
+                {t('alerts.evaluate')}
+              </Button>
+            )}
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </>
+        }
+      />
 
       <Tabs
         value={status}
@@ -140,11 +152,11 @@ export default function AlertsPage() {
                   {t(`alerts.severity_${alert.severity}`)}
                 </Badge>
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-slate-900">
+                  <p className="text-sm font-medium text-text">
                     {t(`alerts.rule_${alert.rule_key}`)}
                   </p>
-                  <p className="truncate text-xs text-slate-500">{renderMessage(alert)}</p>
-                  <p className="text-xs text-slate-400">
+                  <p className="truncate text-xs text-muted-text">{renderMessage(alert)}</p>
+                  <p className="text-xs text-text-subtle">
                     {t('alerts.last_seen')}: {formatDateTime(alert.last_seen)}
                   </p>
                 </div>

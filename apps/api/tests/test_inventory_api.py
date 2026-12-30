@@ -25,8 +25,9 @@ from pharmaos_api.models import (
     User,
 )
 from pharmaos_api.security.passwords import hash_password
+from pharmaos_api.timeutil import pharmacy_today
 
-FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=365)).isoformat()
 
 
 async def _seed_user(db_session: AsyncSession, role_code: str) -> str:
@@ -155,7 +156,7 @@ async def test_inventory_search_matches_scientific_name_for_pos(
 async def test_receive_rejects_expired_via_api(admin, branch, db_session: AsyncSession):
     client, csrf = admin
     med_id = await _make_med(db_session)
-    yesterday = (dt.date.today() - dt.timedelta(days=1)).isoformat()
+    yesterday = (pharmacy_today() - dt.timedelta(days=1)).isoformat()
     r = await _receive(
         client, csrf, branch_id=str(branch.id), medication_id=med_id, expiry=yesterday
     )

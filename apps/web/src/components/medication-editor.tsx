@@ -241,7 +241,7 @@ export function MedicationEditor({
         <div className="space-y-8">
           {/* --- Medication fields --- */}
           <section className="space-y-4">
-            <h3 className="text-sm font-bold text-slate-700">{t('catalog.edit_med')}</h3>
+            <h3 className="text-sm font-bold text-text-secondary">{t('catalog.edit_med')}</h3>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label={t('catalog.trade_name_ar')}>
                 <Input
@@ -296,7 +296,7 @@ export function MedicationEditor({
           {/* --- DDI Active Ingredients --- */}
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-slate-700">
+              <h3 className="text-sm font-bold text-text-secondary">
                 {t('catalog.ddi_ingredients_title')}
               </h3>
               {ingredients.length > 0 && (
@@ -304,7 +304,7 @@ export function MedicationEditor({
               )}
             </div>
             {ingredients.length === 0 && (
-              <div className="rounded-[var(--radius-md)] border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <div className="rounded-[var(--radius-md)] border border-warning-border bg-warning-soft px-3 py-2 text-xs text-warning-text">
                 {t('catalog.ddi_ingredients_unmapped')}
               </div>
             )}
@@ -312,9 +312,9 @@ export function MedicationEditor({
               {ingredients.map((ing) => (
                 <span
                   key={ing.ingredient_id}
-                  className="inline-flex items-center gap-2 rounded-full border border-border bg-slate-50 px-3 py-1 text-xs"
+                  className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs"
                 >
-                  <span className="font-medium text-slate-800">{ing.name}</span>
+                  <span className="font-medium text-text">{ing.name}</span>
                   <button
                     type="button"
                     className="text-danger hover:underline"
@@ -336,7 +336,7 @@ export function MedicationEditor({
                 placeholder={t('catalog.ddi_ingredients_search')}
               />
               {ingQuery.trim().length > 0 && (ingSearchQuery.data?.length ?? 0) > 0 && (
-                <div className="max-h-40 overflow-y-auto rounded-[var(--radius-md)] border border-border bg-white divide-y divide-border">
+                <div className="max-h-40 overflow-y-auto rounded-[var(--radius-md)] border border-border bg-surface-elevated divide-y divide-border">
                   {(ingSearchQuery.data ?? [])
                     .filter(
                       (opt) => !ingredients.some((sel) => sel.ingredient_id === opt.ingredient_id),
@@ -345,14 +345,14 @@ export function MedicationEditor({
                       <button
                         key={opt.ingredient_id}
                         type="button"
-                        className="flex w-full items-center justify-between px-3 py-1.5 text-start text-xs hover:bg-slate-50"
+                        className="flex w-full items-center justify-between px-3 py-1.5 text-start text-xs hover:bg-surface"
                         onClick={() => {
                           setIngredients((prev) => [...prev, opt]);
                           setIngQuery('');
                         }}
                       >
-                        <span className="font-medium text-slate-800">{opt.name}</span>
-                        <span className="font-mono text-[11px] text-slate-400">
+                        <span className="font-medium text-text">{opt.name}</span>
+                        <span className="font-mono text-[11px] text-text-subtle">
                           {opt.ingredient_id}
                         </span>
                       </button>
@@ -373,13 +373,13 @@ export function MedicationEditor({
           {/* --- Packaging levels & prices --- */}
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-700">{t('catalog.levels')}</h3>
+              <h3 className="text-sm font-bold text-text-secondary">{t('catalog.levels')}</h3>
               <Button size="sm" variant="outline" onClick={addLevel} disabled={levels.length >= 3}>
                 {t('catalog.add_level')}
               </Button>
             </div>
             {levels.length === 0 ? (
-              <p className="text-sm text-slate-500">{t('catalog.no_levels')}</p>
+              <p className="text-sm text-muted-text">{t('catalog.no_levels')}</p>
             ) : (
               <div className="space-y-2">
                 {levels.map((lvl, i) => (
@@ -480,7 +480,7 @@ export function MedicationEditor({
 
           {/* --- Barcodes --- */}
           <section className="space-y-3">
-            <h3 className="text-sm font-bold text-slate-700">{t('catalog.barcodes')}</h3>
+            <h3 className="text-sm font-bold text-text-secondary">{t('catalog.barcodes')}</h3>
             <div className="flex flex-wrap gap-2">
               {(detail?.barcodes ?? []).map((b) => (
                 <span
@@ -500,7 +500,7 @@ export function MedicationEditor({
                 </span>
               ))}
               {(detail?.barcodes ?? []).length === 0 && (
-                <span className="text-sm text-slate-500">—</span>
+                <span className="text-sm text-muted-text">—</span>
               )}
             </div>
             <form
@@ -604,7 +604,7 @@ function Toggle({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700">
+    <label className="flex cursor-pointer items-center gap-2 text-xs text-text-secondary">
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>

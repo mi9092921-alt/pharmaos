@@ -26,6 +26,7 @@ from pharmaos_api.models import (
 )
 from pharmaos_api.services import sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -115,7 +116,7 @@ async def _make_medication(
                 branch_id=branch.id,
                 medication_id=med.id,
                 batch_number=f"{uid}-{batch_suffix}",
-                expiry_date=dt.date.today() + dt.timedelta(days=expiry_days),
+                expiry_date=pharmacy_today() + dt.timedelta(days=expiry_days),
                 quantity=Decimal(tablets),
                 purchase_price=Decimal("2.00"),
             )

@@ -38,6 +38,7 @@ from pharmaos_api.printing.escpos import (
 )
 from pharmaos_api.services import receipt_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 # ------------------------------ builder units ------------------------------
 
@@ -187,7 +188,7 @@ async def _make_med_with_stock(
                 branch_id=branch_id,
                 medication_id=med.id,
                 batch_number=f"PRN-{uuid.uuid4().hex[:8]}",
-                expiry_date=dt.date.today() + dt.timedelta(days=days),
+                expiry_date=pharmacy_today() + dt.timedelta(days=days),
                 quantity=Decimal(tablets),
                 purchase_price=Decimal("2.00"),
             )

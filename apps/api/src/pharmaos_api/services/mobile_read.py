@@ -45,11 +45,16 @@ _LOW_THRESHOLD = "COALESCE(NULLIF(bi.reorder_point, 0), NULLIF(bi.min_stock_leve
 # input); user values are always bound parameters. S608 is suppressed per query.
 
 
-def _tz() -> ZoneInfo:
+def _tz() -> dt.tzinfo:
     try:
         return ZoneInfo(get_settings().device_timezone)
     except (ZoneInfoNotFoundError, ValueError):  # pragma: no cover - host fallback
-        return ZoneInfo("UTC")
+        # Windows Python installations do not ship the IANA database unless the
+        # optional ``tzdata`` wheel is installed.  UTC is available from the
+        # standard library and is a safe fallback for the read-only mobile
+        # dashboard; attempting ZoneInfo("UTC") here would fail for the same
+        # reason as the requested device zone.
+        return dt.UTC
 
 
 def day_bounds(day: dt.date) -> tuple[dt.datetime, dt.datetime]:

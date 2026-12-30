@@ -1,12 +1,14 @@
 # PharmaOS CI — the same gates we run locally, on every push/PR.
 #
 # Jobs (mirroring the original Phase-0 design, updated for M1..M11):
-#   js         — prettier format:check, eslint, tsc, turbo build (Node 22, pnpm 10)
-#   python     — ruff / black / mypy (strict) / pytest against PostgreSQL 17
-#                with the REAL migrations applied first (no mocked schema)
-#   migrations — up/down/re-up reversibility gate, RBAC-seed freshness
-#                (code is the source: packages/shared/permissions.ts),
-#                and idempotent double-apply
+#   js             — prettier format:check, eslint, tsc, turbo build (Node 22, pnpm 10)
+#   mobile         — apps/mobile typecheck + Jest unit tests (isolated pnpm project)
+#   mobile-android — Android prebuild + Gradle assembleDebug (JDK 17, Android SDK)
+#   python         — ruff / black / mypy (strict) / pytest against PostgreSQL 17
+#                    with the REAL migrations applied first (no mocked schema)
+#   migrations     — up/down/re-up reversibility gate, RBAC-seed freshness
+#                    (code is the source: packages/shared/permissions.ts),
+#                    and idempotent double-apply
 #
 # NOTE: this file is added via the GitHub web UI (the integration used for
 # pushes lacks the Workflows permission).
@@ -35,6 +37,8 @@ jobs:
       # The desktop build is tsc-only; the Electron binary is never executed in CI.
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       NEXT_TELEMETRY_DISABLED: '1'
+      # Silence upstream DEP0040/DEP0169 noise from pnpm/action-setup and actions/setup-node.
+      NODE_OPTIONS: '--no-deprecation'
     steps:
       - uses: actions/checkout@v5
       # pnpm version comes from "packageManager" in package.json (pnpm@10.x).
@@ -48,7 +52,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
-      - run: pnpm check:i18n
+      - run: pnpm check:guards
       - run: pnpm test
 
   python:
@@ -138,6 +142,8 @@ jobs:
     env:
       TZ: Africa/Cairo
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/pharmaos_updown
+      # Silence upstream DEP0040 noise from actions/setup-node.
+      NODE_OPTIONS: '--no-deprecation'
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -160,3 +166,60 @@ jobs:
           bash packages/db/scripts/apply-migrations.sh > second-apply.log 2>&1
           cat second-apply.log
           ! grep -q '^apply' second-apply.log
+
+  mobile:
+    name: Mobile — typecheck / jest (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: '--no-deprecation'
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/mobile/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+
+  mobile-android:
+    name: Mobile Android — prebuild / assembleDebug (JDK 17)
+    needs: mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_OPTIONS: '--no-deprecation'
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/mobile/pnpm-lock.yaml
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - run: pnpm install --frozen-lockfile
+      - run: npx expo prebuild -p android --clean
+      - name: Build debug APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: pharmaos-mobile-debug-apk
+          path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk

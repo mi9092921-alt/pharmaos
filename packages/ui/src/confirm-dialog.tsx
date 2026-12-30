@@ -40,7 +40,7 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={onClose} title={title} className="max-w-md">
       <div className="space-y-4">
-        <div className="text-sm leading-relaxed text-slate-700">{message}</div>
+        <div className="text-sm leading-relaxed text-text-secondary">{message}</div>
         <div className="flex justify-end gap-2 border-t border-border pt-4">
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             {cancelLabel}

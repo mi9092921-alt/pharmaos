@@ -6,15 +6,17 @@ import {
   Card,
   CardContent,
   ConfirmDialog,
+  DataTable,
   Input,
   Label,
   Modal,
+  PageHeader,
   Select,
   Spinner,
   Tabs,
 } from '@pharmaos/ui';
 
-import { canSeeFinancial } from '@pharmaos/shared';
+import { FINANCIAL_PERMISSION } from '@pharmaos/shared';
 
 import { DateInput } from '@/components/date-input';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -72,7 +74,7 @@ export default function InventoryPage() {
   // Decision D53: cost, purchase price and margin are financial data on every
   // channel. The shared probe is the same rule the API applies — a role without
   // it never sees a cost column or a price control it could not use.
-  const canSeeCost = useAuth((s) => canSeeFinancial(s.user?.role));
+  const canSeeCost = useAuth((s) => s.hasPermission(FINANCIAL_PERMISSION));
   const [tab, setTab] = useState<'stock' | 'expiry' | 'report'>('stock');
   const [branchId, setBranchId] = useState('');
 
@@ -91,26 +93,28 @@ export default function InventoryPage() {
     );
   }
   if (branches.length === 0) {
-    return <p className="py-10 text-center text-slate-500">{t('inventory.no_branch')}</p>;
+    return <p className="py-10 text-center text-muted-text">{t('inventory.no_branch')}</p>;
   }
 
   const currencyCode = branches.find((b) => b.id === branchId)?.currency_code ?? 'EGP';
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-bold text-slate-900">{t('inventory.title')}</h1>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs">{t('inventory.branch')}</Label>
-          <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </div>
+    <div className="mx-auto max-w-[1600px] space-y-6">
+      <PageHeader
+        title={t('inventory.title')}
+        actions={
+          <div className="flex items-center gap-2">
+            <Label className="text-xs">{t('inventory.branch')}</Label>
+            <Select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+      />
 
       <div className="flex gap-1 border-b border-border">
         <Tabs
@@ -231,7 +235,7 @@ function StockTab({
           placeholder={t('inventory.zone_filter')}
           maxLength={1}
         />
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
             checked={lowStock}
@@ -239,7 +243,7 @@ function StockTab({
           />
           {t('inventory.low_stock_only')}
         </label>
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
             checked={sort === 'location'}
@@ -256,49 +260,73 @@ function StockTab({
               <Spinner />
             </div>
           ) : rows.length === 0 ? (
-            <p className="py-6 text-center text-sm text-slate-500">{t('inventory.empty')}</p>
+            <p className="py-6 text-center text-sm text-muted-text">{t('inventory.empty')}</p>
           ) : (
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs text-slate-500">
-                  <th className="p-2 text-start">{t('inventory.medication')}</th>
-                  <th className="p-2 text-start">{t('inventory.on_hand')}</th>
-                  <th className="p-2 text-start">{t('inventory.reorder_point')}</th>
-                  <th className="p-2 text-start">{t('inventory.shelf')}</th>
-                  <th className="p-2 text-start">{t('inventory.price')}</th>
-                  <th className="p-2 text-start"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r: InventoryRow) => (
-                  <tr key={r.medication_id} className="border-b border-border/60">
-                    <td className="p-2 font-medium text-slate-800">
-                      {r.trade_name_ar ?? r.trade_name}
-                      {r.low_stock && (
+            <DataTable
+              dense
+              rows={rows}
+              getRowKey={(row) => row.medication_id}
+              empty={t('inventory.empty')}
+              columns={[
+                {
+                  key: 'medication',
+                  header: t('inventory.medication'),
+                  cell: (row) => (
+                    <span className="font-medium text-text">
+                      {row.trade_name_ar ?? row.trade_name}
+                      {row.low_stock && (
                         <Badge tone="warning" className="ms-2">
                           {t('inventory.low')}
                         </Badge>
                       )}
-                    </td>
-                    <td className="p-2 tabular-nums text-slate-800">{fmt(r.cached_quantity)}</td>
-                    <td className="p-2 tabular-nums text-slate-500">
-                      {r.reorder_point ? fmt(r.reorder_point) : '—'}
-                    </td>
-                    <td className="p-2 text-slate-500">
-                      {r.shelf_location ? (
-                        <Badge tone="neutral" className="tabular-nums">
-                          {r.shelf_location}
-                        </Badge>
-                      ) : (
-                        <span className="text-xs text-slate-400">{t('inventory.no_location')}</span>
-                      )}
-                    </td>
-                    <td className="p-2 tabular-nums text-slate-800">
-                      {r.selling_price !== null ? formatMoney(r.selling_price, currencyCode) : '—'}
-                    </td>
-                    <td className="flex flex-wrap justify-end gap-1 p-2">
+                    </span>
+                  ),
+                },
+                {
+                  key: 'on_hand',
+                  header: t('inventory.on_hand'),
+                  className: 'tabular-nums',
+                  cell: (row) => fmt(row.cached_quantity),
+                },
+                {
+                  key: 'reorder_point',
+                  header: t('inventory.reorder_point'),
+                  className: 'tabular-nums text-muted-text',
+                  cell: (row) => (row.reorder_point ? fmt(row.reorder_point) : '—'),
+                },
+                {
+                  key: 'shelf',
+                  header: t('inventory.shelf'),
+                  cell: (row) =>
+                    row.shelf_location ? (
+                      <Badge tone="neutral" className="tabular-nums">
+                        {row.shelf_location}
+                      </Badge>
+                    ) : (
+                      <span className="text-xs text-muted-text">{t('inventory.no_location')}</span>
+                    ),
+                },
+                ...(canSeeCost
+                  ? [
+                      {
+                        key: 'price',
+                        header: t('inventory.price'),
+                        className: 'tabular-nums',
+                        cell: (row: InventoryRow) =>
+                          row.selling_price !== null
+                            ? formatMoney(row.selling_price, currencyCode)
+                            : '—',
+                      },
+                    ]
+                  : []),
+                {
+                  key: 'actions',
+                  header: '',
+                  className: 'min-w-64',
+                  cell: (row) => (
+                    <div className="flex flex-wrap justify-end gap-1">
                       {canEdit && (
-                        <Button size="sm" variant="outline" onClick={() => setSettingsFor(r)}>
+                        <Button size="sm" variant="outline" onClick={() => setSettingsFor(row)}>
                           {t('inventory.stock_settings')}
                         </Button>
                       )}
@@ -312,7 +340,7 @@ function StockTab({
                                 branchId,
                                 kind: 'pharmacy',
                                 source: 'manual',
-                                medicationId: r.medication_id,
+                                medicationId: row.medication_id,
                               });
                               toast.success(t('shortages.added'));
                             } catch (e) {
@@ -328,18 +356,18 @@ function StockTab({
                         variant="ghost"
                         onClick={() =>
                           setBatchesFor({
-                            id: r.medication_id,
-                            name: r.trade_name_ar ?? r.trade_name,
+                            id: row.medication_id,
+                            name: row.trade_name_ar ?? row.trade_name,
                           })
                         }
                       >
                         {t('inventory.view_batches')}
                       </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  ),
+                },
+              ]}
+            />
           )}
         </CardContent>
       </Card>
@@ -421,7 +449,7 @@ function IntegrityBar({
   if (!report) return null;
   return (
     <div className="flex items-center gap-3 text-sm">
-      <span className="text-slate-500">{t('inventory.integrity')}:</span>
+      <span className="text-muted-text">{t('inventory.integrity')}:</span>
       {report.ok ? (
         <Badge tone="success">{t('inventory.drift_ok')}</Badge>
       ) : (
@@ -487,11 +515,11 @@ function BatchesModal({
           <Spinner />
         </div>
       ) : batches.length === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-500">—</p>
+        <p className="py-6 text-center text-sm text-muted-text">—</p>
       ) : (
-        <table className="w-full text-sm">
+        <table className="data-grid-spreadsheet w-full text-sm">
           <thead>
-            <tr className="border-b border-border text-xs text-slate-500">
+            <tr className="border-b border-border text-xs text-muted-text">
               <th className="p-2 text-start">{t('inventory.batch_number')}</th>
               <th className="p-2 text-start">{t('inventory.expiry')}</th>
               <th className="p-2 text-start">{t('inventory.quantity')}</th>
@@ -503,11 +531,11 @@ function BatchesModal({
           <tbody>
             {batches.map((b) => (
               <tr key={b.id} className="border-b border-border/60">
-                <td className="p-2 font-mono text-slate-800">{b.batch_number}</td>
-                <td className="p-2 tabular-nums text-slate-600">{b.expiry_date}</td>
-                <td className="p-2 tabular-nums text-slate-800">{fmt(b.quantity)}</td>
+                <td className="p-2 font-mono text-text">{b.batch_number}</td>
+                <td className="p-2 tabular-nums text-text-secondary">{b.expiry_date}</td>
+                <td className="p-2 tabular-nums text-text">{fmt(b.quantity)}</td>
                 {canSeeCost && (
-                  <td className="p-2 tabular-nums text-slate-800">
+                  <td className="p-2 tabular-nums text-text">
                     {formatUnitCost(b.purchase_price, currencyCode)}
                   </td>
                 )}
@@ -683,7 +711,7 @@ function BatchActionModal({
             <div className="space-y-1.5">
               <Label>{t('inventory.reason')}</Label>
               <Input value={reason} onChange={(e) => setReason(e.target.value)} required />
-              <p className="text-xs text-slate-500">{t('inventory.reason_required')}</p>
+              <p className="text-xs text-muted-text">{t('inventory.reason_required')}</p>
             </div>
           </>
         )}
@@ -717,7 +745,7 @@ function BatchActionModal({
             <div className="space-y-1.5">
               <Label>{t('inventory.reason')}</Label>
               <Input value={reason} onChange={(e) => setReason(e.target.value)} required />
-              <p className="text-xs text-slate-500">{t('inventory.price_reason_hint')}</p>
+              <p className="text-xs text-muted-text">{t('inventory.price_reason_hint')}</p>
             </div>
           </>
         )}
@@ -1068,22 +1096,22 @@ function ReceiveModal({
               }
             }}
           />
-          <p className="text-xs text-slate-500">{t('inventory.scan_hint')}</p>
+          <p className="text-xs text-muted-text">{t('inventory.scan_hint')}</p>
           {serials.length > 0 && (
             <div className="space-y-1 pt-1">
-              <p className="text-xs font-medium text-slate-600">
+              <p className="text-xs font-medium text-text-secondary">
                 {t('inventory.captured_serials')}: {serials.length}
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {serials.map((s) => (
                   <span
                     key={s}
-                    className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 font-mono text-xs text-slate-700 ring-1 ring-border"
+                    className="inline-flex items-center gap-1 rounded-full bg-surface-elevated px-2 py-0.5 font-mono text-xs text-text-secondary ring-1 ring-border"
                   >
                     {s}
                     <button
                       type="button"
-                      className="text-slate-400 hover:text-danger"
+                      className="text-text-subtle hover:text-danger"
                       aria-label={t('inventory.remove_serial')}
                       onClick={() => setSerials((prev) => prev.filter((x) => x !== s))}
                     >
@@ -1167,12 +1195,13 @@ function ReceiveModal({
                 </div>
               )}
               {term.trim().length >= 2 && results.length === 0 && !searchQuery.isLoading && (
-                <div className="rounded-[var(--radius-md)] border border-dashed border-border p-3 text-center text-xs text-slate-500">
+                <div className="rounded-[var(--radius-md)] border border-dashed border-border p-3 text-center text-xs text-muted-text">
                   <p>{t('inventory.med_not_found')}</p>
                   <Link
                     href="/catalog"
                     className="mt-1.5 inline-block font-semibold text-primary-600 hover:underline"
                     target="_blank"
+                    rel="noopener noreferrer"
                   >
                     + {t('catalog.add')}
                   </Link>
@@ -1242,7 +1271,7 @@ function ReceiveModal({
                   ))}
                 </Select>
                 {Number(quantity) > 0 && factor > 1 && (
-                  <p className="numeric text-xs text-slate-500">
+                  <p className="numeric text-xs text-muted-text">
                     = {String(Number((Number(quantity) * factor).toFixed(3)))} {deepestName}
                   </p>
                 )}
@@ -1282,7 +1311,7 @@ function ReceiveModal({
                 value={sellingPrice}
                 onChange={(e) => setSellingPrice(e.target.value)}
               />
-              <p className="text-xs text-slate-500">{t('inventory.selling_price_hint')}</p>
+              <p className="text-xs text-muted-text">{t('inventory.selling_price_hint')}</p>
             </div>
           )}
           <div className="space-y-1.5">
@@ -1294,7 +1323,7 @@ function ReceiveModal({
               placeholder={t('inventory.shelf_placeholder')}
               maxLength={10}
             />
-            <p className="text-xs text-slate-500">{t('inventory.shelf_receive_hint')}</p>
+            <p className="text-xs text-muted-text">{t('inventory.shelf_receive_hint')}</p>
           </div>
         </div>
 
@@ -1440,7 +1469,7 @@ function ExpiryAlertsTab({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-500">
+        <p className="text-sm text-muted-text">
           {t('inventory.expiry_as_of')}: <span className="tabular-nums">{data.as_of}</span>
         </p>
         {canAdjust && (
@@ -1476,13 +1505,13 @@ function ExpiryAlertsTab({
           return (
             <Card key={key}>
               <CardContent className="space-y-2 pt-5">
-                <div className="text-xs text-slate-500">{t(`inventory.bucket_${key}`)}</div>
-                <div className="text-2xl font-bold tabular-nums text-slate-900">{bucket.count}</div>
+                <div className="text-xs text-muted-text">{t(`inventory.bucket_${key}`)}</div>
+                <div className="text-2xl font-bold tabular-nums text-text">{bucket.count}</div>
                 <Badge tone={SEV_TONE[bucket.severity] ?? 'neutral'}>
                   {t(`inventory.severity_${bucket.severity}`)}
                 </Badge>
                 {canSeeCost && (
-                  <div className="text-xs text-slate-500">
+                  <div className="text-xs text-muted-text">
                     {t('inventory.value')}:{' '}
                     <span className="tabular-nums">{bucket.total_value}</span>
                   </div>
@@ -1494,7 +1523,7 @@ function ExpiryAlertsTab({
       </div>
 
       {data.totals.count === 0 ? (
-        <p className="py-6 text-center text-sm text-slate-500">{t('inventory.no_alerts')}</p>
+        <p className="py-6 text-center text-sm text-muted-text">{t('inventory.no_alerts')}</p>
       ) : (
         ALERT_BUCKETS.map((key) => {
           const bucket = data.buckets[key];
@@ -1503,14 +1532,14 @@ function ExpiryAlertsTab({
             <Card key={key}>
               <CardContent className="pt-6">
                 <div className="mb-3 flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-slate-800">
+                  <h2 className="text-sm font-semibold text-text">
                     {t(`inventory.bucket_${key}`)}
                   </h2>
                   <Badge tone={SEV_TONE[bucket.severity] ?? 'neutral'}>{bucket.count}</Badge>
                 </div>
-                <table className="w-full text-sm">
+                <table className="data-grid-spreadsheet w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border text-xs text-slate-500">
+                    <tr className="border-b border-border text-xs text-muted-text">
                       <th className="p-2 text-start">{t('inventory.medication')}</th>
                       <th className="p-2 text-start">{t('inventory.batch_number')}</th>
                       <th className="p-2 text-start">{t('inventory.expiry')}</th>
@@ -1522,16 +1551,14 @@ function ExpiryAlertsTab({
                   <tbody>
                     {bucket.batches.map((b) => (
                       <tr key={b.batch_id} className="border-b border-border/60">
-                        <td className="p-2 font-medium text-slate-800">
+                        <td className="p-2 font-medium text-text">
                           {b.trade_name_ar ?? b.trade_name}
                         </td>
-                        <td className="p-2 font-mono text-slate-600">{b.batch_number}</td>
-                        <td className="p-2 tabular-nums text-slate-600">{b.expiry_date}</td>
-                        <td className="p-2 tabular-nums text-slate-600">{b.days_left}</td>
-                        <td className="p-2 tabular-nums text-slate-800">{fmt(b.quantity)}</td>
-                        {canSeeCost && (
-                          <td className="p-2 tabular-nums text-slate-800">{b.value}</td>
-                        )}
+                        <td className="p-2 font-mono text-text-secondary">{b.batch_number}</td>
+                        <td className="p-2 tabular-nums text-text-secondary">{b.expiry_date}</td>
+                        <td className="p-2 tabular-nums text-text-secondary">{b.days_left}</td>
+                        <td className="p-2 tabular-nums text-text">{fmt(b.quantity)}</td>
+                        {canSeeCost && <td className="p-2 tabular-nums text-text">{b.value}</td>}
                         <td className="p-2">
                           <Button
                             size="sm"
@@ -1609,9 +1636,9 @@ function BatchReportTab({ branchId, canSeeCost }: { branchId: string; canSeeCost
 
       <Card>
         <CardContent className="pt-6">
-          <table className="w-full text-sm">
+          <table className="data-grid-spreadsheet w-full text-sm">
             <thead>
-              <tr className="border-b border-border text-xs text-slate-500">
+              <tr className="border-b border-border text-xs text-muted-text">
                 <th className="p-2 text-start">{t('inventory.report_status')}</th>
                 <th className="p-2 text-start">{t('inventory.report_count')}</th>
                 <th className="p-2 text-start">{t('inventory.report_qty')}</th>
@@ -1626,10 +1653,10 @@ function BatchReportTab({ branchId, canSeeCost }: { branchId: string; canSeeCost
                     <td className="p-2">
                       <Badge tone={STATUS_TONE[s] ?? 'neutral'}>{statusLabel(s)}</Badge>
                     </td>
-                    <td className="p-2 tabular-nums text-slate-800">{row.count}</td>
-                    <td className="p-2 tabular-nums text-slate-800">{fmt(row.total_quantity)}</td>
+                    <td className="p-2 tabular-nums text-text">{row.count}</td>
+                    <td className="p-2 tabular-nums text-text">{fmt(row.total_quantity)}</td>
                     {canSeeCost && (
-                      <td className="p-2 tabular-nums text-slate-800">{row.total_value}</td>
+                      <td className="p-2 tabular-nums text-text">{row.total_value}</td>
                     )}
                   </tr>
                 );
@@ -1652,11 +1679,11 @@ function KpiCard({
   tone: 'success' | 'danger' | 'neutral';
 }) {
   const color =
-    tone === 'success' ? 'text-emerald-700' : tone === 'danger' ? 'text-red-700' : 'text-slate-900';
+    tone === 'success' ? 'text-success' : tone === 'danger' ? 'text-danger' : 'text-text';
   return (
     <Card>
       <CardContent className="space-y-1 pt-5">
-        <div className="text-xs text-slate-500">{label}</div>
+        <div className="text-xs text-muted-text">{label}</div>
         <div className={'text-2xl font-bold tabular-nums ' + color}>{value}</div>
       </CardContent>
     </Card>

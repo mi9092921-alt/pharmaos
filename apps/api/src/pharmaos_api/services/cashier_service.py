@@ -39,7 +39,7 @@ Rules:
 
 import datetime as dt
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -54,7 +54,7 @@ _ZERO = Decimal("0.00")
 
 
 def _q2(value: Decimal) -> Decimal:
-    return value.quantize(Decimal("0.01"))
+    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 async def get_open_session(

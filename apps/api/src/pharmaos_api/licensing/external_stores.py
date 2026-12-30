@@ -165,7 +165,17 @@ class PosixStateStore(ExternalStoreProvider):
 
 
 def default_providers() -> list[ExternalStoreProvider]:
-    """The two Windows stores per P4 §3; one POSIX shim elsewhere."""
+    """Return the device's authenticated clock stores.
+
+    Production Windows uses the two independent stores required by P4 §3.
+    Development keeps a file store under the configured data directory so a
+    repo checkout cannot accidentally read or invalidate a real/global
+    ``%PROGRAMDATA%`` store from another installation.
+    """
     if sys.platform == "win32":
+        from pharmaos_api.config import default_data_dir, get_settings
+
+        if not get_settings().is_production:
+            return [WindowsFileStore(base_dir=default_data_dir())]
         return [WindowsFileStore(), WindowsRegistryStore()]
     return [PosixStateStore()]

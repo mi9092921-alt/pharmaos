@@ -63,7 +63,12 @@ DEVICE_SECRET_NAMES = (
     CLOCK_HMAC_KEY_NAME,
 )
 
-_DEV_STORE_DIR = Path(".pharmaos-devkeys")
+# Tests may override this path directly.  In a running device/dev process the
+# fallback must follow the configured data directory instead of the process
+# CWD: the launcher, API, CLI, and migration preflight do not necessarily share
+# a working directory, and a stale/inaccessible CWD can otherwise prevent
+# startup migrations from running.
+_DEV_STORE_DIR: Path | None = None
 
 
 def _configure_keyring_persist() -> None:
@@ -92,8 +97,16 @@ class KeystoreUnavailableError(RuntimeError):
     """No secure keystore available in production."""
 
 
+def _dev_store_dir() -> Path:
+    if _DEV_STORE_DIR is not None:
+        return _DEV_STORE_DIR
+    from pharmaos_api.config import default_data_dir
+
+    return default_data_dir() / ".pharmaos-devkeys"
+
+
 def _dev_store_path(name: str) -> Path:
-    return _DEV_STORE_DIR / name
+    return _dev_store_dir() / name
 
 
 def _dev_get(name: str) -> str | None:
@@ -104,7 +117,7 @@ def _dev_get(name: str) -> str | None:
 
 
 def _dev_set(name: str, value: str) -> None:
-    _DEV_STORE_DIR.mkdir(mode=0o700, exist_ok=True)
+    _dev_store_dir().mkdir(mode=0o700, exist_ok=True)
     path = _dev_store_path(name)
     path.write_text(value, encoding="utf-8")
     os.chmod(path, 0o600)

@@ -37,6 +37,7 @@ from pharmaos_api.services import (
     sales_service,
 )
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 async def _return_batches(
@@ -118,7 +119,7 @@ async def _receive(db_session, actor, branch, med_id, *, qty):  # type: ignore[n
         branch_id=branch.id,
         medication_id=uuid.UUID(med_id),
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(qty),
         purchase_price=Decimal("1.00"),
     )

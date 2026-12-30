@@ -1,0 +1,15 @@
+{
+  "_meta": {
+    "started_at": "2026-12-21",
+    "note": "Files prettier owns: they must be formatted, and the format job fails if any of them is not. The list may only grow. A lane that formats a file, or substantially rewrites one, adds it in the same commit - without that rule the list never grows and the job is decoration. The rest of the repository is reported by count and not by verdict: 1,240 files not yet formatted is honest and improves, a red job nobody reads is what this replaced.",
+    "total_unformatted_at_start": 119
+  },
+  "owned": [
+    "apps/web/harness/entry/params.ts",
+    "apps/web/src/components/server-busy-notice.tsx",
+    "apps/web/src/lib/server-busy.ts",
+    "apps/web/src/lib/server-busy.test.ts",
+    "apps/web/src/app/(app)/pos/payment-busy.dom.test.tsx",
+    "packages/shared/src/errors.ts"
+  ]
+}

@@ -45,7 +45,7 @@ export default function BarcodeScreen() {
               <Row title={t('barcode.shelf')} value={card.shelf_location ?? '—'} />
               <Row
                 title={t('barcode.price')}
-                value={card.selling_price ? `${card.selling_price} ج.م` : '—'}
+                value={card.selling_price ? `${card.selling_price} ${t('currency.egp')}` : '—'}
               />
               <Row title={t('barcode.batches')} value={String(card.expiring_batches_count)} />
               {card.packaging.length > 0 ? (

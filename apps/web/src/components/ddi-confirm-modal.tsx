@@ -177,30 +177,30 @@ export function DdiConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-overlay p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ddi-modal-title"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-lg)] border border-border bg-white p-6 shadow-xl">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-lg)] border border-border bg-surface-elevated p-6 shadow-xl">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-          <h2 id="ddi-modal-title" className="text-lg font-bold text-slate-900">
+          <h2 id="ddi-modal-title" className="text-lg font-bold text-text">
             {t('pos.ddi_modal_title')}
           </h2>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-text">
             {result.dataset_version && <Badge tone="neutral">v{result.dataset_version}</Badge>}
             <span>{t('pos.ddi_basket_only_label')}</span>
           </div>
         </div>
 
         {!result.check_completed && (
-          <div className="mt-3 rounded-[var(--radius-md)] border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          <div className="mt-3 rounded-[var(--radius-md)] border border-warning-border bg-warning-soft p-3 text-xs text-warning-text">
             {t('pos.ddi_check_failed_banner')}
           </div>
         )}
 
         {result.unidentified.length > 0 && (
-          <div className="mt-3 rounded-[var(--radius-md)] border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+          <div className="mt-3 rounded-[var(--radius-md)] border border-warning-border bg-warning-soft p-3 text-xs text-warning-text">
             <div className="font-semibold">{t('pos.ddi_unidentified_banner')}</div>
             <ul className="mt-1.5 list-disc space-y-1 ps-4">
               {result.unidentified.map((u, idx) => {
@@ -217,7 +217,7 @@ export function DdiConfirmModal({
                 );
               })}
             </ul>
-            <p className="mt-2 text-[11px] text-amber-800">{t('pos.ddi_unidentified_hint')}</p>
+            <p className="mt-2 text-[11px] text-warning-text">{t('pos.ddi_unidentified_hint')}</p>
           </div>
         )}
 
@@ -229,32 +229,30 @@ export function DdiConfirmModal({
             return (
               <div
                 key={key}
-                className="rounded-[var(--radius-md)] border border-border bg-slate-50 p-4 text-sm"
+                className="rounded-[var(--radius-md)] border border-border bg-surface p-4 text-sm"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-semibold text-slate-900">
+                  <div className="font-semibold text-text">
                     {alert.ingredient_a_name ?? alert.ingredient_a} ×{' '}
                     {alert.ingredient_b_name ?? alert.ingredient_b}
                   </div>
                   <Badge tone={severityBadgeTone(sev)}>{t(`pos.ddi_severity_${sev}`)}</Badge>
                 </div>
 
-                {alert.clinical_effect && (
-                  <p className="mt-2 text-slate-800">{alert.clinical_effect}</p>
-                )}
+                {alert.clinical_effect && <p className="mt-2 text-text">{alert.clinical_effect}</p>}
                 {alert.mechanism && (
-                  <p className="mt-1 text-xs text-slate-600">
+                  <p className="mt-1 text-xs text-text-secondary">
                     <span className="font-semibold">{t('pos.ddi_mechanism')}: </span>
                     {alert.mechanism}
                   </p>
                 )}
                 {alert.management && (
-                  <p className="mt-1 text-xs text-slate-700">
+                  <p className="mt-1 text-xs text-text-secondary">
                     <span className="font-semibold">{t('pos.ddi_management')}: </span>
                     {alert.management}
                   </p>
                 )}
-                <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-slate-500">
+                <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-muted-text">
                   <span>
                     {t('pos.ddi_source')}: {alert.evidence_type ?? 'label'}{' '}
                     {alert.source_section ? `§${alert.source_section}` : ''}
@@ -266,11 +264,11 @@ export function DdiConfirmModal({
 
                 {requiresPairReason && (
                   <div className="mt-3">
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1 block text-xs font-medium text-text-secondary">
                       {t('pos.ddi_reason_label')} *
                     </label>
                     <select
-                      className="w-full rounded-[var(--radius-md)] border border-border bg-white px-3 py-2 text-sm"
+                      className="w-full rounded-[var(--radius-md)] border border-border bg-surface-elevated px-3 py-2 text-sm"
                       value={reasonByPair[key] ?? ''}
                       onChange={(e) =>
                         setReasonByPair((prev) => ({ ...prev, [key]: e.target.value }))
@@ -292,20 +290,20 @@ export function DdiConfirmModal({
 
         {alerts.length === 0 && result.review_required.length > 0 && (
           <div className="mt-4 space-y-2">
-            <div className="text-xs font-semibold text-slate-700">
+            <div className="text-xs font-semibold text-text-secondary">
               {t('pos.ddi_review_candidates_title')}
             </div>
             {result.review_required.map((item, idx) => (
               <div
                 key={`rev:${item.interaction_id ?? idx}`}
-                className="rounded-[var(--radius-md)] border border-border bg-slate-50 p-3 text-xs"
+                className="rounded-[var(--radius-md)] border border-border bg-surface p-3 text-xs"
               >
-                <div className="font-semibold text-slate-900">
+                <div className="font-semibold text-text">
                   {item.ingredient_a_name ?? item.ingredient_a} ×{' '}
                   {item.ingredient_b_name ?? item.ingredient_b}
                 </div>
                 {item.clinical_effect && (
-                  <p className="mt-1 text-slate-700">{item.clinical_effect}</p>
+                  <p className="mt-1 text-text-secondary">{item.clinical_effect}</p>
                 )}
               </div>
             ))}
@@ -313,11 +311,13 @@ export function DdiConfirmModal({
         )}
 
         {needsReauth && (
-          <div className="mt-4 space-y-3 rounded-[var(--radius-md)] border border-red-200 bg-red-50/50 p-4">
-            <div className="text-sm font-semibold text-red-900">{t('pos.ddi_reauth_title')}</div>
+          <div className="mt-4 space-y-3 rounded-[var(--radius-md)] border border-danger-border bg-danger-soft/50 p-4">
+            <div className="text-sm font-semibold text-danger-text">
+              {t('pos.ddi_reauth_title')}
+            </div>
             {!hasAckPerm && (
               <div>
-                <label className="mb-1 block text-xs text-slate-700">
+                <label className="mb-1 block text-xs text-text-secondary">
                   {t('pos.ddi_reauth_delegate_user')}
                 </label>
                 <Input
@@ -328,7 +328,7 @@ export function DdiConfirmModal({
               </div>
             )}
             <div>
-              <label className="mb-1 block text-xs text-slate-700">
+              <label className="mb-1 block text-xs text-text-secondary">
                 {t('pos.ddi_reauth_password')} *
               </label>
               <Input

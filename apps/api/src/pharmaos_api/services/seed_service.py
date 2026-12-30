@@ -29,7 +29,7 @@ Performance: batched Core inserts (25k rows in seconds, not ORM-per-row).
 
 import csv
 from dataclasses import dataclass, field
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -266,7 +266,9 @@ async def seed_catalog(
             report.skipped_duplicate_in_file += 1
             continue
         try:
-            price = Decimal((row.get("price_egp") or "").strip() or "0").quantize(Decimal("0.01"))
+            price = Decimal((row.get("price_egp") or "").strip() or "0").quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
             if price < 0:
                 raise InvalidOperation
         except InvalidOperation:

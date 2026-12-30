@@ -20,6 +20,7 @@ from pharmaos_api.services.shortage_service import (
     SUBSTITUTE_MATCH_SAME,
     classify_substitute,
 )
+from pharmaos_api.timeutil import pharmacy_today
 
 SH = "/api/v1/shortages"
 
@@ -125,7 +126,7 @@ async def _stock(db_session, branch, med):
         branch_id=branch.id,
         medication_id=med.id,
         batch_number=f"B-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=300),
+        expiry_date=pharmacy_today() + dt.timedelta(days=300),
         quantity=Decimal("20"),
         purchase_price=Decimal("2.00"),
     )

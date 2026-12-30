@@ -1,19 +1,56 @@
 'use client';
 
-import { Badge, Button, ConfirmDialog, Icon } from '@pharmaos/ui';
+import { Icon } from '@pharmaos/ui';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import Image from 'next/image';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 
-import {
-  getUnreadCount,
-  listInventoryBranches,
-  listNotifications,
-  logout as apiLogout,
-} from '@/lib/api';
+import { listInventoryBranches, listNotifications } from '@/lib/api';
 import { useAuth } from '@/lib/auth-store';
 import { t } from '@/lib/i18n';
 import { useOnline } from '@/lib/use-online';
+import { NAV_ITEMS, type NavItem, canAccess } from '@/lib/nav';
+import { NativeWindowControls } from '@/components/window-controls';
+
+const TOPBAR_GROUPS = [
+  { id: 'home', labelKey: 'topbar.group.home', hrefs: ['/'] },
+  { id: 'catalog', labelKey: 'topbar.group.catalog', hrefs: ['/catalog', '/catalog/trust'] },
+  {
+    id: 'sales',
+    labelKey: 'topbar.group.sales',
+    hrefs: ['/pos', '/returns', '/prescriptions', '/receivables'],
+  },
+  {
+    id: 'warehouse',
+    labelKey: 'topbar.group.warehouse',
+    hrefs: ['/inventory', '/stocktake', '/shortages'],
+  },
+  { id: 'customers', labelKey: 'topbar.group.customers', hrefs: ['/customers'] },
+  { id: 'purchases', labelKey: 'topbar.group.purchases', hrefs: ['/purchases'] },
+  {
+    id: 'finance',
+    labelKey: 'topbar.group.finance',
+    hrefs: ['/finance', '/compliance', '/cashier'],
+  },
+  { id: 'reports', labelKey: 'topbar.group.reports', hrefs: ['/reports', '/system-health'] },
+  {
+    id: 'records',
+    labelKey: 'topbar.group.records',
+    hrefs: ['/audit', '/alerts', '/notifications'],
+  },
+  {
+    id: 'staff',
+    labelKey: 'topbar.group.staff',
+    hrefs: ['/users', '/roles', '/tills', '/devices'],
+  },
+  {
+    id: 'app',
+    labelKey: 'topbar.group.app',
+    hrefs: ['/settings', '/settings/branch', '/setup', '/about'],
+  },
+] as const;
 
 /** Polls every branch's newest rows and fires an OS toast (Notification API —
  * native on the Electron desktop shell, permission-gated in browsers) for NEW
@@ -67,86 +104,150 @@ function useDesktopToasts(branchIds: string[], enabled: boolean) {
 export function Topbar() {
   const router = useRouter();
   const online = useOnline();
+  const pathname = usePathname();
   const user = useAuth((s) => s.user);
-  const setUser = useAuth((s) => s.setUser);
   const canNotifications = useAuth((s) => s.hasPermission('notifications.view'));
-  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{
+    top: number;
+    insetInlineStart: number;
+  } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const roleLabel = user?.role ? t(`role.${user.role}`) : '';
+  const hasPermission = useAuth((s) => s.hasPermission);
+  const topbarGroups = useMemo(
+    () =>
+      TOPBAR_GROUPS.map((group) => ({
+        ...group,
+        items: group.hrefs
+          .map((href) => NAV_ITEMS.find((item) => item.href === href))
+          .filter((item): item is NavItem =>
+            Boolean(item && !item.internalOnly && item.ready && canAccess(item, hasPermission)),
+          ),
+      })).filter((group) => group.items.length > 0),
+    [hasPermission, user?.id, user?.role],
+  );
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const onDocumentPointerDown = (event: PointerEvent) => {
+      if (!menuRef.current?.contains(event.target as Node)) setOpenMenu(null);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenu(null);
+    };
+    const closeOnViewportChange = () => setOpenMenu(null);
+    document.addEventListener('pointerdown', onDocumentPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', closeOnViewportChange);
+    window.addEventListener('scroll', closeOnViewportChange, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDocumentPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', closeOnViewportChange);
+      window.removeEventListener('scroll', closeOnViewportChange, true);
+    };
+  }, [openMenu]);
+
+  const toggleMenu = (event: MouseEvent<HTMLButtonElement>, groupId: string) => {
+    if (openMenu === groupId) {
+      setOpenMenu(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const isRtl = document.documentElement.dir === 'rtl';
+    setMenuPosition({
+      top: rect.bottom + 5,
+      insetInlineStart: Math.max(8, isRtl ? window.innerWidth - rect.right : rect.left),
+    });
+    setOpenMenu(groupId);
+  };
 
   const branchesQuery = useQuery({
     queryKey: ['inv-branches'],
     queryFn: listInventoryBranches,
-    enabled: canNotifications,
+    enabled: canNotifications || hasPermission('inventory.view') || hasPermission('settings.view'),
   });
   const branchIds = (branchesQuery.data ?? []).map((b) => b.id);
-  const unreadQuery = useQuery({
-    queryKey: ['notifications-unread'],
-    queryFn: () => getUnreadCount(),
-    enabled: canNotifications,
-    refetchInterval: 30_000,
-  });
-  const unread = unreadQuery.data?.unread ?? 0;
   useDesktopToasts(branchIds, canNotifications);
-
-  const onLogout = async () => {
-    try {
-      await apiLogout();
-    } finally {
-      setUser(null);
-      router.replace('/login');
-    }
-  };
 
   return (
     <>
-      <header className="flex h-16 items-center justify-between border-b border-border bg-white px-6">
-        <Badge tone={online ? 'success' : 'warning'}>
-          <span
-            className={`size-2 rounded-full ${online ? 'bg-success' : 'bg-warning'}`}
-            aria-hidden
-          />
+      <header className="pharma-topbar">
+        <Link href="/" className="pharma-topbar-brand" aria-label={t('app.name')}>
+          <Image src="/brand/pharmaos-lockup.svg" alt="PharmaOS" width={136} height={32} priority />
+        </Link>
+        <nav ref={menuRef} className="pharma-topbar-nav" aria-label={t('topbar.nav_label')}>
+          {topbarGroups.map((group) => {
+            const primaryItem = group.items[0];
+            if (!primaryItem) return null;
+            const active = group.hrefs.some(
+              (href) => pathname === href || pathname.startsWith(`${href}/`),
+            );
+            const hasSubpages = group.items.length > 1;
+            if (hasSubpages) {
+              return (
+                <div key={group.id} className="pharma-topbar-menu-wrap">
+                  <button
+                    type="button"
+                    className={`pharma-topbar-link pharma-topbar-menu-trigger${active ? ' is-active' : ''}`}
+                    aria-haspopup="menu"
+                    aria-expanded={openMenu === group.id}
+                    onClick={(event) => toggleMenu(event, group.id)}
+                  >
+                    <span>{t(group.labelKey)}</span>
+                    <span className="pharma-menu-chevron" aria-hidden="true">
+                      ⌄
+                    </span>
+                  </button>
+                  {openMenu === group.id && (
+                    <div
+                      className="pharma-topbar-menu"
+                      role="menu"
+                      style={menuPosition ?? undefined}
+                    >
+                      {group.items.map((item) => (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          role="menuitem"
+                          className="pharma-topbar-menu-item"
+                          onPointerDown={(event) => event.stopPropagation()}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            setOpenMenu(null);
+                            router.push(item.href);
+                          }}
+                        >
+                          <Icon name={item.icon} size={15} />
+                          <span>{t(item.labelKey)}</span>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+            return (
+              <Link
+                key={group.id}
+                href={primaryItem.href}
+                className={`pharma-topbar-link${active ? ' is-active' : ''}`}
+              >
+                {t(group.labelKey)}
+              </Link>
+            );
+          })}
+        </nav>
+        <span
+          role="status"
+          className={`ms-auto flex flex-none items-center gap-1 text-xs ${online ? 'text-muted-text' : 'font-bold text-warning-text'}`}
+        >
+          <span className={`pharma-online-dot ${online ? '' : 'is-offline'}`} aria-hidden="true" />
           {online ? t('shell.online') : t('shell.offline')}
-        </Badge>
-
-        <div className="flex items-center gap-4">
-          {canNotifications && (
-            <button
-              type="button"
-              aria-label={t('notifications.title')}
-              onClick={() => router.push('/notifications')}
-              className="relative flex size-9 items-center justify-center rounded-[var(--radius-md)] hover:bg-primary-50"
-            >
-              <Icon name="bell" size={18} className="text-slate-600" />
-              {unread > 0 && (
-                <span className="absolute -top-0.5 -end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white tabular-nums">
-                  {unread > 99 ? '99+' : unread}
-                </span>
-              )}
-            </button>
-          )}
-          <div className="text-end">
-            <div className="text-sm font-semibold text-slate-800">{user?.full_name}</div>
-            <div className="text-xs text-slate-500">{roleLabel}</div>
-          </div>
-          <Button variant="outline" size="sm" onClick={() => setConfirmLogout(true)}>
-            <Icon name="logout" size={14} />
-            {t('shell.logout')}
-          </Button>
-        </div>
+        </span>
+        <NativeWindowControls />
       </header>
-      <ConfirmDialog
-        open={confirmLogout}
-        onClose={() => setConfirmLogout(false)}
-        onConfirm={() => {
-          setConfirmLogout(false);
-          onLogout();
-        }}
-        title={t('confirm.sign_out.title')}
-        message={t('confirm.sign_out.body')}
-        confirmLabel={t('shell.logout')}
-        cancelLabel={t('users.cancel')}
-      />
     </>
   );
 }

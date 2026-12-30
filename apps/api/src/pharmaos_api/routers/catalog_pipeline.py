@@ -35,6 +35,7 @@ from pharmaos_api.services import catalog_pipeline as pipeline
 from pharmaos_api.services import catalog_price_service as price_service
 from pharmaos_api.services.catalog_pipeline import support as pipeline_support
 from pharmaos_api.services.catalog_pipeline.review import ReviewDecision
+from pharmaos_api.timeutil import pharmacy_today
 from pharmaos_api.uploads import read_capped
 
 router = APIRouter(prefix="/api/v1/catalog", tags=["catalog-pipeline"])
@@ -587,7 +588,7 @@ async def post_price(
     import datetime as dt
 
     effective = (
-        dt.date.fromisoformat(body.effective_date) if body.effective_date else dt.date.today()
+        dt.date.fromisoformat(body.effective_date) if body.effective_date else pharmacy_today()
     )
     version = await price_service.record_price(
         session,

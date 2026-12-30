@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.config import get_settings
 from pharmaos_api.errors import ApiError, ErrorCode
+from pharmaos_api.services import mobile_limits
 
 PAIR_CODE_TTL = dt.timedelta(minutes=5)
 STATUS_TOKEN_TTL = dt.timedelta(minutes=30)
@@ -233,6 +234,31 @@ async def complete_pairing(
         await session.commit()
         raise ApiError(ErrorCode.MOB_PAIRING_INVALID, 400)
 
+    # One live row per device key: retire a revoked or never-approved one.
+    await session.execute(
+        text(
+            "UPDATE mobile_devices SET is_deleted = TRUE "
+            "WHERE key_thumbprint = :t AND NOT is_deleted AND state IN ('revoked', 'pending')"
+        ),
+        {"t": thumbprint},
+    )
+    still_live = (
+        await session.execute(
+            text("SELECT 1 FROM mobile_devices WHERE key_thumbprint = :t AND NOT is_deleted"),
+            {"t": thumbprint},
+        )
+    ).first()
+    if still_live is not None:
+        await session.rollback()
+        raise ApiError(ErrorCode.MOB_PAIRING_INVALID, 400)
+    # Its older requests can no longer be approved, so stop offering them.
+    await session.execute(
+        text(
+            "UPDATE mobile_pairing_requests SET state = 'expired' "
+            "WHERE state = 'pending' AND key_thumbprint = :t AND id <> :p"
+        ),
+        {"t": thumbprint, "p": row},
+    )
     device_id = (
         await session.execute(
             text(
@@ -374,8 +400,10 @@ async def decide(
         (
             await session.execute(
                 text(
-                    "SELECT id, state, device_id FROM mobile_pairing_requests "
-                    "WHERE id = :p AND consumed_at IS NOT NULL"
+                    "SELECT r.id, r.state, r.device_id FROM mobile_pairing_requests r "
+                    "JOIN mobile_devices d ON d.id = r.device_id "
+                    "WHERE r.id = :p AND r.consumed_at IS NOT NULL AND r.expires_at > NOW() "
+                    "AND d.state = 'pending' AND NOT d.is_deleted FOR UPDATE"
                 ),
                 {"p": pairing_id},
             )
@@ -592,6 +620,13 @@ async def confirm_reapproval(
             device_id=device_id,
             detail={"step": "confirm", "reason": "code"},
         )
+        # Burn the CODE after five wrong guesses, whatever digits were guessed.
+        key = mobile_limits.bucket("reapprove_code", str(device_id), stored or "")
+        if stored is not None and mobile_limits.code_attempts("reapprove_code", key) >= 5:
+            await session.execute(
+                text("UPDATE mobile_devices SET reapprove_code_hash = NULL WHERE id = :d"),
+                {"d": device_id},
+            )
         await session.commit()
         raise ApiError(ErrorCode.MOB_REAPPROVAL_CODE_INVALID, 400)
     await session.execute(

@@ -1,0 +1,236 @@
+{
+  "recorded_on": "2026-12-23",
+  "note": "written by check-rescued-guards.mjs --update",
+  "suites": {
+    "a11y": {
+      "counts": {
+        "apps/web/src/app/(app)/audit/page.tsx": 1,
+        "apps/web/src/app/(app)/pos/page.tsx": 3,
+        "apps/web/src/app/(app)/stocktake/page.tsx": 1
+      },
+      "count": 5,
+      "named": 5
+    },
+    "api-client": {
+      "counts": {
+        "apps/web/src/lib/login-submit.ts": 2,
+        "apps/web/src/lib/security-headers.ts": 1
+      },
+      "count": 3,
+      "named": 3
+    },
+    "barrel-imports": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "bundle-boundaries": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "client-security": {
+      "counts": {
+        "apps/web/src/app/(app)/inventory/page.tsx": 1,
+        "apps/web/src/app/(app)/pos/page.tsx": 1
+      },
+      "count": 2,
+      "named": 2
+    },
+    "form-buttons": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "internal-links": {
+      "counts": {
+        "apps/web/src/app/login/code/page.tsx": 1
+      },
+      "count": 1,
+      "named": 1
+    },
+    "modal-keyboard": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "mutation-safety": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "native-dialogs": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "offline-assets": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "print-styles": {
+      "counts": {
+        "apps/web/src/app/globals.css": 2,
+        "(no file named)": 1
+      },
+      "count": 3,
+      "named": 3
+    },
+    "query-keys": {
+      "counts": {
+        "apps/web/src/components/strip-controls.tsx": 1
+      },
+      "count": 1,
+      "named": 1
+    },
+    "routes-integrity": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "rtl-i18n": {
+      "counts": {
+        "apps/web/src/app/globals.css": 1,
+        "apps/web/src/app/(app)/audit/page.tsx": 2,
+        "apps/web/src/app/(app)/catalog/trust/page.tsx": 1,
+        "apps/web/src/app/(app)/design/stage-view.tsx": 16,
+        "apps/web/src/app/(app)/inventory/page.tsx": 1,
+        "apps/web/src/app/(app)/page.tsx": 1,
+        "apps/web/src/app/(app)/pos/page.tsx": 2,
+        "apps/web/src/app/(app)/roles/page.tsx": 3,
+        "apps/web/src/app/(app)/setup/page.tsx": 1,
+        "apps/web/src/app/(app)/staff/[id]/page.tsx": 1,
+        "apps/web/src/app/(app)/staff/[id]/sections.tsx": 1,
+        "apps/web/src/app/(app)/users/page.tsx": 2,
+        "apps/web/src/app/login/page.tsx": 1,
+        "apps/web/src/components/catalog-grid.tsx": 4,
+        "apps/web/src/components/command-palette.tsx": 1,
+        "apps/web/src/components/counter-badge.tsx": 1,
+        "apps/web/src/components/ereceipt-setup-notice.tsx": 1,
+        "apps/web/src/components/parked-sales.tsx": 3,
+        "apps/web/src/components/tamper-recovery.tsx": 1,
+        "apps/web/src/components/topbar.tsx": 2,
+        "apps/web/src/lib/arabic-count.ts": 105,
+        "apps/web/src/lib/pos-draft.ts": 1,
+        "apps/web/src/lib/pos-line-money.ts": 4,
+        "apps/web/src/lib/settings-patch.ts": 3,
+        "apps/web/src/lib/text.ts": 3,
+        "apps/mobile/app/_layout.tsx": 5,
+        "apps/mobile/app/barcode.tsx": 1,
+        "apps/mobile/app/expiry.tsx": 1,
+        "apps/mobile/app/index.tsx": 1,
+        "apps/mobile/app/login.tsx": 7,
+        "apps/mobile/app/medication.tsx": 1,
+        "apps/mobile/app/pair.tsx": 10,
+        "apps/mobile/app/reapprove.tsx": 6,
+        "apps/mobile/app/settings.tsx": 4,
+        "apps/mobile/app/shortage.tsx": 1,
+        "apps/mobile/src/format.ts": 1,
+        "(no file named)": 14
+      },
+      "count": 214,
+      "named": 214
+    },
+    "spacing": {
+      "counts": {
+        "apps/web/src/app/(app)/design/page.tsx": 1,
+        "apps/web/src/app/(app)/inventory/page.tsx": 4,
+        "apps/web/src/app/(app)/layout.tsx": 1,
+        "apps/web/src/app/(app)/page.tsx": 1,
+        "apps/web/src/app/(app)/pos/page.tsx": 2,
+        "apps/web/src/components/catalog-import-modal.tsx": 2,
+        "apps/web/src/components/counter-badge.tsx": 1,
+        "apps/web/src/components/icon-rail.tsx": 1,
+        "apps/web/src/components/toaster.tsx": 1
+      },
+      "count": 14,
+      "named": 14
+    },
+    "ssr-guards": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "storage-keys": {
+      "counts": {
+        "apps/web/src/components/backup-key-notice.tsx": 3,
+        "apps/web/src/components/cart-persistence-bootstrap.tsx": 1,
+        "apps/web/src/components/strip-controls.tsx": 2,
+        "apps/web/src/components/timezone-notice.tsx": 2,
+        "apps/web/src/components/topbar.tsx": 2
+      },
+      "count": 10,
+      "named": 10
+    },
+    "theme-colors": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "timers-cleanup": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "unused-i18n": {
+      "counts": {
+        "(no file named)": 50
+      },
+      "count": 50,
+      "named": 50
+    },
+    "web-logs": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "api-logs": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "boundaries": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "env": {
+      "counts": {},
+      "count": 0,
+      "named": 0
+    },
+    "migrations": {
+      "counts": {
+        "supabase/migrations/20261212000800_collection_idempotency_keys.sql": 2,
+        "supabase/migrations/20261220000400_pdpl_subject_rights.sql": 5
+      },
+      "count": 7,
+      "named": 7
+    },
+    "money-precision": {
+      "counts": {
+        "apps/api/src/pharmaos_api/routers/config.py": 1,
+        "apps/api/src/pharmaos_api/services/return_service.py": 1,
+        "apps/api/src/pharmaos_catalog/parse_inventory.py": 1
+      },
+      "count": 3,
+      "named": 3
+    },
+    "versions": {
+      "counts": {
+        "apps/mobile/package.json": 13
+      },
+      "count": 13,
+      "named": 13
+    }
+  },
+  "accepted": {
+    "apps/web/src/app/(app)/layout.tsx:262": {
+      "rule": "Arbitrary Spacing - p-[var(--page-margin)]",
+      "why": "The shell takes its page margin from the design token --page-margin, which is what that variable exists for. The rule refuses a literal value typed where the spacing scale has a step; it cannot yet tell a token from a literal, so this is accepted by name rather than by narrowing the rule.",
+      "accepted_on": "2026-12-22",
+      "remove_when": "the suites emit machine-readable findings and the wrapper keys them on (file, line, rule), so a narrowing can be landed and the baseline can be seen to fall for a reason"
+    }
+  }
+}

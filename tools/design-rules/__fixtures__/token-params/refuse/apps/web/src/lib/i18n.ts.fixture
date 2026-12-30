@@ -1,0 +1,15 @@
+export type Locale = 'ar' | 'en';
+
+export const dictionaries: Record<Locale, Record<string, string>> = {
+  ar: {
+    'pos.insufficient_stock_banner': 'لا يمكن إتمام البيع: {lines} بلا رصيد كافٍ ({items})',
+  },
+  en: {
+    'pos.insufficient_stock_banner': 'Cannot complete the sale: {lines} below stock ({items})',
+  },
+};
+
+export function t(key: string, params?: Record<string, string | number>, locale: Locale = 'ar'): string {
+  const text = dictionaries[locale][key] ?? dictionaries.ar[key] ?? key;
+  return params ? text.replace(/\{(\w+)\}/g, (whole, name) => String(params[name] ?? whole)) : text;
+}

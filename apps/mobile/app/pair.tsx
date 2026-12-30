@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 
 import { completePairing, fetchPairStatus, type PairStatus } from '../src/api/pairing';
 import { deviceKey, deviceKeyAvailable } from '../src/device/keystore';
+import { t } from '../src/i18n';
 import { savePaired } from '../src/session';
 
 /**
@@ -52,12 +53,12 @@ export default function PairScreen() {
   const onScanned = useCallback(async ({ data }: { data: string }) => {
     const payload = parseQr(data);
     if (!payload) {
-      setError('QR غير صالح');
+      setError(t('pair.invalid_qr'));
       return;
     }
     const key = deviceKey();
     if (!key) {
-      setError('وحدة مفتاح الجهاز غير متاحة في هذا البناء');
+      setError(t('pair.no_key_module'));
       return;
     }
     setBusy(true);
@@ -78,7 +79,7 @@ export default function PairScreen() {
       setStatus({ state: res.state, device_id: res.device_id });
       await savePaired(payload.base_url, res.device_id);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'فشل الاقتران');
+      setError(e instanceof Error ? e.message : t('pair.failed'));
     } finally {
       setBusy(false);
     }
@@ -90,7 +91,7 @@ export default function PairScreen() {
     try {
       setStatus(await fetchPairStatus(scanned.base_url, scanned.status_token));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'فشل الاستعلام');
+      setError(e instanceof Error ? e.message : t('pair.poll_failed'));
     } finally {
       setBusy(false);
     }
@@ -105,9 +106,9 @@ export default function PairScreen() {
   if (!permission.granted) {
     return (
       <View style={styles.center}>
-        <Text style={styles.text}>نحتاج إذن الكاميرا لمسح رمز سطح المكتب.</Text>
+        <Text style={styles.text}>{t('pair.camera_hint')}</Text>
         <Text style={styles.link} onPress={requestPermission}>
-          السماح بالكاميرا
+          {t('pair.allow_camera')}
         </Text>
       </View>
     );
@@ -122,21 +123,21 @@ export default function PairScreen() {
           onBarcodeScanned={busy ? undefined : onScanned}
         />
       ) : null}
-      {!deviceKeyAvailable() ? (
-        <Text style={styles.warn}>هذا البناء بلا وحدة مفتاح الجهاز: لا يمكن الاقتران.</Text>
-      ) : null}
+      {!deviceKeyAvailable() ? <Text style={styles.warn}>{t('pair.no_key_banner')}</Text> : null}
       {status ? (
         <View style={styles.card}>
-          <Text style={styles.text}>الحالة: {status.state}</Text>
+          <Text style={styles.text}>
+            {t('pair.status')}: {status.state}
+          </Text>
           {status.verification_code ? (
             <Text style={styles.code}>{status.verification_code}</Text>
           ) : null}
           <Text style={styles.link} onPress={poll}>
-            تحديث
+            {t('pair.refresh')}
           </Text>
           {status.state === 'approved' ? (
             <Text style={styles.link} onPress={() => router.replace('/login')}>
-              متابعة إلى تسجيل الدخول
+              {t('pair.continue')}
             </Text>
           ) : null}
         </View>

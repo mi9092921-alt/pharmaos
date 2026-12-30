@@ -38,14 +38,23 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
+ * Synchronous pre-paint script to apply saved theme & accent before hydration,
+ * preventing any light-mode flash when dark mode or a custom accent is active.
+ */
+const THEME_INIT_SCRIPT = `(function(){try{var d=document.documentElement;var t=localStorage.getItem('pharmaos_theme');var theme=t==='dark'?'dark':'light';d.dataset.theme=theme;d.style.colorScheme=theme;var a=localStorage.getItem('pharmaos_accent');if(a==='blue'||a==='teal'||a==='violet'||a==='amber'){d.dataset.accent=a;}else{d.dataset.accent='blue';}}catch(e){}})();`;
+
+/**
  * Root layout — FULL RTL (CLAUDE.md UX rules: no mixed RTL/LTR in a page).
  * Default locale is Arabic; the i18n config also supports 'en'.
  */
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const locale = await requestLocale();
   return (
-    <html lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'}>
-      <body className="min-h-screen bg-surface antialiased">
+    <html lang={locale} dir={locale === 'ar' ? 'rtl' : 'ltr'} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
+      <body className="min-h-screen bg-background text-text antialiased">
         <Providers initialLocale={locale}>{children}</Providers>
       </body>
     </html>

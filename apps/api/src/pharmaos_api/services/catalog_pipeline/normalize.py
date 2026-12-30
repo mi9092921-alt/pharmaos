@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import select, text
@@ -100,8 +100,8 @@ def parse_price(value: Any) -> tuple[Decimal | None, Issue | None]:
             message=f"The price cell {raw!r} is not a number.",
             field="price_egp",
         )
-    if amount != amount.quantize(Decimal("0.01")):
-        return amount.quantize(Decimal("0.01")), Issue(
+    if amount != amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
+        return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), Issue(
             code="price_rounded",
             message=f"The price {raw!r} has more than two decimals and was rounded.",
             field="price_egp",

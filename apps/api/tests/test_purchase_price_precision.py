@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from pharmaos_api.models import Branch, Medication, MedicationBatch, MedicationPackaging
 from pharmaos_api.services import inventory_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_purchases_po_m2 import (  # noqa: F401  (fixtures + helpers)
     FUTURE,
     _create_po,
@@ -72,7 +73,7 @@ async def test_receive_keeps_four_decimals_per_unit(
         branch_id=branch.id,
         medication_id=uuid.UUID(med_id),
         batch_number="PREC-1",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(1),
         purchase_price=Decimal("25.00"),
         packaging_id=uuid.UUID(box_id),
@@ -114,6 +115,7 @@ async def test_po_receive_keeps_four_decimals(
         f"/api/v1/purchases/orders/{po_id}/receive",
         headers={"X-CSRF-Token": csrf},
         json={
+            "idempotency_key": f"prec-po-{uuid.uuid4().hex[:12]}",
             "receipts": [
                 {
                     "purchase_item_id": item_id,
@@ -121,7 +123,7 @@ async def test_po_receive_keeps_four_decimals(
                     "expiry_date": FUTURE,
                     "quantity": "1",
                 }
-            ]
+            ],
         },
     )
     assert r.status_code == 200, r.text

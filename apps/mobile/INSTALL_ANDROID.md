@@ -18,8 +18,8 @@ after it are unrun. The first run on your machine is the proof. Record each resu
 `apps/mobile` is its own pnpm project, not a member of the root workspace. It has its own
 `pnpm-workspace.yaml` (empty package list) so `pnpm install` run inside it installs only the
 mobile app. Running it from the repo root installs the web and desktop packages instead, and
-that is not what you want here. There is no lockfile for mobile yet, so versions resolve from
-the ranges in `package.json` at install time.
+that is not what you want here. A lockfile (`pnpm-lock.yaml`) pins the resolved mobile dependency
+versions for reproducible local and CI installs (`pnpm install --frozen-lockfile`).
 
 ```bash
 cd apps/mobile

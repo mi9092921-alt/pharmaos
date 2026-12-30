@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from pharmaos_api.errors import ApiError, ErrorCode
 from pharmaos_api.models import Branch, InvoiceItem, MedicationBatch, User
 from pharmaos_api.services import return_service
+from pharmaos_api.timeutil import pharmacy_today
 from tests.test_reports_m4 import (  # noqa: F401  (fixtures + helpers)
     _batch_of,
     _correct_price,
@@ -214,7 +215,7 @@ async def test_fefo_sale_across_two_batches_returns_each_slice_at_its_own_cost(
             branch_id=branch.id,
             medication_id=med_id,
             batch_number=f"B-{uuid.uuid4().hex[:6]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=500),  # later than A (365d)
+            expiry_date=pharmacy_today() + dt.timedelta(days=500),  # later than A (365d)
             quantity=Decimal(100),
             purchase_price=Decimal("3.00"),
         )

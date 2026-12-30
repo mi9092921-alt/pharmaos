@@ -29,7 +29,7 @@ credit note, no stock movement and no money behind.
 """
 
 import uuid
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -140,7 +140,7 @@ async def create_exchange(
         commit=False,
     )
     relief = await _relief_on_return(session, credit_note.id)
-    available = (credit_note.total - relief).quantize(_CENT)
+    available = (credit_note.total - relief).quantize(_CENT, rounding=ROUND_HALF_UP)
     if available <= 0:
         raise ApiError(
             ErrorCode.EXCHANGE_NOT_ALLOWED,
@@ -163,7 +163,9 @@ async def create_exchange(
     )
 
     # 3) Settle the credit note against what the replacement actually took.
-    applied = (await _exchange_tendered(session, new_invoice.id)).quantize(_CENT)
+    applied = (await _exchange_tendered(session, new_invoice.id)).quantize(
+        _CENT, rounding=ROUND_HALF_UP
+    )
     await return_service.settle_refund(
         session,
         actor=actor,
@@ -174,7 +176,7 @@ async def create_exchange(
         exchange_credit=applied,
     )
 
-    difference = (new_invoice.total - credit_note.total).quantize(_CENT)
+    difference = (new_invoice.total - credit_note.total).quantize(_CENT, rounding=ROUND_HALF_UP)
     row = Exchange(
         branch_id=branch_id,
         original_invoice_id=invoice.id,

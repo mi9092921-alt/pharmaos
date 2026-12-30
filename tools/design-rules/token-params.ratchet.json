@@ -1,0 +1,302 @@
+{
+  "note": "A CEILING THAT MAY ONLY FALL, IN TWO POPULATIONS. `pinned` is every disagreement between a dictionary entry and its t() call site, by file + arm + key + direction rather than by line, so an edit above it does not break the match. `unreadable` is every call site whose key or params this gate cannot read - a subject it cannot prove either way, pinned so that a new one fails instead of joining a number nobody compares. Both may only fall: removing an entry is a fix, adding one is the thing this file exists to prevent. Written by check-token-params.mjs --write-ratchet.",
+  "ceiling": 0,
+  "occurrences": 0,
+  "byArea": {},
+  "pinned": [],
+  "unreadable": {
+    "ceiling": 45,
+    "occurrences": 60,
+    "byReason": {
+      "key from an element access this gate cannot read": 2,
+      "key from a call whose returns are not all readable (…): key is a property of a value this gate cannot read (…))": 3,
+      "conditional key, one branch unreadable (…)": 1,
+      "`…` key, one side unreadable (…))": 1,
+      "params from `…`": 5,
+      "key is a property of a value this gate cannot read (…)": 33,
+      "template key `…` covers 7 entries that do not agree on their tokens": 1,
+      "template key `…` covers 8 entries that do not agree on their tokens": 4,
+      "key is a property of a value this gate cannot read (…).chip)": 1,
+      "key is a property of a value this gate cannot read (…).sentence)": 1,
+      "key is a property of a value this gate cannot read (…).chi)": 1,
+      "key is a property of a value this gate cannot read (…) .se)": 1,
+      "template key `…` covers 387 entries that do not agree on their tokens": 1,
+      "template key `…` covers 142 entries that do not agree on their tokens": 1,
+      "template key `…` covers 13 entries that do not agree on their tokens": 1,
+      "key from a variable this gate cannot bind (…)": 2,
+      "template key `…` covers 27 entries that do not agree on their tokens": 1
+    },
+    "pinned": [
+      {
+        "id": "apps/web/src/app/(app)/audit/page.tsx|unreadable|t(key)",
+        "area": "audit",
+        "where": "apps/web/src/app/(app)/audit/page.tsx:687",
+        "reason": "key from a call whose returns are not all readable (chainProblemKey(): key is a property of a value this gate cannot read (entry.key))"
+      },
+      {
+        "id": "apps/web/src/app/(app)/audit/page.tsx|unreadable|t(labelKey)",
+        "area": "audit",
+        "where": "apps/web/src/app/(app)/audit/page.tsx:997",
+        "reason": "conditional key, one branch unreadable (key from an element access this gate cannot read)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/audit/page.tsx|unreadable|t(actionKey)",
+        "area": "audit",
+        "where": "apps/web/src/app/(app)/audit/page.tsx:1061",
+        "reason": "key from an element access this gate cannot read"
+      },
+      {
+        "id": "apps/web/src/app/(app)/audit/page.tsx|unreadable|t(labelKey ?? META_UNKNOWN_LABEL_KEY)",
+        "area": "audit",
+        "where": "apps/web/src/app/(app)/audit/page.tsx:1262",
+        "reason": "`??` key, one side unreadable (key from a variable this gate cannot bind (META_UNKNOWN_LABEL_KEY))"
+      },
+      {
+        "id": "apps/web/src/app/(app)/cashier/page.tsx|unreadable|t('cashier.post_close_alert')",
+        "area": "cashier",
+        "where": "apps/web/src/app/(app)/cashier/page.tsx:391",
+        "reason": "params from `postClose.params`"
+      },
+      {
+        "id": "apps/web/src/app/(app)/cashier/page.tsx|unreadable|t('cashier.post_close_none')",
+        "area": "cashier",
+        "where": "apps/web/src/app/(app)/cashier/page.tsx:400",
+        "reason": "params from `postClose.params`"
+      },
+      {
+        "id": "apps/web/src/app/(app)/inventory/opening/page.tsx|unreadable|t(copy.headlineKey)",
+        "area": "inventory",
+        "where": "apps/web/src/app/(app)/inventory/opening/page.tsx:233",
+        "reason": "key is a property of a value this gate cannot read (copy.headlineKey)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/inventory/opening/page.tsx|unreadable|t(copy.detailKey)",
+        "area": "inventory",
+        "where": "apps/web/src/app/(app)/inventory/opening/page.tsx:236",
+        "reason": "key is a property of a value this gate cannot read (copy.detailKey)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/inventory/opening/page.tsx|unreadable|t(copy.approverKey)",
+        "area": "inventory",
+        "where": "apps/web/src/app/(app)/inventory/opening/page.tsx:254",
+        "reason": "key is a property of a value this gate cannot read (copy.approverKey)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/inventory/status-label.ts|unreadable|t(`inventory.status_${status}`)",
+        "area": "inventory",
+        "where": "apps/web/src/app/(app)/inventory/status-label.ts:15",
+        "reason": "template key `inventory.status_${…}` covers 7 entries that do not agree on their tokens"
+      },
+      {
+        "id": "apps/web/src/app/(app)/layout.tsx|unreadable|t(`settings.software_license.fail_${failure.failureClass}`)",
+        "area": "other",
+        "where": "apps/web/src/app/(app)/layout.tsx:589",
+        "reason": "template key `settings.software_license.fail_${…}` covers 8 entries that do not agree on their tokens"
+      },
+      {
+        "id": "apps/web/src/app/(app)/notifications/page.tsx|unreadable|t(row.body_key)",
+        "area": "notifications",
+        "where": "apps/web/src/app/(app)/notifications/page.tsx:54",
+        "reason": "key is a property of a value this gate cannot read (row.body_key)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/page.tsx|unreadable|t(block.labelKey)",
+        "area": "other",
+        "where": "apps/web/src/app/(app)/page.tsx:540",
+        "reason": "key is a property of a value this gate cannot read (block.labelKey)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/page.tsx|unreadable|t(tile.labelKey)",
+        "area": "other",
+        "where": "apps/web/src/app/(app)/page.tsx:637",
+        "reason": "key is a property of a value this gate cannot read (tile.labelKey)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/pos/page.tsx|unreadable|t(unusableKeys(issue.entry.unusable.reason).chip)",
+        "area": "pos",
+        "where": "apps/web/src/app/(app)/pos/page.tsx:2899",
+        "reason": "key is a property of a value this gate cannot read (unusableKeys(issue.entry.unusable.reason).chip)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/pos/page.tsx|unreadable|t(unusableKeys(issue.entry.unusable.reason).sentence)",
+        "area": "pos",
+        "where": "apps/web/src/app/(app)/pos/page.tsx:3212",
+        "reason": "key is a property of a value this gate cannot read (unusableKeys(issue.entry.unusable.reason).sentence)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/pos/page.tsx|unreadable|t(unusableKeys(stockIssue.entry.unusable.reason).chip)",
+        "area": "pos",
+        "where": "apps/web/src/app/(app)/pos/page.tsx:3574",
+        "reason": "key is a property of a value this gate cannot read (unusableKeys(stockIssue.entry.unusable.reason).chi)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/pos/page.tsx|unreadable|t(unusableKeys(stockIssue.entry.unusable.reason) .sentence)",
+        "area": "pos",
+        "where": "apps/web/src/app/(app)/pos/page.tsx:3941",
+        "reason": "key is a property of a value this gate cannot read (unusableKeys(stockIssue.entry.unusable.reason) .se)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/pos/page.tsx|unreadable|t(ddiStatusClaim(ddiResult.status, ddiResult.review_verified).key)",
+        "area": "pos",
+        "where": "apps/web/src/app/(app)/pos/page.tsx:5348",
+        "reason": "key is a property of a value this gate cannot read (ddiStatusClaim(ddiResult.status, ddiResult.review_)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/pos/page.tsx|unreadable|t(`pos.${m}`)",
+        "area": "pos",
+        "where": "apps/web/src/app/(app)/pos/page.tsx:7297",
+        "reason": "template key `pos.${…}` covers 387 entries that do not agree on their tokens"
+      },
+      {
+        "id": "apps/web/src/app/(app)/roles/page.tsx|unreadable|roleTextFor(user.role)",
+        "area": "roles",
+        "where": "apps/web/src/app/(app)/roles/page.tsx:446",
+        "reason": "key is a property of a value this gate cannot read (user.role)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/setup/page.tsx|unreadable|t(key)",
+        "area": "setup",
+        "where": "apps/web/src/app/(app)/setup/page.tsx:103",
+        "reason": "template key `errors.${…}` covers 142 entries that do not agree on their tokens"
+      },
+      {
+        "id": "apps/web/src/app/(app)/shortages/page.tsx|unreadable|t(s.reason_key)",
+        "area": "shortages",
+        "where": "apps/web/src/app/(app)/shortages/page.tsx:676",
+        "reason": "key is a property of a value this gate cannot read (s.reason_key)"
+      },
+      {
+        "id": "apps/web/src/app/(app)/system-health/page.tsx|unreadable|t(`health.verdict_${verdict.code}`)",
+        "area": "system-health",
+        "where": "apps/web/src/app/(app)/system-health/page.tsx:275",
+        "reason": "template key `health.verdict_${…}` covers 13 entries that do not agree on their tokens"
+      },
+      {
+        "id": "apps/web/src/app/login/page.tsx|unreadable|t(errors.username.message)",
+        "area": "other",
+        "where": "apps/web/src/app/login/page.tsx:296",
+        "reason": "key is a property of a value this gate cannot read (errors.username.message)"
+      },
+      {
+        "id": "apps/web/src/app/login/page.tsx|unreadable|t(errors.password.message)",
+        "area": "other",
+        "where": "apps/web/src/app/login/page.tsx:325",
+        "reason": "key is a property of a value this gate cannot read (errors.password.message)"
+      },
+      {
+        "id": "apps/web/src/components/command-palette.tsx|unreadable|t(group.labelKey)",
+        "area": "components",
+        "where": "apps/web/src/components/command-palette.tsx:212",
+        "reason": "key is a property of a value this gate cannot read (group.labelKey)"
+      },
+      {
+        "id": "apps/web/src/components/ddi-confirm-modal.tsx|unreadable|t(identityClaim.key)",
+        "area": "components",
+        "where": "apps/web/src/components/ddi-confirm-modal.tsx:204",
+        "reason": "key is a property of a value this gate cannot read (identityClaim.key)"
+      },
+      {
+        "id": "apps/web/src/components/icon-rail.tsx|unreadable|t(item.labelKey)",
+        "area": "components",
+        "where": "apps/web/src/components/icon-rail.tsx:154",
+        "reason": "key is a property of a value this gate cannot read (item.labelKey)"
+      },
+      {
+        "id": "apps/web/src/components/license-upload.tsx|unreadable|t(`settings.software_license.fail_${facts.failureClass}`)",
+        "area": "components",
+        "where": "apps/web/src/components/license-upload.tsx:30",
+        "reason": "template key `settings.software_license.fail_${…}` covers 8 entries that do not agree on their tokens"
+      },
+      {
+        "id": "apps/web/src/components/license-upload.tsx|unreadable|t(`settings.software_license.fail_${failure.failureClass}`)",
+        "area": "components",
+        "where": "apps/web/src/components/license-upload.tsx:48",
+        "reason": "template key `settings.software_license.fail_${…}` covers 8 entries that do not agree on their tokens"
+      },
+      {
+        "id": "apps/web/src/components/medication-editor.tsx|unreadable|t(claim.key)",
+        "area": "components",
+        "where": "apps/web/src/components/medication-editor.tsx:355",
+        "reason": "key is a property of a value this gate cannot read (claim.key)"
+      },
+      {
+        "id": "apps/web/src/components/tab-bar.tsx|unreadable|t(source.kindKey)",
+        "area": "components",
+        "where": "apps/web/src/components/tab-bar.tsx:87",
+        "reason": "key is a property of a value this gate cannot read (source.kindKey)"
+      },
+      {
+        "id": "apps/web/src/components/tab-bar.tsx|unreadable|t(tab.titleKey)",
+        "area": "components",
+        "where": "apps/web/src/components/tab-bar.tsx:88",
+        "reason": "key is a property of a value this gate cannot read (tab.titleKey)"
+      },
+      {
+        "id": "apps/web/src/components/tab-bar.tsx|unreadable|textForKey(key)",
+        "area": "components",
+        "where": "apps/web/src/components/tab-bar.tsx:94",
+        "reason": "key from a call whose returns are not all readable (tabTitleKey(): key is a property of a value this gate cannot read (exact.labelKey))"
+      },
+      {
+        "id": "apps/web/src/components/till-z-report.tsx|unreadable|t('cashier.post_close_alert')",
+        "area": "components",
+        "where": "apps/web/src/components/till-z-report.tsx:232",
+        "reason": "params from `postClose.params`"
+      },
+      {
+        "id": "apps/web/src/components/till-z-report.tsx|unreadable|t('cashier.post_close_none')",
+        "area": "components",
+        "where": "apps/web/src/components/till-z-report.tsx:235",
+        "reason": "params from `postClose.params`"
+      },
+      {
+        "id": "apps/web/src/components/till-z-report.tsx|unreadable|t(postClose.kind === 'moved' ? 'cashier.post_close_alert' : 'cashier.post_close_no)",
+        "area": "components",
+        "where": "apps/web/src/components/till-z-report.tsx:602",
+        "reason": "params from `postClose.params`"
+      },
+      {
+        "id": "apps/web/src/components/top-menus.tsx|unreadable|t(labelKey)",
+        "area": "components",
+        "where": "apps/web/src/components/top-menus.tsx:147",
+        "reason": "key from a variable this gate cannot bind (labelKey)"
+      },
+      {
+        "id": "apps/web/src/components/top-menus.tsx|unreadable|t(item.labelKey)",
+        "area": "components",
+        "where": "apps/web/src/components/top-menus.tsx:867",
+        "reason": "key is a property of a value this gate cannot read (item.labelKey)"
+      },
+      {
+        "id": "apps/web/src/components/top-menus.tsx|unreadable|t(menu.labelKey)",
+        "area": "components",
+        "where": "apps/web/src/components/top-menus.tsx:828",
+        "reason": "key is a property of a value this gate cannot read (menu.labelKey)"
+      },
+      {
+        "id": "apps/web/src/components/topbar.tsx|unreadable|t(row.body_key)",
+        "area": "components",
+        "where": "apps/web/src/components/topbar.tsx:60",
+        "reason": "key is a property of a value this gate cannot read (row.body_key)"
+      },
+      {
+        "id": "apps/web/src/components/topbar.tsx|unreadable|t(row.title_key)",
+        "area": "components",
+        "where": "apps/web/src/components/topbar.tsx:62",
+        "reason": "key is a property of a value this gate cannot read (row.title_key)"
+      },
+      {
+        "id": "apps/web/src/lib/alert-message.ts|unreadable|t(`alerts.msg.${alert.rule_key}`)",
+        "area": "lib",
+        "where": "apps/web/src/lib/alert-message.ts:224",
+        "reason": "template key `alerts.msg.${…}` covers 27 entries that do not agree on their tokens"
+      },
+      {
+        "id": "apps/web/src/lib/i18n.ts|unreadable|t(fallbackKey)",
+        "area": "lib",
+        "where": "apps/web/src/lib/i18n.ts:9629",
+        "reason": "key from a variable this gate cannot bind (fallbackKey)"
+      }
+    ]
+  }
+}

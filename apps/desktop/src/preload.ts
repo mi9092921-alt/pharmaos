@@ -4,9 +4,14 @@
  * surface (ESC/POS) behind explicit, narrow channels.
  */
 
-import { contextBridge } from 'electron';
+import { contextBridge, ipcRenderer } from 'electron';
 
 contextBridge.exposeInMainWorld('pharmaos', {
   platform: process.platform,
   appVersion: process.env.npm_package_version ?? '1.1.0',
+  windowControls: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+  },
 });

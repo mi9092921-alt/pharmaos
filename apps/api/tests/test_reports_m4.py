@@ -44,6 +44,7 @@ from pharmaos_api.models import (
 )
 from pharmaos_api.services import expense_service, reporting_service, return_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -118,7 +119,7 @@ async def _make_strip_med(
             branch_id=branch_id,
             medication_id=med.id,
             batch_number=f"M4-{uuid.uuid4().hex[:8]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=365),
+            expiry_date=pharmacy_today() + dt.timedelta(days=365),
             quantity=Decimal(tablets),
             purchase_price=Decimal(purchase_price),
         )
@@ -172,7 +173,7 @@ async def _add_expense(
         branch_id=branch.id,
         expense_category_id=cat.id,
         amount=Decimal(amount),
-        expense_date=expense_date or dt.date.today(),
+        expense_date=expense_date or pharmacy_today(),
     )
 
 
@@ -219,7 +220,7 @@ async def test_profit_loss_manual_computation(
     await _sell(db_session, actor, branch, barcode, strips=2)
     await _add_expense(db_session, actor, branch, amount="10.00")
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.profit_loss_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -281,7 +282,7 @@ async def test_profit_loss_refunds_net_out_revenue_and_cogs(
         refund_method="cash",
     )
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.profit_loss_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -322,7 +323,7 @@ async def test_profit_loss_excludes_cancelled_and_deleted_invoices(
     )
     await db_session.commit()
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.profit_loss_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -351,10 +352,10 @@ async def test_profit_loss_trend_buckets_and_date_range(
         actor,
         branch,
         amount="5.00",
-        expense_date=dt.date.today() - dt.timedelta(days=40),
+        expense_date=pharmacy_today() - dt.timedelta(days=40),
     )
 
-    today = dt.date.today()
+    today = pharmacy_today()
     wide = await reporting_service.profit_loss_report(
         db_session,
         branch_id=branch.id,
@@ -399,7 +400,7 @@ async def test_profit_loss_margin_by_category_and_top_items_order(
     await _sell(db_session, actor, branch, losing, strips=1)
     await _categorize_med(db_session, profitable)
 
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.profit_loss_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -429,7 +430,7 @@ async def test_profit_loss_uncategorized_bucket_and_no_revenue_margin(
     await _sell(db_session, actor, branch, barcode, strips=1)  # 30.00, COGS 20.00
     await _add_expense(db_session, actor, branch, amount="50.00")
 
-    today = dt.date.today()
+    today = pharmacy_today()
     with_sales = await reporting_service.profit_loss_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )
@@ -460,7 +461,7 @@ async def test_profit_loss_uncategorized_bucket_and_no_revenue_margin(
 
 
 async def test_profit_loss_rejects_reversed_range(db_session: AsyncSession, branch: Branch) -> None:
-    today = dt.date.today()
+    today = pharmacy_today()
     with pytest.raises(ApiError) as exc:
         await reporting_service.profit_loss_report(
             db_session, branch_id=branch.id, date_from=today, date_to=today - dt.timedelta(days=1)
@@ -499,7 +500,7 @@ async def _login(client: httpx.AsyncClient, username: str) -> str:
 async def test_profit_loss_permission_matrix_and_shape(
     client: httpx.AsyncClient, db_session: AsyncSession, branch: Branch
 ) -> None:
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     params = {"branch_id": str(branch.id), "date_from": today, "date_to": today}
 
     # cashier: no reports.financial -> 403.
@@ -548,7 +549,7 @@ async def test_profit_loss_csv_export_permission_and_shape(
 ) -> None:
     barcode = await _make_strip_med(db_session, branch.id)
     await _sell(db_session, actor, branch, barcode, strips=2)  # 60.00 / COGS 40.00
-    today = dt.date.today().isoformat()
+    today = pharmacy_today().isoformat()
     params = {"branch_id": str(branch.id), "date_from": today, "date_to": today}
 
     # cashier lacks reports.export.
@@ -601,7 +602,7 @@ async def _correct_price(
 
 
 async def _pl_summary(db_session: AsyncSession, branch: Branch) -> dict[str, object]:
-    today = dt.date.today()
+    today = pharmacy_today()
     report = await reporting_service.profit_loss_report(
         db_session, branch_id=branch.id, date_from=today, date_to=today
     )

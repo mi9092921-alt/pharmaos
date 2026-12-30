@@ -39,13 +39,14 @@ from pharmaos_api.models import (
 from pharmaos_api.security.passwords import hash_password
 from pharmaos_api.services import catalog_io_service as catalog_io
 from pharmaos_api.services import prescription_service
+from pharmaos_api.timeutil import pharmacy_today
 
 EXPORT = "/api/v1/catalog/export"
 TEMPLATE = "/api/v1/catalog/import-template"
 IMPORT = "/api/v1/catalog/import"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-FUTURE = (dt.date.today() + dt.timedelta(days=365)).isoformat()
+FUTURE = (pharmacy_today() + dt.timedelta(days=365)).isoformat()
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _SEED_FILE = _REPO_ROOT / "packages" / "db" / "seeds" / "rbac_seed.sql"
@@ -423,7 +424,7 @@ async def test_import_rejects_bad_rows_with_reasons(admin, branch):
                 price_egp="2.00",
                 quantity="3",
                 batch_number="B1",
-                expiry_date=(dt.date.today() - dt.timedelta(days=1)).isoformat(),
+                expiry_date=(pharmacy_today() - dt.timedelta(days=1)).isoformat(),
             ),
             _row("Bad Qty", price_egp="2.00", quantity="-2", batch_number="B1"),  # bad_quantity
             _row("Wrong Branch", price_egp="2.00", branch="فرع آخر"),  # branch_mismatch
@@ -1318,7 +1319,7 @@ async def test_imported_controlled_med_blocks_sale_and_writes_register(
         customer_id=None,
         doctor_name="د. سامي فؤاد",
         doctor_license_no="LIC-5566",
-        prescription_date=dt.date.today(),
+        prescription_date=pharmacy_today(),
         notes=None,
         items=[prescription_service.NewPrescriptionItem(med.id, pkg_id, Decimal("2"))],
     )

@@ -24,6 +24,7 @@ from pharmaos_api.models import (
 )
 from pharmaos_api.services import inventory_service, sales_service
 from pharmaos_api.services.sales_service import SaleLine
+from pharmaos_api.timeutil import pharmacy_today
 
 
 @pytest.fixture
@@ -114,7 +115,7 @@ async def _stock_tablets(
             branch_id=branch_id,
             medication_id=uuid.UUID(med_id),
             batch_number=f"POS-{uuid.uuid4().hex[:8]}",
-            expiry_date=dt.date.today() + dt.timedelta(days=365),
+            expiry_date=pharmacy_today() + dt.timedelta(days=365),
             quantity=Decimal(tablets),
             purchase_price=Decimal("2.00"),
         )
@@ -358,7 +359,7 @@ async def test_pos_sale_api_unit_switch_and_cache_invariant(
         branch_id=branch.id,
         medication_id=uuid.UUID(ids["med_id"]),
         batch_number=f"RCV-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(100),
         purchase_price=Decimal("2.00"),
     )
@@ -425,7 +426,7 @@ async def test_pos_scan_and_stock_report_sellable_quantity(
             branch_id=branch.id,
             medication_id=uuid.UUID(in_stock["med_id"]),
             batch_number=f"EXP-{uuid.uuid4().hex[:6]}",
-            expiry_date=dt.date.today() - dt.timedelta(days=1),
+            expiry_date=pharmacy_today() - dt.timedelta(days=1),
             quantity=Decimal(50),
             purchase_price=Decimal("2.00"),
         )
@@ -470,7 +471,7 @@ async def test_a_four_decimal_sale_quantity_is_a_422_not_a_500(
         branch_id=branch.id,
         medication_id=uuid.UUID(ids["med_id"]),
         batch_number=f"RCV-{uuid.uuid4().hex[:6]}",
-        expiry_date=dt.date.today() + dt.timedelta(days=365),
+        expiry_date=pharmacy_today() + dt.timedelta(days=365),
         quantity=Decimal(10),
         purchase_price=Decimal("2.00"),
     )
