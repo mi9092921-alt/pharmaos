@@ -46,7 +46,7 @@ import datetime as dt
 import io
 import uuid
 from collections.abc import Sequence
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, cast
 
 from sqlalchemy import and_, insert, select, text

@@ -12,7 +12,7 @@ Nothing here writes to the catalog. Validation is a statement about the batch.
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import select, text

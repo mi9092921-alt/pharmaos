@@ -25,7 +25,7 @@ requeue that releases a claim nobody finished.
 
 import datetime as dt
 import uuid
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
 from typing import cast as t_cast
 

@@ -12,7 +12,7 @@ CLAUDE.md rules:
 import logging
 import uuid
 from collections.abc import Collection
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import func, select, text
@@ -40,7 +40,9 @@ LOYALTY_POINTS_PER_CURRENCY = 10
 
 def discount_for_points(points: int) -> Decimal:
     """Currency value of redeeming `points` (points / LOYALTY_POINTS_PER_CURRENCY)."""
-    return (Decimal(points) / Decimal(LOYALTY_POINTS_PER_CURRENCY)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return (Decimal(points) / Decimal(LOYALTY_POINTS_PER_CURRENCY)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
 
 
 def points_for_amount(total: Decimal) -> int:

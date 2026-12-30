@@ -35,7 +35,7 @@ import datetime as dt
 import io
 import uuid
 from collections.abc import Sequence
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import cast
 
 from sqlalchemy import text

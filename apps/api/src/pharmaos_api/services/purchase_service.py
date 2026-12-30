@@ -25,7 +25,7 @@ import json
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import ColumnElement, func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -240,7 +240,10 @@ async def create_purchase_order(
 
     # unit_cost keeps 4 dp; money TOTALS round once, per line, to the cent.
     subtotal = sum(
-        ((line.qty_ordered * line.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) for line in lines),
+        (
+            (line.qty_ordered * line.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            for line in lines
+        ),
         Decimal("0.00"),
     )
     po = PurchaseOrder(
@@ -274,7 +277,9 @@ async def create_purchase_order(
                 qty_ordered=line.qty_ordered,
                 qty_received=Decimal("0"),
                 unit_cost=line.unit_cost,
-                line_total=(line.qty_ordered * line.unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                line_total=(line.qty_ordered * line.unit_cost).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                ),
                 created_by=actor.id,
             )
         )

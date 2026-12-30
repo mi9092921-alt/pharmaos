@@ -18,7 +18,7 @@ import io
 import re
 import uuid
 from collections.abc import Collection
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, cast
 
 from sqlalchemy import bindparam, func, select, text
@@ -378,7 +378,9 @@ async def receive_stock(
         _require_stored_precision(quantity, _QTY, "Quantity")
         _require_stored_precision(purchase_price, PURCHASE_PRICE_QUANT, "Purchase price")
         quantity = (quantity * factor).quantize(_QTY, rounding=ROUND_HALF_UP)
-        purchase_price = (purchase_price / factor).quantize(PURCHASE_PRICE_QUANT, rounding=ROUND_HALF_UP)
+        purchase_price = (purchase_price / factor).quantize(
+            PURCHASE_PRICE_QUANT, rounding=ROUND_HALF_UP
+        )
     batch = await receive_batch(
         session,
         actor=actor,
@@ -435,7 +437,9 @@ async def update_batch_purchase_price(
     if packaging_id is not None:
         _, factor = await _resolve_packaging(session, batch.medication_id, packaging_id)
         _require_stored_precision(purchase_price, PURCHASE_PRICE_QUANT, "Purchase price")
-        purchase_price = (purchase_price / factor).quantize(PURCHASE_PRICE_QUANT, rounding=ROUND_HALF_UP)
+        purchase_price = (purchase_price / factor).quantize(
+            PURCHASE_PRICE_QUANT, rounding=ROUND_HALF_UP
+        )
     _require_stored_precision(purchase_price, PURCHASE_PRICE_QUANT, "Purchase price")
     if purchase_price == batch.purchase_price:
         return batch
@@ -1384,7 +1388,9 @@ async def expiry_alerts(session: AsyncSession, *, branch_id: uuid.UUID) -> dict[
     for r in rows:
         days_left = (r.expiry_date - today).days
         quantity = Decimal(r.quantity)
-        value = (quantity * Decimal(r.purchase_price)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        value = (quantity * Decimal(r.purchase_price)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         grouped[_bucket_for(days_left)].append(
             {
                 "batch_id": str(r.id),
@@ -1467,7 +1473,9 @@ async def batch_status_report(session: AsyncSession, *, branch_id: uuid.UUID) ->
         total_value += value
         if status in _LOCKED_STATUSES:
             locked_value += value
-    sellable_value = agg.get("active", (0, Decimal(0), Decimal(0)))[2].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    sellable_value = agg.get("active", (0, Decimal(0), Decimal(0)))[2].quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
 
     return {
         "branch_id": str(branch_id),
@@ -1734,7 +1742,9 @@ async def movement_report(
     for r in type_rows:
         by_type[r.movement_type] = {
             "count": int(r.n),
-            "net_quantity": str(Decimal(r.net_qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
+            "net_quantity": str(
+                Decimal(r.net_qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            ),
         }
     total_movements = sum(int(r.n) for r in type_rows)
 
@@ -1921,8 +1931,12 @@ async def expiry_waste_report(
         "locked_value": status_report["locked_value"],
         "waste_swept": {
             "count": int(waste_row.n),
-            "quantity": str(Decimal(waste_row.qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)),
-            "value": str(Decimal(waste_row.value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+            "quantity": str(
+                Decimal(waste_row.qty).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            ),
+            "value": str(
+                Decimal(waste_row.value).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            ),
         },
         "trend": trend,
     }

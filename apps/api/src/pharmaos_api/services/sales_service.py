@@ -24,7 +24,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass, replace
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -244,7 +244,9 @@ def _sale_fingerprint(
         # different concession is a different sale and must conflict, not return
         # the first invoice. Normalised to cents so "5" and "5.00" are one value.
         "manual_discount": (
-            str(manual_discount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)) if manual_discount is not None else None
+            str(manual_discount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            if manual_discount is not None
+            else None
         ),
     }
     if payments is not None:
@@ -480,11 +482,15 @@ def _apply_discount_to_items(items: list[InvoiceItem], discount: Decimal) -> Non
         if idx == last:
             share = discount - allocated
         else:
-            share = (discount * item.line_total / gross).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            share = (discount * item.line_total / gross).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
             allocated += share
         if share > item.line_total:
             share = item.line_total
-        item.line_total = (item.line_total - share).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        item.line_total = (item.line_total - share).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         _, item.tax_amount = tax_service.split_inclusive(item.line_total, item.tax_rate)
 
 
@@ -722,7 +728,9 @@ async def create_sale(
             code = ErrorCode.BATCH_EXPIRED if blocked > 0 else ErrorCode.STOCK_INSUFFICIENT
             raise ApiError(code, 409)
 
-        line_total = (line.quantity * scan.selling_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        line_total = (line.quantity * scan.selling_price).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         gross_total += line_total
         line_rate = tax_service.rate_for(tax_profile, is_medicine=scan.is_medicine)
         _, line_vat = tax_service.split_inclusive(line_total, line_rate)
@@ -888,7 +896,9 @@ async def create_sale(
                 if branch_settings is not None
                 else Decimal("0.00")
             )
-            allowed = (gross_total * cap_percent / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            allowed = (gross_total * cap_percent / Decimal("100")).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
             if manual_amount > allowed:
                 raise ApiError(
                     ErrorCode.DISCOUNT_LIMIT_EXCEEDED,
@@ -925,7 +935,9 @@ async def create_sale(
     if vat_reducing_discount > 0:
         _apply_discount_to_items(pending_items, vat_reducing_discount)
         tax_amount = sum((item.tax_amount for item in pending_items), Decimal("0.00"))
-        net_subtotal = (gross_total - vat_reducing_discount - tax_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        net_subtotal = (gross_total - vat_reducing_discount - tax_amount).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
     else:
         tax_amount = tax_total
         net_subtotal = (gross_total - tax_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -994,7 +1006,9 @@ async def create_sale(
         # Change is owed on the CASH portion only (a card tender is exact).
         if tendered_amount < cash_due:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Tendered is below the total.")
-        change_amount = (tendered_amount - cash_due).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        change_amount = (tendered_amount - cash_due).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
 
     # M10 — attach the seller's open drawer session (if any) for the Z-report.
     open_session = await cashier_service.get_open_session(

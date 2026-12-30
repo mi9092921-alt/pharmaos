@@ -17,7 +17,7 @@ This is a customer sub-ledger, not a general ledger (CLAUDE.md Non-Goals).
 """
 
 import uuid
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import func, select

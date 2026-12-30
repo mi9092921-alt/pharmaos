@@ -11,7 +11,7 @@ the items whenever a sale dispenses against one (see recompute_status).
 import datetime as dt
 import logging
 import uuid
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy import func, select

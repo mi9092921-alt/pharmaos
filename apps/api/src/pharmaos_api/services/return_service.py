@@ -12,7 +12,7 @@ Everything happens in ONE transaction.
 
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -369,7 +369,9 @@ async def create_return(
                 ErrorCode.VALIDATION_FAILED, 422, message="Return exceeds the sold quantity."
             )
         # Multiply before dividing so whole-unit splits stay exact (70 x 1 / 7 = 10).
-        qty_smallest = (item.qty_smallest * line.quantity / item.quantity).quantize(_QTY, rounding=ROUND_HALF_UP)
+        qty_smallest = (item.qty_smallest * line.quantity / item.quantity).quantize(
+            _QTY, rounding=ROUND_HALF_UP
+        )
         # This slice's own recorded total is the amount it was charged before the
         # invoice-level discount; a FULL slice takes it verbatim, a partial slice
         # takes its share of it.
@@ -388,7 +390,9 @@ async def create_return(
 
     prior_gross_returned = await _prior_gross_returned(session, invoice)
     paid_before = (prior_gross_returned * paid_ratio).quantize(_CENTS, rounding=ROUND_HALF_UP)
-    paid_after = ((prior_gross_returned + gross_request) * paid_ratio).quantize(_CENTS, rounding=ROUND_HALF_UP)
+    paid_after = ((prior_gross_returned + gross_request) * paid_ratio).quantize(
+        _CENTS, rounding=ROUND_HALF_UP
+    )
     total = paid_after - paid_before
     if total < 0:  # a pre-existing return already refunded more than was paid
         total = Decimal("0.00")
@@ -542,7 +546,10 @@ async def create_return(
         if invoice.total == Decimal("0.00") and invoice.discount_amount > 0:
             original_gross = invoice.total + invoice.discount_amount
             current_gross = sum(
-                ((c.item.unit_price * c.qty).quantize(_CENTS, rounding=ROUND_HALF_UP) for c in computed),
+                (
+                    (c.item.unit_price * c.qty).quantize(_CENTS, rounding=ROUND_HALF_UP)
+                    for c in computed
+                ),
                 Decimal("0.00"),
             )
             redeem_refunded = min(original_gross, prior_gross + current_gross)
