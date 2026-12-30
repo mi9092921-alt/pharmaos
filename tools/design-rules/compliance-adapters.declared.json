@@ -1,0 +1,4 @@
+{
+  "HttpEtaAdapter": "placeholder whose every method answers 'pending'; it is a declared return type of get_adapter() in services/compliance/eta_adapter.py, so the annotation certifies it as the production adapter. Routed to the ETA lane. Delete this entry in the commit that makes the adapter real.",
+  "HttpEdaTtAdapter": "the EDA twin of the above, same shape in services/compliance/eda_tt_adapter.py - a VAT report that silently never files is worse than a notice that never shows. Routed to the ETA lane. Delete this entry when the adapter is real."
+}

@@ -1,0 +1,5 @@
+import { t } from '@/lib/i18n';
+
+export function Empty({ count }: { count: number }) {
+  return <p>{t('cart.empty', { count: String(count) })}</p>;
+}

@@ -12,7 +12,7 @@ Everything happens in ONE transaction.
 
 import uuid
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -83,7 +83,7 @@ def _merge_lines(lines: list[ReturnLine]) -> list[ReturnLine]:
     for line in lines:
         if line.quantity <= 0:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Quantity must be positive.")
-        if line.quantity != line.quantity.quantize(_QTY):
+        if line.quantity != line.quantity.quantize(_QTY, rounding=ROUND_HALF_UP):
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED,
                 422,
@@ -369,7 +369,7 @@ async def create_return(
                 ErrorCode.VALIDATION_FAILED, 422, message="Return exceeds the sold quantity."
             )
         # Multiply before dividing so whole-unit splits stay exact (70 x 1 / 7 = 10).
-        qty_smallest = (item.qty_smallest * line.quantity / item.quantity).quantize(_QTY)
+        qty_smallest = (item.qty_smallest * line.quantity / item.quantity).quantize(_QTY, rounding=ROUND_HALF_UP)
         # This slice's own recorded total is the amount it was charged before the
         # invoice-level discount; a FULL slice takes it verbatim, a partial slice
         # takes its share of it.
@@ -387,8 +387,8 @@ async def create_return(
         )
 
     prior_gross_returned = await _prior_gross_returned(session, invoice)
-    paid_before = (prior_gross_returned * paid_ratio).quantize(_CENTS)
-    paid_after = ((prior_gross_returned + gross_request) * paid_ratio).quantize(_CENTS)
+    paid_before = (prior_gross_returned * paid_ratio).quantize(_CENTS, rounding=ROUND_HALF_UP)
+    paid_after = ((prior_gross_returned + gross_request) * paid_ratio).quantize(_CENTS, rounding=ROUND_HALF_UP)
     total = paid_after - paid_before
     if total < 0:  # a pre-existing return already refunded more than was paid
         total = Decimal("0.00")
@@ -436,7 +436,7 @@ async def create_return(
             _, last.tax = tax_service.split_inclusive(last.line_total, last.tax_rate)
             total = sum((c.line_total for c in computed), Decimal("0.00"))
             tax_total = sum((c.tax for c in computed), Decimal("0.00"))
-    subtotal = (total - tax_total).quantize(_CENTS)
+    subtotal = (total - tax_total).quantize(_CENTS, rounding=ROUND_HALF_UP)
 
     open_session = await cashier_service.get_open_session(
         session, branch_id=invoice.branch_id, cashier_id=actor.id
@@ -542,7 +542,7 @@ async def create_return(
         if invoice.total == Decimal("0.00") and invoice.discount_amount > 0:
             original_gross = invoice.total + invoice.discount_amount
             current_gross = sum(
-                ((c.item.unit_price * c.qty).quantize(_CENTS) for c in computed),
+                ((c.item.unit_price * c.qty).quantize(_CENTS, rounding=ROUND_HALF_UP) for c in computed),
                 Decimal("0.00"),
             )
             redeem_refunded = min(original_gross, prior_gross + current_gross)
@@ -642,8 +642,8 @@ async def settle_refund(
     report can tell a trade-in from money paid out. Whatever is left leaves by
     `refund_method` (store credit is issued as a balance instead of cash).
     """
-    net_refund = (credit_note.total - relief).quantize(_CENTS)
-    applied = Decimal(exchange_credit).quantize(_CENTS)
+    net_refund = (credit_note.total - relief).quantize(_CENTS, rounding=ROUND_HALF_UP)
+    applied = Decimal(exchange_credit).quantize(_CENTS, rounding=ROUND_HALF_UP)
     if applied < 0:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Negative exchange credit.")
     if applied > net_refund:
@@ -652,7 +652,7 @@ async def settle_refund(
             422,
             message="The exchange credit is larger than the credit note.",
         )
-    remainder = (net_refund - applied).quantize(_CENTS)
+    remainder = (net_refund - applied).quantize(_CENTS, rounding=ROUND_HALF_UP)
     credit_note.exchange_credit = applied
 
     if applied > 0:

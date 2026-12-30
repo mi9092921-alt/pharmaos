@@ -1,0 +1,5 @@
+import { t } from '@/lib/i18n';
+
+export function StockBar({ shortLineCount }: { shortLineCount: number }) {
+  return <p role="status">{t('pos.insufficient_stock_banner', { count: String(shortLineCount) })}</p>;
+}

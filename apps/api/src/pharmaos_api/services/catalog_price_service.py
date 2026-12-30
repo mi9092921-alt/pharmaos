@@ -16,7 +16,7 @@ mirror.
 
 import datetime as dt
 import uuid
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,13 +42,13 @@ def _money(value: Decimal | None, *, field: str, required: bool = False) -> Deci
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message=f"{field} cannot be negative.")
     if amount > _MAX_PRICE:
         raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message=f"{field} is out of range.")
-    if amount != amount.quantize(_QUANT):
+    if amount != amount.quantize(_QUANT, rounding=ROUND_HALF_UP):
         raise ApiError(
             ErrorCode.VALIDATION_FAILED,
             422,
             message=f"{field} must have at most two decimal places.",
         )
-    return amount.quantize(_QUANT)
+    return amount.quantize(_QUANT, rounding=ROUND_HALF_UP)
 
 
 async def record_price(

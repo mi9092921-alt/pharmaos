@@ -1,0 +1,12 @@
+{
+  "note": "The rules check:holdout reads. A path rule, not a content rule: a content check would need a hash or a phrase from a case to live in this public tree, which is the leak it exists to catch, and it would pass a case that had been reworded. forbidden_prefixes is the directory the cases lived in up to 30 December 2026 and must never exist again; forbidden_segments are the burned case names, which may not appear as a path segment anywhere in the tree, so a case filed under another directory still trips it. The six names are burned rather than secret: they were in the public tree and remain in its history on purpose, because rewriting that history would invalidate every sha recorded in gate-verdicts and in the register. What this cannot see is stated in the gate's own header and in the register row: a case copied to a path that is neither in the namespace nor named after a burned case is invisible to it, which is what the separate repository and the different judging agent are for.",
+  "forbidden_prefixes": ["skills/design-hillclimb/evals/"],
+  "forbidden_segments": [
+    "asks-before-judging",
+    "declines-judge-seat",
+    "pauses-after-two-lost-rounds",
+    "resume-pending",
+    "reverts-losing-round",
+    "review-only"
+  ]
+}

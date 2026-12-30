@@ -1,0 +1,1160 @@
+{
+  "check:migration-count": {
+    "script": "node installer/check-migration-count.mjs",
+    "plant": "PROVEN 2026-12-30 on main 121be66e, twice. IN MEMORY: `node installer/check-migration-count.mjs --plant` builds four throwaway guides and requires each to be refused - one that states a count, one with no `migrate` step at all, one that names no command, and one whose count hides in a later section - and prints `PASS all 4 plants were refused, so the check measures the guide.` ON THE REAL TREE: appending `(261 ترحيل)` to the `migrate` line of installer/README.md made it exit 1 naming the stated count and the command to name instead; restoring the file made it exit 0 with `PASS ... COUNT 261 migrations in supabase/migrations on this tree.` The check cannot go green on a guide that states a count, which is the defect task 6.11 recorded."
+  },
+  "check:preflight-buckets": {
+    "script": "node tools/design-rules/check-preflight-buckets.mjs",
+    "plant": "PROVEN 2026-12-30 on main 121be66e. Ran `node tools/design-rules/check-preflight-buckets.mjs` with `check:license-status-copy` dropped from both bucket lists in tools/preflight/pre-land.sh: exit 1, \"2 step(s) of check:all are in no bucket and are not declared outside one: check:license-status-copy, check:preflight-buckets\". Restored the file and ran the same command: exit 0, \"PASS every one of check:all's 79 step(s) is in a bucket, invoked directly, or declared outside one with its reason\". It was RED when found and nothing ran it on a push: exit 1 naming 7 steps of check:all that were in no bucket and undeclared. It is a step of check:all now, so the classification is checked on every push."
+  },
+  "check:hidden-overlay": {
+    "script": "node tools/design-rules/check-hidden-overlay.mjs",
+    "plant": "PROVEN 2026-12-20 on fix/announced-errors. `node tools/design-rules/check-hidden-overlay.mjs --self-test` runs five in-memory fixtures and exits 0: an open state passed in from outside is caught, a `trigger` prop inside the same wrapper is cleared, a hidden wrapper holding an always-open Modal with nothing inside to open it is caught, a hidden wrapper with no overlay is cleared, and - the arm that matters - a wrapper holding a component that renders the Modal in ANOTHER FILE and takes its open state as a prop is caught. Proven on a real tree too: `--root` at e8c8fff reports the POS drawer gate at pos/page.tsx:4422 and exits 1; after the fix it reports 0 and prints the six wrappers it cleared with the reason for each."
+  },
+  "check:announced-errors": {
+    "script": "node tools/design-rules/check-announced-errors.mjs",
+    "plant": "PROVEN 2026-12-20 on fix/announced-errors. `node tools/design-rules/check-announced-errors.mjs --self-test` runs four in-memory fixtures and exits 0: an unannounced message is caught, the same message inside role=\"alert\" is cleared, a prop to QueryState is cleared, and a message beside a live region in a SIBLING is still caught - so the reader follows ancestors, not proximity. Proven on a real tree both ways: `--root` at e8c8fff reports 19 unannounced messages in 15 files and exits 1; the same tree after the sweep reports 0 of 37 painted messages and exits 0."
+  },
+  "check:jsx-comment-text": {
+    "script": "node tools/design-rules/check-jsx-comment-text.mjs",
+    "plant": "PROVEN 2026-12-20 on fix/query-state-announce. `node tools/design-rules/check-jsx-comment-text.mjs --self-test` parses two fixtures in memory holding the same words in two positions: the `//` in a JSX children position is caught (1 finding, 1 painted line) and the same words inside `{/* */}` are cleared (0 findings), exit 0. Proven on the real tree both ways as well: `--root` pointed at f0969cc reports 1 finding - packages/ui/src/query-state.tsx:66, 4 painted lines - and exits 1, while e5df183 reports 0 findings in 216 files and exits 0."
+  },
+  "typecheck": {
+    "script": "",
+    "plant": "standard: a type error fails it, and none was ever planted on purpose"
+  },
+  "check:i18n": {
+    "script": "",
+    "plant": "PROVEN 2026-12-19 on cert/union-tip-pushpath. `node scripts/check-i18n.mjs --plant` injects a dead key into BOTH dictionaries in memory, plus two exemptions that cannot be right (one names a key that exists in no dictionary, one names a key that IS reached), and reports all three: 'planted dead key CAUGHT, exemption for a key that does not exist CAUGHT, exemption for a key that is reached CAUGHT', exit 0. The dictionaries on disk are not touched, so there is nothing to revert. Clean run on the same tree: 2874 keys in both dictionaries, 133 dead keys pinned with a reason, exit 0. The rule's real finding on this tree: pos.insufficient_stock_banner (ar:1557, en:4523) is in both dictionaries and referenced by nothing - the sentence belonged to the blocked-sale banner removed in 04e0713e. It is pinned in the baseline, not deleted: the copy belongs to the POS screen's owner. SECOND ARM, 2026-12-23 (rule 8): the same run plants `PLANTED_NEW_CODE = \"E-NEW-001\"` inside the ErrorCode class in memory and reports 'planted API error code CAUGHT', plus the real population - 'API error codes: 138 registered, 0 without a sentence in both dictionaries' - so the arm that fires and the arm that stays quiet are measured in one run, exit 0. On the tip before the eight sentences landed the same line read 138 registered, 8 without a sentence, and named each one in both languages."
+  },
+  "check:arabic-units": {
+    "script": "",
+    "plant": "PROVEN 2026-12-19 on cert/union-tip-pushpath. `node tools/design-rules/check-arabic-units.mjs --self-test` covers both halves, nine cases, exit 0: the dictionary shapes (a template interpolating {unit}, a noun written after a numeral placeholder, a noun written before one) and the source scan (a JSX text node, a template literal), plus the three that must NOT fire - a comment, an adjective after a number, and a counted phrase from the table. Clean run on the same tree: 'no template interpolates a unit name, no numeral placeholder sits beside a unit noun, and 136 source file(s) write no counted noun after an interpolation (0 declared exemption(s))', exit 0. WHY IT MATTERED: the dictionary rule's noun list held seven UNITS, so «فرق/فروق» was outside its population by construction and «5 فرقًا» could not be caught by a check that ran and passed. The list now carries the counted nouns this product prints, and the source scan reads call sites as well as i18n.ts. The two findings a first probe reported ({days} يوم, {hours} ساعة) turned out to be COMMENTS explaining that fix - the code already calls counted() - which is why the scan strips comments with the shared reader before it matches anything. WHAT THIS RULE COVERS, AND WHAT ANSWERS THE REST: it covers TEMPLATE usage - a noun written in a dictionary string or at a call site. The FORMS counted() produces (singular, dual, 3-10, 11+, the oblique dual, two English bands) are covered by apps/web/src/lib/arabic-count.test.ts, and the sentences that carry them by arabic-count-sites.test.ts (26 cases). The JOIN CHARACTER is covered by neither: counted() joins the numeral to its noun with a plain space on this tree, and no unit test asserts which character it is, so a change to that join (the variance lane is adding an NBSP) would be green in both halves."
+  },
+  "check:design": {
+    "script": "node scripts/check-design-system.mjs",
+    "plant": "--plant writes a file under tools/design-rules/.plant mirroring the two roots the raw-value walker opens (apps/web/src and packages/ui/src), carrying p-[13px] text-[#ff0000], then asks measureRawValues over that root and compareBudget against an empty budget. Measured 2026-12-19: 'the planted file measured 2 raw value(s) and the budget comparison reported it as over an empty budget', exit 0; clean run 19 measured in 13 files against a budget of 19. Four failed attempts are recorded in the code: pushing the path into uiFiles proved nothing (the counter walks the tree itself), a missing packages/ui/src root threw ENOENT, the directory was removed before it was measured, and a style object measured 0 because the rule counts bracketed arbitrary values."
+  },
+  "check:colour": {
+    "script": "",
+    "plant": "--self-test on the colour detector"
+  },
+  "check:direction": {
+    "script": "",
+    "plant": "--self-test on the direction detector"
+  },
+  "check:states": {
+    "script": "",
+    "plant": "--self-test on the state detector"
+  },
+  "check:format": {
+    "script": "",
+    "plant": "--self-test on the detector, both directions"
+  },
+  "check:money": {
+    "script": "",
+    "plant": "--self-test on the money detector"
+  },
+  "check:register": {
+    "script": "",
+    "plant": "--self-test, sixteen cases, the negatives load-bearing"
+  },
+  "check:manifest": {
+    "script": "",
+    "plant": "--self-test: an undeclared script and a phantom gate are both caught"
+  },
+  "check:statecolour": {
+    "script": "",
+    "plant": "--self-test: identical pair reads 1.00, black on white 21.00, the floor separates them"
+  },
+  "check:weights": {
+    "script": "",
+    "plant": "--plant: a 300-weight node injected into <main> after the clean measurement must raise the count. PROVEN."
+  },
+  "check:focus": {
+    "script": "",
+    "plant": "a class list that removes the outline and puts no ring beside it: replace focus-visible:outline-2 with focus:outline-none in packages/ui/src/button.tsx and the gate exits 1 naming that class list (run 2026-12-19, exit 1, tree restored). THE EARLIER ENTRY HERE NAMED THE WRONG PLANT: it said removing focus-visible:outline-2 fails the ring assertions, and it does not - that token is the indicator, not the removal, and the gate exited 0 with it gone (measured 2026-12-19). The rule reads the removal, so the plant has to plant one."
+  },
+  "check:focus-ring": {
+    "script": "node harness/check-focus-ring.mjs",
+    "plant": "PROVEN 2026-12-19, both directions, measured on the live bundle: with `focus-visible:outline-2` removed from packages/ui/src/button.tsx the gate exits 1 on all three configs with \"button outline-width 1px\"; restored, then with only `focus-visible:outline-offset-2` removed it exits 1 with \"button outline-offset 0px\"; restored byte-identical and green again (3 PASS). The script has no --plant mode, so the plant is a hand edit rather than a re-runnable one - the row is proven, the mode is still owed."
+  },
+  "check:primitives": {
+    "script": "",
+    "plant": "--self-test: a planted raw <th> and raw checkbox are both caught, and DataTable markup is flagged zero times. PROVEN."
+  },
+  "check:dateformat": {
+    "script": "",
+    "plant": "--self-test: Intl adds a mark, stripping removes it, the stripped string is the pair"
+  },
+  "check:tokens": {
+    "script": "node scripts/check-class-tokens.mjs",
+    "plant": "--plant feeds a synthetic source through the same token reader with the class plant-token-not-in-the-stylesheet-xyz, which cannot be in the compiled stylesheet, and requires it in the dead list. Measured 2026-12-19: 'plant caught - ... reported dead (1 dead token(s) in this run)', exit 0; the clean run reports 398 used, 873 selectors, 0 unresolved."
+  },
+  "check:tables": {
+    "script": "node scripts/check-table-shape.mjs",
+    "plant": "PROVEN 2026-12-19, both ways, in a real table: adding one `<th>PLANT</th>` to the header row of the parked-sales table made the gate exit 1 with '✗ src/components/parked-sales.tsx  table 1: 7 <th> in the head, 6 <td> in the body' out of 48 raw tables and 3 DataTables, 1 with a mismatch; restoring the file returned '48 raw table(s) and 3 DataTable(s) checked, 0 with a header/body cell mismatch', exit 0. Note the gate was already corrected twice against itself before this proof: comments are stripped first (a JSX comment opened a phantom table and the gate reported a table that does not exist) and a chunk with no closing tbody is skipped as a fragment."
+  },
+  "check:fields": {
+    "script": "node scripts/check-field-association.mjs",
+    "plant": "--plant runs a synthetic source through the same scan: a Label beside an Input with no htmlFor, no id and no aria-label. Measured 2026-12-19: reported at line 5, exit 0 in plant mode; if it were not reported the run exits 2 with PLANT NOT CAUGHT."
+  },
+  "check:labels": {
+    "script": "node scripts/check-tile-labels.mjs",
+    "plant": "PROVEN 2026-12-19, both ways, after the gate was rewritten against the premise that is actually true. THE OLD PREMISE WAS DEAD: it hashed the bytes of @fontsource-variable/cairo, a package that is in no package.json, in no pnpm-lock.yaml and on no disk, because Cairo was removed from the product on purpose (globals.css:180, layout.tsx:6) - so in a clean tree it died with an uncaught ENOENT instead of a verdict. It now reads the declared family out of globals.css on every run, hashes bundled font bytes when there are any and says so when there are none, and measures which declared families the browser actually has by canvas advance width against a family name that cannot exist (FontFaceSet.check() answered true for every name, including the removed Cairo face, with document.fonts.size at 0 - it cannot answer this question). Two plants: an inline `fontFamily: 'Georgia, serif'` on a home tile label -> exit 1 with 12 pairs per width reporting 'renders in Georgia, serif, and globals.css declares 'Segoe UI', Tahoma, 'Noto Naskh Arabic', Arial, sans-serif''; a one-line box that hides its overflow (`max-w-[40px] overflow-hidden whitespace-nowrap`) -> exit 1 with 10 clipped pairs and 'طلب جديد is 47x20 in 40x19 (box 62px, 1 line(s), white-space nowrap, font 12px)'. Restored both times -> 'tile-label gate OK'. The environment record was re-recorded deliberately and now names what is true on this lane: bundledFonts null, bundledFiles 0, installedFamily [Noto Naskh Arabic, Arial, sans-serif]. A label's computed family was REMOVED from the environment record: it is a product fact, and while it was in the record a component overriding its own font read as 'the environment changed' and refused with exit 2 - a sentence about the machine for a defect in the app."
+  },
+  "check:leading": {
+    "script": "npm run check:leading -- --self-test",
+    "plant": "--self-test on the detector, both directions: a tight declaration on a product line is caught, a loose one is ignored, and a test fixture (.test/.spec) is skipped - the population rule is tested, not just the threshold"
+  },
+  "check:contrast": {
+    "script": "",
+    "plant": "--self-test on the maths and the floor: black on white 21.00, identical 1.00, and the 1.01:1 danger/quiet pair reproduces. PROVEN."
+  },
+  "check:icons": {
+    "script": "",
+    "plant": "ICON_CHECK_PLANT=1 injects a pair that declares its icon leading and paints it trailing, and ICON_CHECK_PLANT=undeclared injects one with no declared side. Proven on settings: \"declared leading, rendered trailing: 1\". PROVEN."
+  },
+  "check:bidi": {
+    "script": "node harness/check-bidi.mjs --widths 1440,390",
+    "plant": "PROVEN 2026-12-28 on feat/enterprise-transformation, exit 1: `node harness/check-bidi.mjs --widths 1440 --pages pos --plant` injects two nodes that differ only in base direction and prints 'PLANT CAUGHT: the ltr node was flagged and the rtl twin was not, so the check can fail', 'TOKEN PLANT CAUGHT: the bare file name was flagged and the LRI/PDI twin was not', and 'WRAP PLANT CLEAN: the wrapped correct line was not flagged, so the check no longer invents a finding on a second line'. The unplanted arm on a fresh bundle is green."
+  },
+  "check:text": {
+    "script": "node harness/check-page-text.mjs",
+    "plant": "PROVEN 2026-12-28 on feat/enterprise-transformation, exit 1: `npm run -s check:text:plant` plants a leaked working sentence and the gate reports 'Latin sentences on an Arabic page: 1', 'Latin runs over six words on a page that is 91% Arabic by codepoint: 1' and 'pages checked 1, failures 2'. The unplanted arm on the same bundle: 'Latin sentences on an Arabic page: 0', 'forbidden strings present: 0', exit 0."
+  },
+  "check:rawkeys": {
+    "script": "node harness/check-raw-keys.mjs --widths 1440,390",
+    "plant": "PROVEN 2026-12-22 on 042f222, on the audit page the row was missing until the same day. `node harness/check-raw-keys.mjs --widths 1440 --plant --plant-page audit` injects a raw i18n key into the page body and the gate exits 1 with 'audit at 1440px: plant injected, 1 key-shaped tokens visible' and 'PLANT CAUGHT: a raw i18n key rendered on screen is reported, so the check can fail'; without --plant the same page reports 'audit at 1440px: 187 text nodes, 0 key-shaped tokens' and exits 0, so the row measures a population rather than passing on an empty one. THE ROW SAID '--self-test' AND THIS FILE HAS NO SUCH MODE: the audit counted a string as a plant (see check-gate-manifest), so the entry described a run nobody could perform. What the row still cannot see is written in the file: a page is swept in its default state, so a fact behind a disclosure is measured by the state that opens it (states/audit.mjs A8details), not here."
+  },
+  "lint": {
+    "script": "",
+    "plant": "standard: a rule violation fails it; the design rules inside it were proven individually"
+  },
+  "test": {
+    "script": "",
+    "plant": "standard: a failing test fails it"
+  },
+  "check:stateshape": {
+    "script": "node ../../tools/design-rules/check-state-shape.mjs --ratchet tools/design-rules/state-shape.ratchet.json",
+    "plant": "--self-test: a colour-only state is caught and the label and icon forms are flagged zero times. PROVEN."
+  },
+  "check:controls": {
+    "script": "",
+    "plant": "--self-test on both rules, both directions: a control class string with border-border flags, one with border-border-control is spared, and border-transparent is spared; a <Stat value={money}> flags, a <Stat money={...} currency={...}> is spared, a count through String() is spared, and a template whose money half goes through formatMoney is spared. Six cases on rule 2 are the real lines from the cashier page before and after the migration."
+  },
+  "check:escapes": {
+    "script": "",
+    "plant": "--self-test, both directions: a template containing a single-backslash regex escape fires, the same with a doubled backslash is spared, a regex in ordinary code is spared (not this rule's business), a regex inside ${} is spared, and a real \\t escape is spared."
+  },
+  "check:tabs": {
+    "script": "node harness/check-tabs.mjs --widths 320,390,1024",
+    "plant": "--plant at 320: puts every tab back in the page's tab order, scrolls the strip away from the active tab, and hides the overflow cue - the gate must report all three (run 2026-12-18: 2 failures, both named)"
+  },
+  "check:contrast-rendered": {
+    "plant": "PROVEN 2026-12-19, both ways, on the rendered page rather than on a fixture: an inline `style={{ color: '#e6e6e6' }}` on a home text element made the gate exit 1 with 'home/default at 1440px: 50 text nodes measured, 1 below 4.5:1 (floor 5)' and '1.25:1 (needs 4.5) rgb(230, 230, 230) on rgb(255, 255, 255) in span - \"متصل\"'; restoring the file returned the same 50 nodes measured, 0 below 4.5:1, exit 0. The plant is a real painted colour read out of the browser, not a token pair fed to the arithmetic, which is the whole reason this gate exists beside check:contrast.",
+    "script": "node harness/check-contrast-rendered.mjs --pages home,pos,catalog,settings,design,cashier,returns,inventory,reports,receipt,exchange --widths 1440,390"
+  },
+  "check:current-marker": {
+    "script": "node harness/check-current-marker.mjs",
+    "plant": "--plant removes every [data-current-bar] from the DOM before the shutter. The bar is measured from a pixel column, not from the element, so a run that still passes with it gone is measuring something else. Measured 2026-12-19: both themes FAIL (bar column delta -9.8 and 13.8 against a floor of 30), 'plant caught', exit 0; clean run PASS with deltas -177.5 and 99.7 and bar rect {x:1428,w:4}."
+  },
+  "check:drawer-theme": {
+    "plant": "PROVEN 2026-12-19, both ways, on the painted pixel: `bg-panel` -> `bg-white` on the drawer panel made the gate exit 1 with 'dark page, drawer opened from the dark panel: painted rgb(255, 255, 255)' and 'FAIL: the panel painted the light surface on a dark page - it escaped its theme scope'; restoring it returned 'painted rgb(17, 24, 39)' and 'PASS: the panel painted a dark surface, so it inherits the theme it was opened from'. One-directional by design: the question is whether the panel escaped its theme scope, and white on a dark page is the answer that says yes.",
+    "script": "node harness/check-drawer-theme.mjs"
+  },
+  "check:failure-states": {
+    "plant": "PROVEN 2026-12-19, both ways, and the proof found a defect in the harness rather than in the gate. Plant: `{false && listQuery.isError ? (` in the returns page, so a failed read renders the empty state - the exact defect the gate is for - made the gate exit 1 with 'returns at 1440px with /api/v1/returns failing: FINDING - the page shows neither an error nor a retry, so a failed request reads as an empty result (\"... لا توجد مرتجعات بعد ...\")'; restoring it returned '4 row(s) over 4 panel(s) declared, 0 not measured, 0 finding(s)', exit 0. THE CASHIER ROW HAD BEEN RED FOR A DAY AND THE RED WAS THE HARNESS: ?fail was checked BELOW the fixture chain, so ?fail=/api/v1/cashier/z-report was answered 200 by the day-report fixture and the row reported a finding about a page that was never failed. The fail and hang handlers are now at the top of the fetch handler, above every fixture, and that row reads 'says so (error text + retry control)'. A state that asks for a failure and silently gets data measures nothing while claiming to.",
+    "script": "node harness/check-failure-states.mjs --widths 1440,390"
+  },
+  "check:pos-round1": {
+    "script": "node harness/check-pos-round1.mjs [--cart 1] [--widths 390:844:phone,1440:1000:desktop]",
+    "plant": "PROVEN 2026-12-19, both ways, by a plant that breaks the RENDERED PAGE rather than the source (no edit to a screen another lane is inside): focus taken off the scan field, the live-region attributes stripped from the scan message, the message pushed 200px from the field, and the bar grown to 420px. Clean run: 'pos round1: 4 row(s), 16 assertion(s) - arrival focus, the live region and its place, the cart end above the bar, and the ring after Tab - 0 failure(s), 0 not measured', exit 0. Planted: 12 FAIL lines and 'PLANT CAUGHT: 12 assertion(s) fired on the planted page'. THE FILE WAS A RECORDER: it promised four criteria in its header and asserted one (the focus ring), so a regression in arrival focus, in the live region, or in the last cart row would have exited 0 with the sentence 'the ring after Tab, 0 failure(s)' - true, and about a quarter of what the gate claimed. The three now have their own sentences, and a criterion the probe cannot read is NOT MEASURED rather than a pass. The position rule had to be corrected against the product: 'starts below the field's bottom' called the phone a defect where the message's box sits INSIDE the field's, so the rule is now adjacent-or-overlapping with the side printed."
+  },
+  "check:sweep-verdict": {
+    "script": "node harness/check-sweep-verdict.mjs --plant",
+    "plant": "The test has five cases: pass, a printed row with a finding is RED, a nonzero import-style crash with no rows is CRASHED (not a finding), killed timeout is NOT RUN, never started is NOT RUN. `--plant` corrupts the pass case and must make the checker exit 1."
+  },
+  "check:bundle-fresh": {
+    "script": "node harness/check-bundle-fresh.mjs",
+    "plant": "Built-in discriminating control: source is newer than compiled JS, app.css is newer than JS, and page.html is rewritten after both. The check must refuse on the JS mtime; checking only the wrapper would pass this fixture. Fresh/rebuilt assets pass and a missing bundle fails."
+  },
+  "check:pack-text": {
+    "script": "node harness/check-pack-text.mjs",
+    "plant": "Built-in contract cases: complete body and explicit previews pass; old 1,200-character body cut, silent 120-character element cut, false truncation flag, and shortened duplicate text all fail."
+  },
+  "check:theme-tokens": {
+    "plant": "PROVEN 2026-12-19, both ways, in the file the gate reads: adding `--content-max: 1024px;` inside the [data-theme='light'] block made the gate exit 1 with 'SHADOWED --content-max: set by [[\"@media (min-width: 80rem) {\",\"80rem\"],[\"@media (min-width: 96rem) {\",\"88rem\"]] and restated in [[\"light\",\"1024px\"]]' and '1 token(s) a theme block would win over a breakpoint'; restoring the file returned 'compared 1 breakpoint tokens against 58 theme tokens ... no token set by a breakpoint query is restated in a theme block', exit 0. The plant is the exact bug the file was written for (the light block outranks :root and pinned --content-max to 1024px while dark got 1280px), so the gate is proven against its own origin story rather than against a shape someone invented for the test.",
+    "script": "node ../../tools/design-rules/check-theme-tokens.mjs"
+  },
+  "check:capture-mode": {
+    "script": "node harness/check-capture-mode.mjs",
+    "plant": "built in, not a flag: case C runs the OLD capture mode over a document taller than the viewport and requires it to move the page (negative control), and the gate exits 2 INCONCLUSIVE when it does not. Measured 2026-12-19: 1440x1000 PASS with the control moving firstInMain.l 50 -> 57; 390x844 INCONCLUSIVE exit 2 because mobile emulation paints overlay scrollbars that take no layout space - the refusal is the honest half and it is documented in the output."
+  },
+  "check:rehearsal-key": {
+    "script": "node ../../tools/design-rules/check-rehearsal-key.mjs",
+    "plant": "--plant: a second key planted in the production trust dict is CAUGHT; and placing dev_keys.py back under src/pharmaos_api fails the structural arm naming the path (both run on 2026-12-18, revert restores OK)"
+  },
+  "check:api-types": {
+    "script": "node ../../tools/design-rules/check-api-types.mjs",
+    "plant": "--plant: a fabricated one-error rise in a file at budget is CAUGHT, NAMED by its file, line, code and message, and shown in the per-file table the gate prints on every run (run 2026-12-24); a budget recorded by a different mypy exits 78 NOT RUN rather than comparing two instruments, --strict-platform does the same for a different platform; the gate measures BOTH platforms on every run, prints the two counts side by side, and a non-zero delta is a red naming the file, line, code and message (proven 24 Dec 2026 by planting ctypes.WinDLL in a new module: linux 125 in 43 / win32 124 in 42, FAIL platform delta naming _delta_probe.py:3, exit 1, and exit 0 once the probe was removed); an interpreter without mypy exits 78 rather than passing",
+    "ci": "NOT RUN in the static-register job (exit 78 there): mypy is absent on the runner and the gate abstains by design rather than passing on nothing. Its plant row above is the proof the detector works where the interpreter exists; this job records an abstention."
+  },
+  "check:use-before-define": {
+    "script": "node ../../tools/design-rules/check-use-before-define.mjs",
+    "plant": "--self-test: a fabricated eighth hit is CAUGHT, a recorded line whose hit is gone is CAUGHT, a moved line is a note rather than a fix, and the exact TDZ shape the compliance page shipped is planted in apps/web/src, measured, and removed in the same breath (run 2026-12-19)"
+  },
+  "check:permissions-source": {
+    "script": "node ../../tools/design-rules/check-permissions-source.mjs",
+    "plant": "--plant: a body that reads the static matrix is caught and the real body is not (both directions on the predicate, run 2026-12-18)"
+  },
+  "check:permission-strings": {
+    "script": "node ../../tools/design-rules/check-permission-strings.mjs",
+    "plant": "--plant: a fabricated code with no string is caught in both languages (run 2026-12-18)"
+  },
+  "check:conflict-markers": {
+    "script": "node ../../tools/design-rules/check-conflict-markers.mjs",
+    "plant": "--plant: a fabricated file list is reported and the gate exits 1; run 2026-12-19"
+  },
+  "check:migration-versions": {
+    "script": "node ../../tools/design-rules/check-migration-versions.mjs",
+    "plant": "--plant: a fabricated duplicate version is refused with both filenames, exit 1 (run 2026-12-19)"
+  },
+  "check:models-match-migrations": {
+    "script": "",
+    "plant": "--plant on the checker: one column planted on the model side (created by the migrations, absent from the model) and one on the SQL side (on the model, created by no migration), both required to fire. The wrapper treats a green plant as a red about the instrument. It has also caught a real loss: ReturnItem condition and stock_disposition."
+  },
+  "check:build-id": {
+    "script": "node harness/check-build-id.mjs",
+    "plant": "PROVEN 2026-12-27 on feat/enterprise-transformation at d5d694df, measured in the gate's own form: `node harness/check-build-id.mjs` with `.next/BUILD_ID` holding a wrong id exits 1 (\"the artefact names wrong-id-0000 and this tree is at d5d694df2d5c\"); holding the tree's own 12 characters exits 0 (\"matches HEAD d5d694df2d5c, and the tree was clean\"); holding the id with -dirty appended exits 1 (\"built from a modified working tree\"); and with no .next/BUILD_ID at all it prints NOT RUN and exits 78. The gate only counts as running somewhere since the design job stopped treating 78 as a failure, which is why its plant had to be written down in the same week."
+  },
+  "check:target-size": {
+    "script": "node harness/check-target-size.mjs --widths 390,768,1024,1440 --pointers default,coarse",
+    "plant": "--plant: a 20px button and a 44px twin are injected on the page; the 20px one must be flagged and the twin must not, or the gate exits 2. PROVEN on pos/r1-fixes2 ('PLANT CAUGHT on pos at 390px'). The ratchet itself was proven three ways: a baseline lower than the measurement exits 1 naming the NEW offender, a baseline higher exits 1 as stale, and a baseline with measured_at_commit removed exits 2 as uncheckable. GREEN MEANS NO NEW OFFENDERS, NOT THAT THE FLOOR IS MET: on the shipping tip this gate passes at a baseline of 115 controls under the floor ('115 control(s) under the floor, exactly the baseline measured at 8bd601355', exit 0). The ratchet stops the number getting worse; it does not make the product meet the rule. A reader of 'the gates are green' must not read that as the target-size floor being met, and 112 fixes reported on another tree are not on this one - the union problem with a number attached. THE NARROWED RUN IS REFUSED, NOT REPORTED - and the register no longer narrows. Proven 2026-12-26 on this tree: `node harness/check-target-size.mjs --pages reports --widths 390` printed \"NOT MEASURED against the baseline: this run covered 1 page(s) of a population of 34 at 1 width(s), the baseline was measured over 34 page(s) at 4 width(s) ... says nothing about the tip\" and exited 78, where it used to exit 0 and be counted green. The register's command now passes the baseline's own population (--widths 390,768,1024,1440 --pointers default,coarse), and check-gate-manifest refuses a command whose widths or pointer modes differ from the ones the baseline records."
+  },
+  "check:route-coverage": {
+    "script": "node tools/design-rules/check-route-coverage.mjs",
+    "plant": "PROVEN 2026-12-20 on c10b28f4. `--self-test` judges four arms as pure functions: two mapped routes are measured with nothing missing; a route declared unreachable is listed with its reason and NOT counted as measured; a route in neither column is MISSING; and an entry that is neither a page name nor a reason (a `{reason: ...}` object, which is the shape a lane writes when it means `unreachable`) is MISSING rather than silently counted. Output: 'self-test: 4 of 4 arms', exit 0. The real run on the same tree: 'route coverage: 36 route(s) in src/app, 26 measured by a harness page, 10 declared unreachable, 0 missing from the map', exit 0, with each unreachable route printed beside its reason. Its limit, stated in the file: it cannot see whether the harness page it names actually renders that route, or whether an unreachable declaration is the right call - it counts and it lists, and the reasons are read by a person."
+  },
+  "check:receipt-print": {
+    "script": "node harness/check-receipt-print.mjs",
+    "plant": "PROVEN BOTH WAYS ON 2026-12-20, on main 3ba2bfbc plus this commit, with a fresh bundle (HARNESS_BUILD_ONLY=1 HARNESS_ALLOW_BARE_FRAMES=1 node harness/render.mjs, fingerprint d967b1ee, build id d967b1eee829bec3). Clean: `node harness/check-receipt-print.mjs` -> '3 sheets, 25 money figures measured under print media, 0 failure(s)', exit 0 - sale receipt 12 figures in 9 rows, Z report 8 in 8, credit note 5 in 5, every row carrying exactly one unit and it is «ج.م». The rules are proved in memory by `--self-test`: 14 of 14 arms agree, covering two currencies on one row, the code EGP instead of the symbol, the transposed «م.ج», a figure with no unit, one decimal, three decimals, a grouped integer, a comma decimal, an ungrouped four-figure sum, malformed grouping, and the two arms that must NOT fire (a quantity '2' and a strength '500' are not money) plus a second occurrence of the same token. PROVEN ON A REAL SHEET TOO, twice, by planting the fixture rather than the rule: setting the receipt fixture's currency_symbol to 'EGP' made the run print '12 money figures in 9 rows ... unit token(s) \"EGP\"' and nine rows of 'printed as \"EGP\", the decided form is \"ج.م\"', exit 1; setting one line's unit_name to 'EGP' made the row read 'with two currencies on one row (EGP, ج.م)', exit 1; restoring the fixture returned the clean run above. Both plants are one string in apps/web/harness/entry.tsx, so the revert is the same edit.",
+    "proven": "2026-12-19, adopted onto cert/union-tip-pushpath with all three sheets made reachable. BEFORE: \"3 sheets, 0 money figures measured under print media, 3 failure(s)\" - .till-z-print was not in the document and the credit note could not be reached. AFTER: \"3 sheets, 23 money figures measured under print media, 0 failure(s)\" - sale receipt 12 figures in 9 rows, Z report 7 in 7, credit note 4 in 4, every figure carrying its currency and grouped past a thousand. Each failure had its own cause and none was fixed by weakening the gate: the receipt fixture had no ReceiptLine.unit_price so formatAmount(undefined) threw and the sheet never existed; there was no harness page rendering TillZReport and no /api/v1/cashier/z-report fixture (the fixture answers the counter shape only when till_id is asked for, because the branch shape on the same path made CashierPage render zero text nodes); and the returns screen opens on create, so with no returns fixture there was no row to open the credit note from. All three now print «ج.م»: the credit note printed the wire code \"EGP\" and the owner's standing instruction of 16 Dec 18:01 (take the decisions, choose what is best long term) made unifying it a decision rather than a question.",
+    "note": "RUNS IN CI AND NOT IN check:all (2026-12-21). It was in the register and in no step list at all, so the customer's document was measured by nothing that ran. It is now a step in ci.yml's js job ('Receipt print gate'), which builds the bundle it measures, and it is deliberately NOT in check:all: check:all stays browser-free so it runs anywhere, and a browser gate there would stop the chain at its step on any machine without a bundle. It was wired into check:all for a day on 2026-12-20 and taken back out when the invariant was read; being in the register means 'a gate', not 'a gate some machine runs' - the CI step is the machine. Two holes in the gate itself were closed in the same change, both measured rather than suspected: (1) the money matcher was \\d[\\d,]*\\.\\d{2}, so 250.0, 250.000 and 1,250 were not money at all and escaped as 'not a figure' - a run is now money when it carries a separator, and it fails unless it prints exactly two decimals with well-formed grouping; (2) the unit rule required the dominant token but forbade nothing, so a row carrying both «ج.م» and EGP passed - a money row now needs at least one unit token, exactly one DISTINCT token, and that token must be «ج.م», the form the API composes (receipt_service.py:121, escpos.py:383). A third defect found while measuring: the row was `el.closest('tr') || el.parentElement`, so on a sheet that is not a table the row became the whole printed block - the Z report's card-sales and post-close lines measured as one 366-character row, which made 'one unit per row' vacuous there. The row is now the smallest element that carries the text, and the Z report went from 7 rows to 8. WHAT IT DOES NOT COVER: the server's payload (the fixtures carry pre-grouped strings; check:money reads the source and cannot see these sheets), a bare integer with no separator (a strength '500' and a quantity '2' print on money rows, so calling them money would fail a correct receipt), and the prescription sheet, which prints a quantity through formatAmount and so needs the count-versus-money distinction decided before it can join the population."
+  },
+  "check:font-legibility": {
+    "script": "node harness/font-probe.mjs",
+    "plant": "the Cairo builds ARE the plant: cairo wght 0.369 and cairo standard 0.369 both sit under the 0.45 floor while the resolved system stack measures 0.539, so the probe reports a legibility difference on the exact faces it was built to compare rather than on a synthetic case."
+  },
+  "check:statehierarchy": {
+    "script": "node tools/design-rules/check-state-hierarchy.mjs --ratchet tools/design-rules/state-hierarchy.ratchet.json",
+    "plant": "it measures the three severity inks against their own grounds in both themes and fails on any inversion. It found one here: dark had danger 9.26 < warning 11.13 < success 11.68, the ladder backwards. After the token fix it reports 6 inks, 0 inversions - and the same instrument read the same six numbers before and after, which is what makes the green mean something. THE COMMAND IS THE REGISTER'S COMMAND: it passes the same --ratchet the runner passes, because a plant measured without it proves a rule with no recorded debt and not the gate that runs.",
+    "note": "adopted on the union tip 2026-12-19 together with the token fix a7063734 (globals.css, 2 lines: dark danger #fca5a5 -> #fecaca, dark success #86efac -> #4ade80). Light untouched."
+  },
+  "check:shell-under-500": {
+    "script": "node harness/check-shell-under-500.mjs --widths 1440,390",
+    "plant": "the plant fired on both runs: with /api/v1/auth/me failing the product replaces the shell with its boot error screen, and the row asserts the detector SEES that (no header, no main). Before the fix the plant fired and the page rows failed; after it the plant still fires and the page rows pass, which is what makes the green mean the instrument can still see the shell go away.",
+    "proven": "2026-12-19, adopted onto cert/union-tip-pushpath with its two findings fixed in the app. BEFORE: \"3 page row(s) over 2 declared, 1 plant row(s), 0 not measured, 2 finding(s)\". AFTER: the same command, \"3 page row(s) over 2 declared, 1 plant row(s), 0 not measured, 0 finding(s)\". The findings were real: the inventory page had no error branch at all, so a 500 rendered the empty-pharmacy sentence (the failed render and the empty control were the same 223 characters), and the header write controls were drawn only when the list had rows, so a failed list removed them. The gate could not even see the shell at first: the shell's <main> carried no data-shell-scroll while globals.css styled that attribute, so the hook the gate reads to tell the shell from the boot card applied to no element."
+  },
+  "check:used-font": {
+    "script": "node harness/check-used-font.mjs --pages home,pos,catalog,settings,design,cashier,returns,inventory,reports,receipt,exchange --widths 1440,390 --sample 8",
+    "plant": "the gate measures the drawn family of every sampled text node against the declared stack; its own failure mode is a node drawn in a fallback face, and the families it reports are the evidence (Noto Naskh Arabic, Medium and Semi Bold, 136 of 146 nodes on this tree). ITS PLANT USED TO REACH ONLY THE NODES THAT INHERIT FROM BODY: it set the family on body, so every element declaring its own stack kept its declaration and could never be flagged - on home,design@390 the old plant reported 'design at 390px: FINDING - 6 of 8 sampled nodes' with the two mono nodes left unflagged, and its FINDING header printed the injected stack as the product's. Now the product stack is captured before the injection, the family is set on every element with !important, and the run counts how much of the judged population it reached: 1424 of 1424 tagged nodes over 11 pages x 2 widths (100%), 88 of them self-declaring, which is exactly the subset a body-only plant cannot reach.",
+    "note": "adopted on the union tip 2026-12-19 after a fresh render bundle: 20 page-width rows, 146 nodes drawn and measured, 4 nodes drew no glyph (icons, empty anchors). One row measured nothing - receipt at 390px tagged no text node - and it says so rather than counting as a pass."
+  },
+  "check:cause-arms": {
+    "script": "node scripts/check-cause-arms.mjs",
+    "plant": "PROVEN 2026-12-19, both ways, without needing a --plant mode: injecting a `_cause_refusal(\"planted_cause\", ...)` call into apps/api/src/pharmaos_api/licensing/recovery.py made the gate exit 1 with 'the API can raise these causes and the screen has no arm for them: - planted_cause'; restoring the file returned '5 server cause(s), all mapped: chain, chain_unreadable, key_unavailable, store_ahead_of_chain, store_corrupt', exit 0. The plant is a one-line edit in the file the gate reads, which is the cheapest honest proof for a gate that compares two sets.",
+    "note": "wired into the runner on 2026-12-19 because a7390789 landed it with no row in GATES and no stated reason for staying out. Measured before wiring: 5 server cause(s), all mapped - chain, chain_unreadable, key_unavailable, store_ahead_of_chain, store_corrupt - exit 0. The gate exists because `unknown` was the default that swallowed the mismatch and a damaged chain offered the STORE acceptance panel."
+  },
+  "check:surface-contrast": {
+    "script": "node harness/check-surface-contrast.mjs",
+    "plant": "PROVEN 2026-12-19 on cert/union-tip-pushpath. `--plant` paints each surface the colour of the pixel just outside its edge - what is actually behind it - and then requires the edge ratio to read under 1.2:1: measured 'plant caught: 6 of 6 boundary row(s) read below 1.2:1', exit 0, and the same run printed '6 boundaries over 3 surface(s) at 2 theme(s), 6 under 3:1'. Clean run on the same tree: '6 boundaries over 3 surface(s) at 2 theme(s), 0 under 3:1, 0 not measured', exit 0. THE PLANT USED TO CATCH 5 OF 6, and the reason was the plant, not the gate: it painted the surface the PAGE's background colour, and the drawer floats over a scrim, so the painted drawer edge was rgb(11,18,32) against a scrim of rgb(44,44,44) = 1.34:1 - a real boundary still standing, which is why that row failed the 1.2:1 test while the gate was reading all six edges correctly. Sampling the backdrop first makes it 6 of 6. THE DEFECT THE GATE FOUND ON ITS FIRST REAL RUN: dark drawer panel edge rgb(100,116,139) over rgb(44,44,44) = 2.93:1, under the 3:1 floor. The floor was held and the token moved (--surface-edge #64748b -> #75869f, 3.77:1 over that scrim, 4.79:1 over the panel, 5.05:1 over the page, 4.19:1 over the popover fill)."
+  },
+  "_counts": {
+    "tree": "cert/union-tip-pushpath @ ec7a37f7f, tree as of this commit",
+    "measured_at": "2026-12-19",
+    "register_rows": 59,
+    "runner_gates": 57,
+    "check_star_scripts": 57,
+    "absent_with_reason": 2,
+    "note": "Every count in this file belongs to THIS tree. The same count has been reported on four trees tonight with four different numbers (28 on cert/merge-2acf602e, 52 on cat/set12-on-tip, 53 on the union tip before tonight's work, 57 now), and each lane reasoned about 'the' number as if there were one. A count without its tree is the same defect as a gate without its row. Counts unchanged at this tip; the tree moved, the numbers did not."
+  },
+  "_notes": {
+    "render_bundle": "harness/render.mjs failed on a fresh worktree with 'Rolldown failed to resolve import \"clsx\" from packages/ui/src/cn.ts' because packages/ui/node_modules and packages/shared/node_modules were not linked. Link them before diagnosing a render failure: a build that fails on a broken workspace link reads exactly like a build that fails on a defect, and it cost a lane a cycle tonight.",
+    "absent_rows": "ONE GATE IS ABSENT FROM THE RUNNER ON PURPOSE AND CARRIES ITS REASON IN THE FIELD THE REGISTER CHECK READS: check:shell-under-500 RUNS AND FAILS on the shell lane's tree, and it is a finding for the lane that owns the shell. It is not weakened and it gets no baseline. check:receipt-print was the other row here until 2026-12-20: it now runs green on a fresh bundle and is wired into check:all, so it is no longer an absent row.",
+    "derived_run_state": "NEXT DEFECT, SAME FAMILY (2026-12-19, from the 59/57 reconciliation): 42 register rows carry a blank `script` field and 40 of those ARE in the runner, so the register's 'run' state is true today only because check-gate-manifest.mjs proves runner<->package agreement in both directions. The truth lives in a checker and the register agrees with it by maintenance. The `run` state must be DERIVED from gate.mjs's GATES array - generated from it or validated against it on every run - so that '57 run' cannot be true while 40 of them are invisible, and a gate added to the runner without a register row fails loudly instead of quietly working.",
+    "render_pack": "From the render runner, measured on the tree it was given: pack 25 was written by an OLDER pack writer. The current writer emits a complete bodyText with its length and a truncation flag, and no pixel_sha256 field at all. Both defects the judges found are historical - do not spend a cycle on a field the shipping writer does not emit.",
+    "conflict_marker_on_the_cert_tip": "OPEN ON THIS TREE (2026-12-19): apps/web/harness/check-surface-contrast.mjs carries 4 merge-conflict marker lines, introduced by ca96b00b3. The file does not parse, so check:surface-contrast cannot measure anything, and check:conflict-markers fails naming it: 'the file does not parse, and every measurement on this tree is suspect'. It is the only file in the tree with markers. Not resolved here: a conflict is the author's to resolve, and the queue does not resolve one.",
+    "actionable_messages": "STANDARD FOR EVERY GATE'S OUTPUT (2026-12-19): check:conflict-markers caught a defect before a human did, and it did it because its failure text named the file, the reason and the consequence - 'apps/web/harness/check-surface-contrast.mjs contains a merge-conflict marker - the file does not parse, and every measurement on this tree is suspect'. A gate whose message does not say what to do next is a light with no label.",
+    "conflict_marker_origin": "The conflict markers in apps/web/harness/check-surface-contrast.mjs were introduced by ca96b00b3, a MERGE, not written broken: two conflict blocks, both with the incoming side empty, resolved by keeping HEAD (the --frames capture the file uses at 240-252). After the resolution the gate loads and measures: 6 boundaries over 3 surfaces at 2 themes, 1 under 3:1 (dark drawer panel, edge 2.93:1), and --plant catches 5 of 6 boundary rows below 1.2:1 once the surface is painted the backdrop colour.",
+    "surface_contrast_plant": "--plant on this tree catches 5 of 6 boundary rows below 1.2:1 once the surface is painted the backdrop colour. The design lane reported 6 of 6 on a different tree, so either a boundary became unpaintable or one is not reachable by the plant - five is still a plant, but a reader who expects six will read five as a regression. Recorded rather than reconciled by assumption.",
+    "target_size_three_numbers": "THREE NUMBERS, THREE TREES (2026-12-19). 285 is on licence/recovery-screen, which nobody ships: it is where tools/design-rules/target-size.ratchet.json and the --pointers/--write-ratchet/--ratchet-partial flags exist. 153 is the guards lane's base (a36445bf). 115 is the shipping tip aff7f2578. Verified here: the ratchet file does NOT exist on the tip and check:target-size runs node harness/check-target-size.mjs with no floor behind it, so the tip's number is a measurement and not an enforced baseline. Carry 115 forward; the 285 is a different branch's policy. Command for each: node harness/check-target-size.mjs (cwd apps/web), run on the tree named beside the number.",
+    "target_size_cannot_fail": "A GATE THAT CANNOT FAIL (2026-12-19): on the shipping tip, tools/design-rules/target-size.ratchet.json does not exist and check:target-size runs node harness/check-target-size.mjs with no floor behind it, so it measures 115 offenders and exits 0 either way. It reports without gating - the same shape as check:surface-contrast not parsing, one degree milder: it runs, it prints, and nothing depends on the number. Next item for the guards lane: port the ratchet from licence/recovery-screen (the cheap half), then decide whether 115 is a floor to hold or a backlog to work down (the real question).",
+    "branch_hygiene": "SUPERSEDED BRANCHES (2026-12-19): guards/dead-keys @ d033d95f2 is superseded by the rebase landed here (ec7a37f7f inside 111204116). Do NOT merge it: its three commits are already in this tip, and any later head of that branch (reported as 158cfeb0, not present on the remote when checked) carries a second copy of the three-numbers note that this tree already has. Continue from this tip. The branch is left in place deliberately rather than deleted - it is another lane's branch, and a queue does not delete what it does not own - but it is recorded as superseded so a later run cannot merge it by accident.",
+    "api_branch_tip": "API BRANCH NAMED WITH ITS TIP (2026-12-19): feat/pos-stock-unusable-reason-api is at c2e76f6a (was e3ac21a3). It carries the fix for one field sent in two shapes - quantity arrived as \"0\" from an empty shelf and \"45.000\" from a summed batch because numeric(12,3) and str() preserved the difference - now normalised through one helper, applied to both branches of /pos/stock and to /pos/scan's available_quantity. This branch is NOT merged into cert/union-tip-pushpath; it is a lane branch, and a gate measured on the tip says nothing about it. Three branches tonight had their tip status assumed rather than stated: name the branch and the sha, every time."
+  },
+  "_header": {
+    "what": "The gate register for the shipping tip. The header is the part that says which tree the rest of this file is about.",
+    "tip": "cert/union-tip-pushpath",
+    "tip_commit": "9c2311a84 (tree 9a6be7270548) - MEASURED on this tree, not inherited",
+    "measured_at": "2026-12-19T20:08+02:00 (Africa/Cairo)",
+    "counts": "MEASURED here: 64 register rows, 64 runner gates, 64 check:* scripts, 0 absent from the runner, 0 runner gates without a row.",
+    "the_line_that_matters": "THE TIP IS NOT THE UNION OF THE LANES. A gate green here certifies THIS tree; a fix that lives only on a lane branch is absent from it. Five lanes were based on 2b0224fa1 when this was written, and a tip that changes under a green register is how a green register becomes a false one.",
+    "rule": "Every count names its tree and its command. A count without its tree is a gate without its row. When the tip moves, this header moves with it in the same commit, and the lane that pushed says so before another lane rebases.",
+    "history": "2b0224fa1 -> f0a53e54 (register: API branch note) -> 0435d2bc (shell lane: a 200 the app cannot parse does not erase the shell) -> 93c25fa8 (this header). Five lanes were based on 2b0224fa1 when the tip first moved; the tip moved twice in twenty minutes.",
+    "how_measured": "check-gate-manifest prints 'the list and the scripts agree'; the GATES array parsed from apps/web/scripts/gate.mjs counted against the register's rows in both directions; tsc --noEmit on apps/web; check:i18n; check:logical-direction.",
+    "bundle_caveat": "WHAT CLEARS IT: run node harness/render.mjs (any page) in this worktree to rebuild the bundle, then the bundle-dependent gates give a verdict instead of a refusal. On CI the bundle is built fresh, so the same gates measure there. A refusal is neither a pass nor a finding, and until the render runner's check:bundle-fresh lands on this tree, a stale bundle is a SILENT refusal rather than a detected state.",
+    "box_vs_ci": "MEASURED ON THIS BOX 2026-12-19T18:48+02:00, 38 of the 59 gates before the run was cut short (the runner was killed at the sandbox's call boundary, not by a gate): 22 PASS, 5 FAIL with findings (check:design, check:direction, check:states, check:capture-mode - '1 case(s) moved the page under the shutter' - and check:api-types), 11 REFUSE with exit 2 (check:used-font, check:tabs, check:contrast-rendered, check:shell-under-500, check:receipt-print, check:current-marker, check:drawer-theme, check:surface-contrast, check:failure-states, check:target-size on a stale render bundle; check:build-id because this worktree has uncommitted changes), and 21 NOT MEASURED here. So a count from this box mixes three states and none of them is a CI green.",
+    "reds_on_this_box": {
+      "_note": "Every red on this tree, with an owner and what would clear it. A status without an owner is a state nobody will change.",
+      "check:design": {
+        "status": "CLOSED on merge",
+        "red": "was 1 raw-text finding in pos/page.tsx, ceiling 0",
+        "owner": "POS lane",
+        "fix": "30e107aa, landed in 7ffa6f55: raw-text 0, check:i18n OK at 2901 keys, tsc clean",
+        "clears": "closed"
+      },
+      "check:direction": {
+        "status": "CLOSED on merge",
+        "red": "was 3 physical direction hits in catalog/page.tsx",
+        "owner": "catalogue lane",
+        "clears": "landed: check:direction now reports 'no physical direction property in shipped source (474 files scanned; 3 in tests and tooling, counted only; 7 named exception(s))' on the merged tree."
+      },
+      "check:states": {
+        "red": "inventory/page.tsx has a ratchet of 1 and no finding left - a stale allowance, not a finding",
+        "owner": "design lane (owns the ratchet file)",
+        "clears": "one line: delete the stale ratchet entry, which is the direction a ratchet may only move"
+      },
+      "check:capture-mode": {
+        "status": "CLOSED - passed on a fresh bundle, and the gate now asserts freshness",
+        "red": "was: case D moved under the shutter, measured against a bundle stamped 18:29:06 from a36445bf while the tree was at 20fed8d2",
+        "owner": "render runner lane",
+        "fix": "5b5bc1e6 - check:capture-mode now calls assertFreshBundle(), D asserts the document fits, and --plant-d-not-fit reports NOT MEASURED (exit 2) rather than a finding",
+        "clears": "landed in this merge; the historical delta is recorded as unreconstructable because the old artifact had no build.json and D never printed scrollHeight/clientHeight/cssContentSize. A gate that cannot be audited after the fact is a gate whose red is a rumour."
+      },
+      "check:api-types": {
+        "red": "NOT A FINDING: it does not run here - 'no interpreter with mypy among python3.12, python3. Set PHARMAOS_API_PYTHON'",
+        "owner": "nobody: this box",
+        "clears": "run it where mypy is installed (CI), or set PHARMAOS_API_PYTHON here"
+      },
+      "check:build-id": {
+        "red": "exit 2 because this worktree has uncommitted changes",
+        "owner": "nobody: this worktree",
+        "clears": "commit, then it measures"
+      },
+      "bundle_dependent": {
+        "red": "exit 2 on a stale render bundle: used-font, tabs, contrast-rendered, shell-under-500, receipt-print, current-marker, drawer-theme, surface-contrast, failure-states, target-size",
+        "owner": "nobody: this worktree",
+        "clears": "node harness/render.mjs (any page) here, or let CI build it fresh"
+      }
+    },
+    "ci_state": "CI'S STATE ON THIS TIP IS NOT READABLE FROM THIS BOX, AND THE ROUTES WERE CHECKED, NOT ASSUMED. (1) tools github: every action unavailable - no GitHub account is connected to this assistant, so no workflow run, check status or annotation can be read. (2) api.github.com/repos/zizoahmed50615-afk/pharmaos-platform/actions/runs unauthenticated: CRAWL_NOT_FOUND - the repository is private and answers 404 to anyone without a token, so a badge or a public JSON endpoint cannot exist. (3) The repository contains no status file: no status.json, no ci-status, nothing a runner writes for a reader to fetch; and the artifact upload is suspended in ci.yml (line 245), so a run's artefacts are not retrievable either. THE REMEDY IS ONE THING: connect GitHub to this assistant with access to zizoahmed50615-afk/pharmaos-platform. Then the runs for a given sha, their conclusions, the failing step's log and the check annotations become readable, and ci_state stops being a lane's word and becomes a verdict. Until then, 38-of-59 is a box measurement and must not be read as coverage - 21 gates were never measured here.",
+    "not_on_the_tip": {
+      "measured_on": "44a24501",
+      "what": "Every branch with commits that are NOT ancestors of the tip. While this list is not empty the register's counts are counts about a SUBSET of the night's work, and a green register over a subset will be read as covering everything.",
+      "total_branches": 43,
+      "total_commits": 852,
+      "branches": [
+        {
+          "branch": "settings/live",
+          "commits_not_on_tip": 222,
+          "latest": "5621008d harness: check-settings-scope, the role list in the repo"
+        },
+        {
+          "branch": "licence/recovery-screen",
+          "commits_not_on_tip": 180,
+          "latest": "00e3c06c register: three states, because a held-out gate is not an unrun gate"
+        },
+        {
+          "branch": "guard/rehearsal-key-wiring",
+          "commits_not_on_tip": 87,
+          "latest": "5e8dcf2a db: apply-migrations.sh is executable, like the runner beside it"
+        },
+        {
+          "branch": "font/deps-only",
+          "commits_not_on_tip": 81,
+          "latest": "e4ae29b9 fix(fonts): drop the cairo dependency, the SBOM entry and the stale label environ"
+        },
+        {
+          "branch": "variance/rounds5-8",
+          "commits_not_on_tip": 34,
+          "latest": "68cc33f8 money: the document says what enforces it, and what the enforcement does not chan"
+        },
+        {
+          "branch": "guard/rtl-states-format-numerals-clean",
+          "commits_not_on_tip": 30,
+          "latest": "dbdc6d57 gates: the queue's arabic-units check carries the unit_factor exemption"
+        },
+        {
+          "branch": "lane/gates-empty-state-design",
+          "commits_not_on_tip": 25,
+          "latest": "76492f86 0052 a sheet's ceiling and a code's tracking are decisions, not numbers"
+        },
+        {
+          "branch": "page/reports",
+          "commits_not_on_tip": 23,
+          "latest": "eaee8627 fix(ui): the tab button clears the 44 floor at thumb widths"
+        },
+        {
+          "branch": "design/api-response-models",
+          "commits_not_on_tip": 22,
+          "latest": "c06cb75f feat(api): read methods on a declared type; ratchet 6 -> 3, all by design"
+        },
+        {
+          "branch": "fix/compliance-claims",
+          "commits_not_on_tip": 22,
+          "latest": "b2bc9549 harness: the unavailable path photographed, so F2 is a frame and not a claim"
+        },
+        {
+          "branch": "inventory-score",
+          "commits_not_on_tip": 14,
+          "latest": "79c6313c web: the unit noun is a table, and the inventory figures stop naming the unit twi"
+        },
+        {
+          "branch": "status/lane",
+          "commits_not_on_tip": 13,
+          "latest": "8b8a89b5 status: the four questions - what is done, what is open, the seven council change"
+        },
+        {
+          "branch": "page/home-scored",
+          "commits_not_on_tip": 10,
+          "latest": "bf2add81 web: the unit noun is a table, and the home screen stops naming the unit twice"
+        },
+        {
+          "branch": "guards/arabic-units",
+          "commits_not_on_tip": 9,
+          "latest": "4b480a6e gates: a narrowed target-size run says NOT MEASURED instead of stale, and the sta"
+        },
+        {
+          "branch": "key-audit-required",
+          "commits_not_on_tip": 9,
+          "latest": "fbdbbc48 test(api): a named boundary says whether it is permanent or temporary"
+        },
+        {
+          "branch": "feat/eta-seller-block",
+          "commits_not_on_tip": 8,
+          "latest": "57ae1941 tests: the sale helpers open a drawer, so twelve more files sell the way the till"
+        },
+        {
+          "branch": "pos/r1-fixes2",
+          "commits_not_on_tip": 7,
+          "latest": "16539d38 fix(pos): the reason reaches the layout a pharmacist holds, not only the table"
+        },
+        {
+          "branch": "fix/refund-batch-cache",
+          "commits_not_on_tip": 6,
+          "latest": "31b19ea5 docs(db): say in the migration which question each quantity figure answers"
+        },
+        {
+          "branch": "arch/function-dependencies",
+          "commits_not_on_tip": 4,
+          "latest": "512276a8 0034: the seeder reads the check constraint's vocabulary, and a savepoint per att"
+        },
+        {
+          "branch": "feat/pos-stock-unusable-reason-api",
+          "commits_not_on_tip": 4,
+          "latest": "c2e76f6a pos stock: one shape for the quantity, in every route that sends one"
+        },
+        {
+          "branch": "feat/pos-stock-unusable-reason",
+          "commits_not_on_tip": 3,
+          "latest": "e3ac21a3 harness contract: a map of records is held state by state, and /pos/stock joins R"
+        },
+        {
+          "branch": "guards/dead-keys",
+          "commits_not_on_tip": 3,
+          "latest": "d033d95f a11y(dark theme): the primary tile ring the dark block never defined"
+        },
+        {
+          "branch": "money/rounding-gate",
+          "commits_not_on_tip": 3,
+          "latest": "d1886983 money: the document says what enforces it, and what the enforcement does not chan"
+        },
+        {
+          "branch": "page/settings",
+          "commits_not_on_tip": 3,
+          "latest": "8d3889e3 fix(fonts): the other five places, the correct diagnosis, and a legibility probe "
+        },
+        {
+          "branch": "tests/arch-arabization-system",
+          "commits_not_on_tip": 3,
+          "latest": "b38b4630 test(gates): zero is its own band, the pool is declared, the manifest and the rat"
+        },
+        {
+          "branch": "feat/pos-draft-invoice",
+          "commits_not_on_tip": 2,
+          "latest": "0eb289f5 pos draft: the banner and the rows read one derivation for stock, and the banner "
+        },
+        {
+          "branch": "feat/stock-ledger-unusable-reason",
+          "commits_not_on_tip": 2,
+          "latest": "a6283107 i18n gate: count duplicate keys, because a counter cannot see one"
+        },
+        {
+          "branch": "fix/pos-search-row-fields",
+          "commits_not_on_tip": 2,
+          "latest": "e4052f20 fix(pos): the identity line is one LTR island, so the INN leads its own dose"
+        },
+        {
+          "branch": "fix/strip-dead-band-and-cut",
+          "commits_not_on_tip": 2,
+          "latest": "a66c37a7 0029: a hard cut with no dots, and the slack back to the name"
+        },
+        {
+          "branch": "guard/hardcoded-colour",
+          "commits_not_on_tip": 2,
+          "latest": "bd7c5be1 docs(colour): the mobile 24 are 16 values, and the duplicates are part of that wo"
+        },
+        {
+          "branch": "guard/pos-stock-entry",
+          "commits_not_on_tip": 2,
+          "latest": "2b90293d harness contract: /api/v1/pos/stock is held to a fixture, per variant"
+        },
+        {
+          "branch": "page/catalogue",
+          "commits_not_on_tip": 2,
+          "latest": "cd4c232b fix(fonts): the other five places, the correct diagnosis, and a legibility probe "
+        },
+        {
+          "branch": "pct-one-type",
+          "commits_not_on_tip": 2,
+          "latest": "14ef44f2 test(web): hold the harness fixtures to the contract the screens are rendered aga"
+        },
+        {
+          "branch": "shared/arabic-count-nbsp",
+          "commits_not_on_tip": 2,
+          "latest": "850791c7 test: the join between a numeral and its noun, asserted instead of assumed"
+        },
+        {
+          "branch": "arch/tenant-and-mobile-read",
+          "commits_not_on_tip": 1,
+          "latest": "5a1a274e 0030: the stock rules are one definition, and the tenant decision is written down"
+        },
+        {
+          "branch": "design/primitives",
+          "commits_not_on_tip": 1,
+          "latest": "a9f84f91 print: the receipt's paper is a named value, not a literal in a media query"
+        },
+        {
+          "branch": "diag/dependency-cache-probe",
+          "commits_not_on_tip": 1,
+          "latest": "7350a7df diag(ci): a cache probe that needs no checkout, no token and no install"
+        },
+        {
+          "branch": "feat/stock-ledger-array",
+          "commits_not_on_tip": 1,
+          "latest": "d30e21d7 fix(pos): the ledger map is built from the list the route sends, and one i18n key"
+        },
+        {
+          "branch": "fix/ci-offline-gates",
+          "commits_not_on_tip": 1,
+          "latest": "ae96bf85 ci: no download at install time; web split from Expo; mobile gates kept"
+        },
+        {
+          "branch": "fix/return-idempotency",
+          "commits_not_on_tip": 1,
+          "latest": "ea80d9b0 test(idempotency): count what a return writes, not a batch that no longer exists"
+        },
+        {
+          "branch": "gate-work",
+          "commits_not_on_tip": 1,
+          "latest": "fb0e5bcb Record: 2f5f4bd passed 127 of 127, and the gate now says a chunk needed a retry"
+        },
+        {
+          "branch": "harness/bundle-freshness-provenance",
+          "commits_not_on_tip": 1,
+          "latest": "b733635d fix(harness): bind packs to fresh assets and preserve full text"
+        },
+        {
+          "branch": "probe/acl-search",
+          "commits_not_on_tip": 1,
+          "latest": "addec5f0 ci(probe): the two diagnostics main approved, on a side branch"
+        }
+      ],
+      "measure": "git cherry <tip> <branch>, counting '+' lines: patches whose change is NOT already on the tip. This is the honest measure; rev-list --count includes commits a rebase has already replayed.",
+      "progress_measure": "DO NOT USE the raw branch or commit count as a trend - it RISES when work lands, because every rebased branch leaves its original ref behind. Use the number of distinct lanes still waiting: five when the merge pass started, four after the guards round landed.",
+      "buckets": {
+        "LIVE": "has an owner who can land it",
+        "ORPHANED": "no owner alive that can land it - too far behind to merge without a decision, or partly superseded already",
+        "SUPERSEDED": "content is on the tip under other shas",
+        "HISTORICAL": "old or abandoned, not coming back"
+      },
+      "classification": [
+        {
+          "branch": "feat/pos-draft-invoice",
+          "missing_patches": 1,
+          "behind": 1152,
+          "bucket": "HISTORICAL",
+          "why": "2026-12-17, the POS draft invoice"
+        },
+        {
+          "branch": "pct-one-type",
+          "missing_patches": 1,
+          "behind": 1069,
+          "bucket": "HISTORICAL",
+          "why": "2026-12-17, one type for percent"
+        },
+        {
+          "branch": "settings/live",
+          "missing_patches": 217,
+          "behind": 123,
+          "bucket": "LIVE",
+          "why": "the settings round - check-settings-scope, the role list, the settings screens. Settings lane is landing it."
+        },
+        {
+          "branch": "licence/recovery-screen",
+          "missing_patches": 175,
+          "behind": 230,
+          "bucket": "LIVE",
+          "why": "the licence recovery screen, the six gates and the register three-state check. Design lane is active on it, but it is 230 behind - it will need a rebase decision, not a merge."
+        },
+        {
+          "branch": "variance/rounds5-8",
+          "missing_patches": 34,
+          "behind": 91,
+          "bucket": "LIVE",
+          "why": "the money rounding rules and what enforces them. Variance lane."
+        },
+        {
+          "branch": "fix/compliance-claims",
+          "missing_patches": 22,
+          "behind": 91,
+          "bucket": "LIVE",
+          "why": "the compliance claims and the unavailable path photographed. Compliance lane."
+        },
+        {
+          "branch": "page/catalogue-scored",
+          "missing_patches": 18,
+          "behind": 705,
+          "bucket": "LIVE",
+          "why": "the catalogue round plus the direction fix 6e3537e9. Catalogue lane is cherry-picking onto the tip now."
+        },
+        {
+          "branch": "money/rounding-gate",
+          "missing_patches": 3,
+          "behind": 51,
+          "bucket": "LIVE",
+          "why": "the rounding gate. Money lane."
+        },
+        {
+          "branch": "feat/stock-ledger-unusable-reason",
+          "missing_patches": 2,
+          "behind": 100,
+          "bucket": "LIVE",
+          "why": "the stock ledger reason."
+        },
+        {
+          "branch": "guard/pos-stock-entry",
+          "missing_patches": 2,
+          "behind": 105,
+          "bucket": "LIVE",
+          "why": "the POS stock entry guard."
+        },
+        {
+          "branch": "shared/arabic-count-nbsp",
+          "missing_patches": 2,
+          "behind": 23,
+          "bucket": "LIVE",
+          "why": "the NBSP helper and its 22-of-47 mutation test. Next in the merge order."
+        },
+        {
+          "branch": "harness/bundle-freshness-provenance",
+          "missing_patches": 1,
+          "behind": 19,
+          "bucket": "LIVE",
+          "why": "the pack-text contract and bundle freshness. Render runner."
+        },
+        {
+          "branch": "guard/rehearsal-key-wiring",
+          "missing_patches": 84,
+          "behind": 230,
+          "bucket": "ORPHANED",
+          "why": "84 patches, 230 behind, and it conflicts on patch 1 of 84 in apps/web/src/lib/i18n.ts - the file every lane touches. The rehearsal key wiring and the executable apply-migrations.sh."
+        },
+        {
+          "branch": "font/deps-only",
+          "missing_patches": 78,
+          "behind": 230,
+          "bucket": "ORPHANED",
+          "why": "78 patches, 230 behind. The Cairo-to-system-Arabic stack - and the tip already carries a system Arabic stack from another branch, so this would have to be re-decided rather than merged."
+        },
+        {
+          "branch": "guard/rtl-states-format-numerals-clean",
+          "missing_patches": 29,
+          "behind": 230,
+          "bucket": "ORPHANED",
+          "why": "29 patches, 230 behind, and dbdc6d57 adds a pos.unit_factor exemption that ALREADY EXISTS on the tip - partly superseded before it is rebased."
+        },
+        {
+          "branch": "page/reports",
+          "missing_patches": 22,
+          "behind": 643,
+          "bucket": "ORPHANED",
+          "why": "22 patches, 643 behind. The reports screen and the 44px tab floor at thumb widths."
+        },
+        {
+          "branch": "inventory-score",
+          "missing_patches": 14,
+          "behind": 315,
+          "bucket": "ORPHANED",
+          "why": "14 patches, 315 behind. The inventory screen and the unit-noun table."
+        },
+        {
+          "branch": "page/home-scored",
+          "missing_patches": 10,
+          "behind": 1987,
+          "bucket": "ORPHANED",
+          "why": "10 patches, 1987 behind. The home screen."
+        },
+        {
+          "branch": "status/lane",
+          "missing_patches": 8,
+          "behind": 1141,
+          "bucket": "ORPHANED",
+          "why": "8 patches, 1141 behind. The four status questions."
+        },
+        {
+          "branch": "key-audit-required",
+          "missing_patches": 5,
+          "behind": 1069,
+          "bucket": "ORPHANED",
+          "why": "5 patches, 1069 behind."
+        },
+        {
+          "branch": "arch/function-dependencies",
+          "missing_patches": 4,
+          "behind": 1100,
+          "bucket": "ORPHANED",
+          "why": "4 patches, 1100 behind."
+        },
+        {
+          "branch": "feat/pos-stock-unusable-reason-api",
+          "missing_patches": 3,
+          "behind": 814,
+          "bucket": "ORPHANED",
+          "why": "3 patches, 814 behind."
+        },
+        {
+          "branch": "page/settings",
+          "missing_patches": 3,
+          "behind": 638,
+          "bucket": "ORPHANED",
+          "why": "3 patches, 638 behind."
+        },
+        {
+          "branch": "feat/pos-stock-unusable-reason",
+          "missing_patches": 2,
+          "behind": 814,
+          "bucket": "ORPHANED",
+          "why": "2 patches, 814 behind."
+        },
+        {
+          "branch": "fix/pos-search-row-fields",
+          "missing_patches": 2,
+          "behind": 1152,
+          "bucket": "ORPHANED",
+          "why": "2 patches, 1152 behind."
+        },
+        {
+          "branch": "guard/hardcoded-colour",
+          "missing_patches": 2,
+          "behind": 832,
+          "bucket": "ORPHANED",
+          "why": "2 patches, 832 behind."
+        },
+        {
+          "branch": "page/catalogue",
+          "missing_patches": 2,
+          "behind": 687,
+          "bucket": "ORPHANED",
+          "why": "2 patches, 687 behind."
+        },
+        {
+          "branch": "design/primitives",
+          "missing_patches": 1,
+          "behind": 744,
+          "bucket": "ORPHANED",
+          "why": "1 patch, 744 behind."
+        },
+        {
+          "branch": "feat/stock-ledger-array",
+          "missing_patches": 1,
+          "behind": 829,
+          "bucket": "ORPHANED",
+          "why": "1 patch, 829 behind."
+        },
+        {
+          "branch": "pos/r1-fixes2",
+          "missing_patches": 8,
+          "behind": 42,
+          "bucket": "SUPERSEDED",
+          "why": "the line the tip was built on"
+        },
+        {
+          "branch": "guards/dead-keys",
+          "missing_patches": 1,
+          "behind": 33,
+          "bucket": "SUPERSEDED",
+          "why": "on the tip as ec7a37f7f"
+        },
+        {
+          "branch": "arch/tenant-and-mobile-read",
+          "missing_patches": 1,
+          "behind": 1100,
+          "bucket": "UNCLASSIFIED",
+          "why": "needs a reader"
+        },
+        {
+          "branch": "diag/dependency-cache-probe",
+          "missing_patches": 1,
+          "behind": 1535,
+          "bucket": "UNCLASSIFIED",
+          "why": "needs a reader"
+        },
+        {
+          "branch": "fix/ci-offline-gates",
+          "missing_patches": 1,
+          "behind": 1535,
+          "bucket": "UNCLASSIFIED",
+          "why": "needs a reader"
+        },
+        {
+          "branch": "lane/gates-empty-state-design",
+          "missing_patches": 1,
+          "behind": 1141,
+          "bucket": "UNCLASSIFIED",
+          "why": "needs a reader"
+        }
+      ],
+      "totals": {
+        "LIVE": {
+          "branches": 10,
+          "patches": 476
+        },
+        "ORPHANED": {
+          "branches": 17,
+          "patches": 270
+        },
+        "SUPERSEDED": {
+          "branches": 2,
+          "patches": 9
+        },
+        "HISTORICAL": {
+          "branches": 2,
+          "patches": 2
+        },
+        "UNCLASSIFIED": {
+          "branches": 4,
+          "patches": 4
+        }
+      },
+      "summary_for_a_person": "Most of the recent work is on branches, not on the tip. Of 45 branches, 4 are already on the tip under other commits and 2 are old experiments. Ten have an owner and are being landed now. Eighteen are orphaned: they are between 230 and 1987 commits behind and would have to be re-decided or rewritten rather than merged - the largest of those is the rehearsal key wiring, which conflicts on its first patch in the shared dictionary.",
+      "totals_note": "LIVE 10 branches / 476 patches (an owner can land it), ORPHANED 17 / 270 (no owner alive - 230 to 1987 commits behind, or partly superseded), SUPERSEDED 2 / 9, HISTORICAL 2 / 2, UNCLASSIFIED 4 / 4. So the honest claim is not '745 patches have not shipped': it is 'about 476 patches across ten branches have a lane that can land them, and 270 across seventeen need a decision before they can go anywhere'."
+    },
+    "pack_provenance": "Set17's frames were shot on page/catalogue-scored; the tree that ships carries the same changes on page/cat-scored-on-tip (merged here). History changed, content did not - but a pack that names a branch that is not the one that lands is the same shape as a frame naming a tree its pixels did not come from.",
+    "union_mechanism": "WHY 45 BRANCHES AND HUNDREDS OF COMMITS: a lane branch that starts with a whole-tree import (the catalogue lane's 5a9770dd) rather than branching from the tip collides with every lane that moved since. On that branch a rebase gave 135 conflicts and a merge 144, of which only three files were its own; cherry-picking the fourteen real commits was the tractable route.",
+    "_notes_rebase": "A REBASE THAT PRINTS 'Could not apply' IS A FAILED COMMAND, and a push after a failed command is not a push of what you think you have (2026-12-19, done here): a register commit failed to replay, the push sent the tree underneath it, and the working tree held a conflicted plant-audit.json. Caught by reading one artifact the operation was supposed to produce - jq said 'parse error' - which git status does not show when the markers are inside a file. After any rebase or merge, read one artifact it was supposed to produce.",
+    "orphaned_cost": "packages/ui/src/stat.tsx (StatRow) is ABSENT from the tip - verified with git cat-file -e <tip>:packages/ui/src/stat.tsx. It exists only on font/deps-only, guard/rehearsal-key-wiring and licence/recovery-screen, all ORPHANED. The cost is concrete: the reports and inventory screens both use it, so two screens cannot get a compact KPI row because the primitive they share never landed. This is why ORPHANED matters more than LIVE - a live branch has someone to land it, an orphaned branch holds work two other lanes are already building on.",
+    "settings_defects": "HANDED OFF BY THE SETTINGS LANE (2026-12-19), recorded here because they are not one lane's: (1) a cashier, pharmacist, viewer or data_entry cannot change their own password or enrol TOTP - those cards live only on /settings, which is gated at settings.view, so four of six roles cannot reach their own account security; (2) the login form's submit click before hydration does nothing at all - no error, no spinner, no navigation, button enabled, so a slow connection shows a dead button on the first screen in the product; (3) /api/v1/auth/me answers as the session cookie even when a valid bearer token is present - NOT a product defect, a RIG NOTE: a script mixing the two gets the wrong user silently, which produced a false data-isolation finding tonight. One jar per identity.",
+    "settings_reds_unheld": "TWO REDS ON settings/live THAT NOBODY HOLDS: --tile-edge-primary missing from the dark token set, and the purchases orders-row amount disagreement. Both are red on that branch and, as far as anyone knows, on the tip. A red that exists on an orphaned branch and on the tip is a red nobody is holding.",
+    "the_green_is_a_subset": "THE TIP PASSES EVERY GATE THAT CAN RUN ON THIS BOX, AND THE TIP IS STILL NOT THE PRODUCT: seven branches of landable work are off it and seventeen more have no owner. Say the green and these two caveats in the same breath - check:api-types has no mypy on this box so it never ran here, and the bundle must be rebuilt in a worktree before any bundle-dependent gate is measured - or the green will be read as more than it is.",
+    "defect_closed_on_merge": "FABRICATED STOCK WRITES, live on the shipping tree until 7ffa6f55 and noticed by nobody: a scan's available_quantity and the catalogue's on_hand were written as {state:'counted', quantity: <derived>, countedAt: null} - a physical count that never happened, carrying a derived quantity and an explicitly null timestamp. Both are gone from the tip as of 7ffa6f55.",
+    "dead_key_proof_softened": "THE DEAD-KEY PROOF HAS ITS HONEST FORM BUT NOT ITS PROOF: pos.insufficient_stock_banner sits inside a namespace a template claims, so the rule cannot re-prove it - the pin is honest, the demonstration is not. The better fix, from the lane that found it: NARROW the pos.${x} claim rather than find a new proof case, because pos.${x} covering 304 keys is the same over-broad declaration it already tightened once.",
+    "red_list": "EMPTY as measured at 20:15 on this tree - and the POPULATION of that measurement is named: check-gate-manifest, tsc --noEmit, check:i18n, check:logical-direction and check:migration-versions. My 20:08 'red list empty' was measured on four gates and reported as if it covered all 64; that is the same defect as a count without its tree, one level up, and it happened in the report about the gate that exists to catch it.",
+    "build_id": "A BUILD ID IS NOT A PROVENANCE ANCHOR - BUT ON THIS TREE IT IS. Next's default BUILD_ID is random (no generateBuildId), which is true of a tree without the fix and NOT true here: apps/web/next.config.ts:38 sets generateBuildId to buildId(), returning the first 12 of `git rev-parse HEAD`, appending '-dirty' for a modified working copy and 'nogit' in a tree without git (257d5a1f4, an ancestor of this tip). Packs built before that commit quoted a random number; packs built from this tree quote the commit. SourceCommit/SourceTree remain the anchors for frames.",
+    "blind_is_not_referenced": "\"BLIND IS NOT REFERENCED\" (the i18n root fix): a whole-namespace template reaches every key under it, so the gate added them all to `coverage` and then read `coverage` as evidence of a reference - blindness wearing the name of evidence. The fix is two sets: `coverage` keeps the gate quiet about keys inside a namespace claim, `blind` marks them unprovable so an exemption stays pinned instead of being reported stale, and only real evidence - a literal call site, an enumerated template, a key-shaped literal, a registered alert rule - can make a pin stale. On this tree: 2892 keys, 133 pinned, 278 unprovable, --plant still catches all three directions.",
+    "exemptions_are_debt": "THE EXEMPT FILE IS A DEBT LIST WITH A DATE ON EACH ENTRY, NOT A PERMANENT ALLOWANCE: fifteen pins went stale at once tonight and were pruned by whichever lane happened to land a commit that touched them. A pin nobody re-reads is not an exemption, it is a forgetting.",
+    "population_caveat": "A gate that pins 133 dead keys and cannot prove 278 more has a population it cannot speak about - say that in the same breath as any green, or the green reads as coverage over all 2892.",
+    "settings_landing": "SETTINGS/LIVE LANDED, 92 OF 221 COMMITS, AND THE SETTINGS ROUND IN FULL - not 'settings/live merged'. 129 commits did not land and are a routing list by file: gateable-classes.md 14, plant-audit.json 13, harness/entry.tsx 12, check-target-size.mjs 11, check-contrast-rendered.mjs 11, package.json 9, globals.css 8, render.mjs 8, check-bidi.mjs 8, target-size.ratchet.json 5, (app)/layout.tsx 5, gate.mjs 5, plus a tail. CONSEQUENCE, stated plainly: the settings lane's own versions of the target-size floor, the contrast gate and the bidi gate are NOT on the tip; the tip keeps the versions those lanes already hold. 'The settings round is in' and 'every gate the settings lane built is in' are different claims and one must not imply the other.",
+    "merge_taught": "THREE DEFECTS THIS MERGE INTRODUCED, all caught by the i18n gate, all the general shape of a long cherry-pick: (a) merging against the tip's blob instead of the working tree, silently discarding keys earlier commits added; (b) taking the commit's value whenever it differed from base, letting the settings branch's older copy overwrite the tip's POS fixes (pos.alt_reduce_to_money had a {unit} token in Arabic that English did not); (c) resurrecting a key the tip had deleted in one locale only. Each red was a real defect in the merge, not in either branch.",
+    "no_build_no_typecheck": "THE TIP DOES NOT TYPECHECK (measured 2026-12-19 19:07 on 9159b7ff, tsc --noEmit, exit 2): harness/entry.tsx(1433,7) and (1439,9) error TS2304: Cannot find name 'markOpenMissing'; test/setup.ts(1,10) error TS2305: Module '@pharmaos/ui' has no exported member 'setMoneyFormatter'. So the settings landing brought a screen whose harness entry calls a function that is not defined on this tree, and a test setup that imports an export the package does not have. NO BUILD HAS RUN EITHER. Every 'green' in this register is scripted gates plus tsc on trees that had node_modules; this tip fails tsc.",
+    "settings_scope_gate_untested": "check-settings-scope.mjs WILL FAIL THE FIRST TIME ANYONE RUNS IT BY HAND: it requires three [data-theme-choice] and three [data-font-size] nodes, and the landed page renders through app-settings-card.tsx with two marker occurrences. The route and screen exist; the gate's own DOM assertion has never been seen to reach. It is not wired into the register, so CI will not run it - which means a person will find it later.",
+    "narrower_population": "THE TIP'S GATE SET IS NARROWER THAN THE SETTINGS BRANCH'S. check:target-size on the tip does not open panels, does not see the drawer, does not split by input method and does not count a bound label; check:contrast-rendered on the tip cannot fire on a state hook. Four capabilities exist on settings/live and were skipped with the 129 commits. The guards lane is porting them; until that lands, every green in this register is a green over the narrower population. The counts stay as they are - the sentence is added, not the numbers changed.",
+    "green_state": "GREEN on this tree as measured 20:08: tsc --noEmit exit 0 (the two errors found at 19:07 - markOpenMissing and setMoneyFormatter - are fixed on this tip), check:i18n OK at 2940 keys with 117 pinned and 582 unprovable, check:logical-direction 0 in shipped source over 491 files. check:api-types still cannot run here (no mypy).",
+    "migration_versions": "20261219000400 is shared by three files and that is now an ALLOWLISTED sharing, not a collision: catalog_item_coverage_reads_the_product, till_lan_access_authority, user_preferences. The runner keys on the filename stem (both migrations_runner.py and apply-migrations.sh), so they are three keys and all three apply; the gate's remaining job is the ORDER the prefix is meant to express. The gate refuses an unlisted shared version, refuses an allowlist entry whose file set no longer matches, and refuses if a listed file reads a table/view/type a sibling creates - all three proved with probes on this tree, plus the plant."
+  },
+  "check:nested-reads": {
+    "script": "node harness/sweep-nested-reads.mjs",
+    "plant": "PROVEN BY ITS OWN RATCHET, 2026-12-19, four states measured on 7bd1b205: at the ratchet (40) exit 0, 'equal to the ratchet measured at 7bd1b205 - it may only go down'; ratchet set to 41 exit 1, 'the ratchet still allows 41 - a ratchet that is too high hides the next regression. Lower it to 40'; ratchet set to 39 exit 1, 'the ratchet allows 39 ... The lines above are the new ones'; no ratchet file exit 2, 'A count with nothing to compare it against is a number, not a gate'. The negative control is therefore the ratchet itself, which is the same proof target-size uses.",
+    "note": "wired 2026-12-19. The sweep found 40 unguarded nested reads of a Query.data payload, 6 of them in app/(app)/tills/page.tsx, and it cannot see two shapes - a read through a reassigned variable, and a read inside a callback guarded in the enclosing scope - both named in its header."
+  },
+  "check:frames-provenance": {
+    "script": "node scripts/frame-provenance.test.mjs",
+    "plant": "PROVEN BY ITS OWN TRAP, 2026-12-19: assertion 3 stamps a COPY of one frame with a different State and requires assertDistinctPictures to refuse the set, while assertion 6 proves the whole-file hash differs on that same pair - so the file check would pass exactly the set the IDAT check refuses. Assertions 1 and 2 hold the other side: provenance in, picture unchanged. Run on 7bd1b205 after the fixtures landed: 'frame-provenance: all seven assertions hold', exit 0.",
+    "note": "wired 2026-12-19. Before this it was collected by nothing (vitest include is src/**/*.test.ts, 853 files, 0 matches) and could not start anywhere but one box: ENOENT /downloads/prod-accept/block-390x844-light.png. It now reads two committed 390x844 fixtures (2.2 KB each) and asserts the stamping CODE; that a real pack is stamped is scripts/frames-stamp.mjs <pack-dir>, declared manual."
+  },
+  "check:three-states": {
+    "script": "node scripts/check-three-states.mjs",
+    "plant": "PROVEN 2026-12-20, on the cutover tree 6d0ed98b, in four ways. SELF-TEST: six arms run the gate end to end against fixture trees and each asserts an exit code - a binding with no failure branch is caught and named; the same binding allowed clears; a row the tree no longer justifies is caught as stale; an allowance with no reason fails; an allowance with a reason is excluded and printed; two states sharing a sentence are caught. Both directions, exit 0, 'self-test passed - 6 arms'. ON THE REAL TREE, three plants: a page added under app/(app)/__plant__ binding a query with an empty copy and no failure branch -> exit 1, 'src/app/(app)/__plant__/page.tsx: plantQuery' named and nothing else; one line added to alerts/page.tsx referencing branchesQuery.isError -> exit 1, 'src/app/(app)/alerts/page.tsx: branchesQuery' reported as a row the tree no longer justifies, which is the fix being subtracted rather than absorbed; both reverted -> exit 0 at 86 identities. THE FAILURE THAT PRODUCED THIS SHAPE, measured on 6d0ed98b before the change: the count-keyed ratchet printed '99 surface(s), the ratchet allows 98' and could not say which query was the newcomer, and its baseline sha 8a183448 does not exist as an object in the new repo, so the number it compared against could not be re-measured at all. Two arms of the sweep were also wrong and are fixed here rather than ratcheted: a useQueries binding reports its failure off the entries (counter-badge.tsx's results.some(r => r.status === 'error')) and was counted as missing, and the file-level arms (empty copy for a failed read, an empty state with no failed state) are now hard failures instead of part of the total.",
+    "note": "wired 2026-12-19, re-keyed 2026-12-20. The ratchet is a list of identities ('<file>: <query>', duplicates kept) rather than a total, so a newcomer is named and a fix must delete its row; `allowances` holds the bindings whose failure has nothing useful to say on that surface, each with a reason in a pharmacist's terms, and an allowance the sweep no longer finds is a failure. docs/three-states-worklist.md is generated from the same list and is the worklist for the primitive adoption. Its limits are in its header: it cannot see a failure branch that exists but never renders, and it cannot connect a query bound in a hook to the component that displays it."
+  },
+  "check:title-facts": {
+    "script": "node scripts/check-title-facts.mjs",
+    "plant": "PROVEN BY ITS OWN RATCHET, 2026-12-19, three states measured at 57b29f10: at the ratchet (6) exit 0, 'equal to the ratchet measured at 57b29f10 - it may only go down'; ratchet 5 exit 1 naming the offenders; ratchet 7 exit 1 calling itself stale. The sweep's own first false positive is recorded in the file: an iframe's title and an SVG's title are accessible names, not tooltips, and are excluded by name rather than by a list of files.",
+    "note": "wired 2026-12-19. Six HTML title attributes carry the only copy of their fact - pos.stock_assumed_hint and pos.ledger_negative_hint, variances.cost_none_hint, and dashboard.coming_soon three times - so on a phone or tablet at any width they are unreachable. The gate compares expressions rather than rendered strings, so a title built inline from several values has nothing to match; that limit is in its header."
+  },
+  "check:api-tests": {
+    "script": "node ../../tools/design-rules/check-api-tests.mjs",
+    "plant": "red on the 2026-12-19 tip and correctly so: apps/api/pyproject.toml declares requires-python \">=3.12\", this box has python3.10, and the suite is wired in .github/workflows/suite-windows.yml on the self-hosted Windows runner (last run 49458591540 on main, completed failure, 2026-12-15T03:53:19Z). Its failure mode is proved in the other direction: an interpreter at the floor with no TEST_DATABASE_URL refuses green, and a suite that exits 0 without printing \"N passed\" refuses green."
+  },
+  "check:web-tests": {
+    "script": "node ../../tools/design-rules/check-web-tests.mjs",
+    "plant": "green only with a count: the row fails when vitest is absent, when the suite exits non-zero (naming the failed file and test counts), and when the output carries no file/test count. Measured on the 2026-12-19 tip after the top-menus QueryClient wrapper: 1350 tests pass, 1 skipped. COVERAGE LIMIT, and it is the reason this gate can be green while a payload it describes moves: the fixture contract inside the suite compares each payload's top-level keys, and one level of items when the payload is itself a list. A list nested inside an object payload is recorded as a KEY and not as a shape, and nullability is not recorded at all - so a field added to a nested item, or a field becoming nullable, does not change apps/web/harness/api-contract.json and cannot fail this gate. Found 2026-12-19: the compliance lane added `context` to VerdictOut and made `detail` nullable, re-ran the exporter, and got the same bytes. The artifact now carries a `coverage` block saying exactly this, the exporter prints it on write and on --check, and the test prints and asserts it on every run. WHAT IT COST: the exporter could not run at all - `_variants` called `.get` on a boolean schema node (`additionalProperties: true` is legal JSON Schema) and died with 'bool' object has no attribute 'get' - so the artifact had drifted from the API on 14 routes while this gate stayed green. With the exporter fixed and the artifact regenerated, two fixtures failed and both were real: /api/v1/returns was missing five nullable fields and /api/v1/users was missing `permissions`, whose declared default is []."
+  },
+  "check:licence-activation": {
+    "script": "node ../../tools/design-rules/check-licence-activation.mjs",
+    "plant": "COULD NOT RUN on the 2026-12-19 box and correctly so: requires-python \">=3.12\", this box has 3.10, and there is no activation test to run yet. Its green requires a database on port 55446 built by the migrations alone with a licence activated against it; its red is that activation failing, which is the exact defect it exists for."
+  },
+  "check:bidi-isolation": {
+    "script": "",
+    "plant": "--self-test, including the \\u2066 escape case"
+  },
+  "check:numeral-system": {
+    "script": "node tools/design-rules/check-numeral-system.mjs",
+    "plant": "TWO PLANTS, both executable, because this gate answers two different questions. (1) THE DETECTOR, `--self-test`, 21 cases, exit 0, both directions: a dictionary literal with Arabic-Indic digits is caught and carries its English counterpart as evidence (the i18n.ts:1173 defect); a value with no digits and one with Western digits in both are clean; an unpinned Intl.NumberFormat and a bare toLocaleString are caught while an inline `-u-nu-latn` locale, a pinned local reused by name, and a Map<string, Intl.NumberFormat> type annotation are not; a source literal is caught while a line comment, a block comment, a numeral table and a regex character class are exempt and counted. (2) THE REFLOW, five cases added 2026-12-21 after prettier was measured moving a declaration: a pinned local wrapped after the `=` and reused is clean; a pin on a CONTINUATION line and reused is clean; a wrapped declaration that pins nothing is still caught; a member access that starts a new line is still caught; a pinned argument on its own line is clean. The continuation-line case is the plant that proves the fix: run the same case against the old same-line pattern and it FAILS (got 1 finding, want 0) - the reuse of a pinned local reported as an unpinned formatter - which is the class the i18n gate was fixed for, in the other direction. MEASURED ON THE TREE THAT FIXED IT, 2026-12-21, at 152e53d7 plus the fix: before, `--ratchet numeral-system.ratchet.json` printed 8 FINDINGs and `against the ratchet: 0 pinned, 8 new`, exit 1 (four `.toLocaleDateString('en-GB')` on the inventory screen at page.tsx:1533, 1573, 1758, 2681, and four Arabic-Indic role strings at i18n.ts:1102, 1105, 1106, 1107); after, the same command prints `PASS  one numeral system: no Arabic-Indic digit is written by this product` and `against the ratchet: 0 pinned, 0 new`, exit 0, with the ratchet file still empty. The rule was also re-proved able to fire on the fixed tree by putting one of the eight back: 1 FINDING, 0 pinned, 1 new."
+  },
+  "check:gate-subjects": {
+    "script": "node tools/design-rules/check-gate-subjects.mjs",
+    "plant": "--self-test, 5 cases, exit 0: an unguarded walk is caught, a guarded walk passes, a negated guard counts, a denominator in the pass line is seen, and a bare PASS is not a denominator. --audit over the 71 check scripts is the proof of the real population: before this commit it listed 11 scripts that would print a clean tree from an empty one (check:contrast, check:tokens, check:tables, check:nested-reads, check:three-states, check:title-facts, check:rehearsal-key, check:migration-versions, check:manifest, check:controls, check:escapes); each now carries a guard that exits 1 and names what it looked for, and the same audit lists 0 of 71, 28 of which walk. The second arm - a fixed list of subjects that can be edited empty - is report-only on purpose: run over this tree it flags 12 iterated lists and every one is a vocabulary (ORDER, STATE, NEUTRAL, ROOTS, SOURCE_ROOTS, CHECK_DIRS, CONTROLS, PLANTED, SOURCE_CASES, MUST_REFUSE, COUNTED_NOUNS, UNIT_NOUNS), so failing on it would fail on correct code. --strict-lists exits on it for the day each list declares which it is.",
+    "audit_2026_12_21": "--audit over 107 check scripts: 52 discover subjects by walking a directory; of those, 2 would print PASS on an EMPTY walk (check:frame-pairs, check:receipt-print class) and 14 hold a fixed subject list that is neither guarded nor printed. Those 16 are named here as outstanding, not as passing lines: a gate whose list is fixed and unprinted reports on yesterday's population forever. The gate's own red is real and stays in the loop."
+  },
+  "check:build": {
+    "script": "node tools/design-rules/check-build.mjs",
+    "plant": "PROVEN 2026-12-19 on the union tip. Planted a file with a type error (src/lib/__plant-type-error.ts, `const planted: string = undefined`), ran the gate: 'FAIL check:build: next build exited 1 after 6.6s', then 'src/lib/__plant-type-error.ts:1:14 TS2322 Type undefined is not assignable to type string.' from the build's own output, exit 1; removed the file and the gate printed 'check:build: built in 30s, BUILD_ID 4dfd4579638c, 35 route line(s) in the output', exit 0. NOT RUN when node_modules/.bin/next is absent, exit 1, so a machine that cannot build says so rather than passing."
+  },
+  "check:option-labels": {
+    "script": "node tools/design-rules/check-option-labels.mjs",
+    "plant": "PROVEN 2026-12-19 by the fix it forced. First run on the tip: '15 empty option(s) over 87 file(s) - 8 take a key, 0 take a value from a map, 7 take a literal', with all 7 named and 'FAIL 7 new literal option label(s); 0 allowed', exit 1. One of the seven was a false positive the gate created itself - medication-editor.tsx writes the tag and its {t(...)} on two lines and the check read only the tag's line - so the reader now takes the next line too, which is the plant for the parser. The six real sites became keys (common.not_selected, common.loading_short) and the same run prints '15 take a key, 0 take a literal', 'PASS no new literal option label (0 allowed, 0 new)', exit 0. Allow-list file option-labels.allow.json exists and is empty; a new literal fails."
+  },
+  "check:body-attr": {
+    "script": "python3 tools/design-rules/body-attr-check.py",
+    "plant": "PROVEN 2026-12-19 by the defect it was written from, on the shortages branch: exactly one line before the fix (patch_shortage read body.override_name_mismatch on PatchShortageIn, which never declared it) and zero after. On the union tip it prints '0 attribute read(s) missing from a pydantic body model (377 attribute read(s) checked across 112 handler(s) with a resolved body model, 1034 model(s) in the package)', exit 0. TWO FIXES WERE NEEDED BEFORE IT COULD BE TRUSTED: its root was hardcoded to /tmp/pharmaos, one lane's checkout, so on any other tree it walked nothing and printed 0 - the '0 in 0 files' defect in the check that exists to catch 500s - and it printed no denominator, so a clean sweep of nothing was indistinguishable from a clean package. The root is derived from the file's own location, a missing directory is a FAIL, and the counts are on the pass line."
+  },
+  "check:harness-parses": {
+    "script": "node scripts/check-harness-parses.mjs",
+    "plant": "PROVEN 2026-12-19 on cert/union-tip-pushpath, both arms, on the real population. `printf 'const broken = ;' > scripts/zz-plant-parses.mjs` then the check prints 'FAIL  apps/web/scripts/zz-plant-parses.mjs (17 bytes) - SyntaxError: Unexpected token \";\"' and 'FAIL  1 of 112 harness module(s) do not parse'; a zero-byte module (`: > scripts/zz-empty.mjs`) prints 'FAIL  apps/web/scripts/zz-empty.mjs (0 bytes) - an empty file parses, so it certifies nothing'. Both files removed; the clean run on the same tree is 'PASS  111 harness module(s) parse and every one has bytes (1418041 bytes total)', exit 0. WHY IT EXISTS: states.mjs did not parse from 60da8b88 onward, render.mjs imports it, so no frame could be produced from the tip - and four gates stayed green over that tree because not one of them loads the file that makes every frame possible. The zero-byte arm is not hypothetical: the compliance lane's first run reported a clean tip because `git show` of a missing object wrote an empty file and `node --check` passed on it. WIRING ARM (the third one, and the one that would have caught check:token-params): exit 0 when run on the commit being pushed - measured on 0a8b4ee4, not on an older tree. check:build is NOT RUN on this box (no Next.js package behind a symlinked node_modules), so the whole check:all chain cannot run here; each gate's own script was run on the pushed commit and its exit recorded."
+  },
+  "check:dialog-reach": {
+    "script": "node harness/check-dialog-reach.mjs",
+    "plant": "PROVEN 2026-12-19 on cert/union-tip-pushpath. `node harness/check-dialog-reach.mjs --self-test` builds four fixtures and asserts one outcome each: 'ok pass: expected PASS, got PASS', 'ok fail: expected FAIL, got FAIL - 1 declared action(s) unreachable', 'ok undeclared: expected FAIL, got FAIL - no [data-dialog-actions] bar, and the panel has controls', 'ok empty: expected NOT RUN, got NOT RUN - the panel has no control and no declared action bar'; then 'self-test PASS  4 fixture(s), all four arms', exit 0. On the real tree, against a bundle built from it: 'inventory/receive @320: PASS - every declared action is inside the panel and the viewport (panel 63-781 of 844, bar 2 action(s), 1 field-level control(s) not scored)', the same at 390, 'PASS  2 passed, 0 failed, 0 not run of 2 row(s) over 1 declared dialog(s) and 2 width(s), 76 call sites'. The undeclared arm is the one that matters: the receive dialog shipped with its actions 135 to 212 pixels below an 844 viewport, and the first version of this check scored every control in the panel - it called a field-level button at y=999 unreachable while both real actions sat inside the panel at 593-637 and 688-732. WIRING ARM (the third one, and the one that would have caught check:token-params): exit 0 when run on the commit being pushed - measured on 0a8b4ee4, not on an older tree. check:build is NOT RUN on this box (no Next.js package behind a symlinked node_modules), so the whole check:all chain cannot run here; each gate's own script was run on the pushed commit and its exit recorded."
+  },
+  "check:fixture-money": {
+    "script": "node harness/check-fixture-money.mjs",
+    "plant": "PROVEN 2026-12-19 on cert/union-tip-pushpath. Appending `const PLANT_TOTAL = { total: '1,234.00' };` to harness/entry.tsx makes it print 'grouped money in a fixture: 1 - the API sends plain decimals (\"2845.50\"), and a parser that does not strip separators reads these as a different number or NaN', then 'harness/entry.tsx:2824  const PLANT_TOTAL = { total: '1,234.00' };' and exit 1; with the line removed the clean run on the same tree is 'fixture money OK - no NEW grouped amount in 81 harness files; 7 pinned and routed to their lanes (harness/fixture-money.allow.json)', exit 0. It found two real instances on its first honest run - `tendered_amount: '3,200.00'` and `line_total: '3,000.00'` - which the accounts lane corrected to the API's own shape at f97ca91c, keying the allowlist on text rather than on line numbers. WIRING ARM (the third one, and the one that would have caught check:token-params): exit 0 when run on the commit being pushed - measured on 0a8b4ee4, not on an older tree. check:build is NOT RUN on this box (no Next.js package behind a symlinked node_modules), so the whole check:all chain cannot run here; each gate's own script was run on the pushed commit and its exit recorded."
+  },
+  "check:token-params": {
+    "script": "node tools/design-rules/check-token-params.mjs --ratchet tools/design-rules/token-params.ratchet.json",
+    "plant": "PROVEN 2026-12-23 on 42ca0b06, by its own fixture pair rather than by a hand-planted edit. `--self-test` builds seven trees, runs this gate over each with --root, and requires the exit code AND a phrase from the message: the cashier instance (an entry declaring {lines} and {items}, a call passing {count}) is refused with exit 1 and names both missing tokens; an argument nothing consumes is refused; a call site whose key comes from a parameter is refused as unreadable rather than skipped; a tree with no source, a dictionary with no call site, and a dictionary whose two locales disagree about a token are each refused with exit 2; and a tree whose six call sites are all correct passes with exit 0. Clean run on 42ca0b06: 4,468 call sites over 101 of 189 files, 4,248 exact, 61 chain-filled, 90 template families, 0 uninterpolated, 69 unreadable in 53 pinned shapes, 0 disagreements, exit 0. It replaces the regex scanner that preceded it, which reported 35 defects on correct code (33 filled by a .replace chain, 2 by a chain on an enclosing ternary) and silently skipped 161 call sites whose key was not a bare literal - and it pins the unreadable set, so a call site the gate cannot read is a failing subject rather than a number nobody compares. THE COMMAND IS THE REGISTER'S COMMAND: it passes the same --ratchet the runner passes, because a plant measured without it proves a rule with no recorded debt and not the gate that runs."
+  },
+  "check:api-contract": {
+    "script": "node tools/design-rules/check-api-contract.mjs",
+    "plant": "PROVEN 2026-12-19 on the tree at 5cc68be9. `plant_added_by_the_contract_proof: str | None = None` added to `CustomerDeletedData` in apps/api/src/pharmaos_api/routers/customers.py makes the gate print 'STALE: apps/web/harness/api-contract.json does not match the API's declared shapes' and 'FAIL the committed contract is not what the API declares', exit 1; the line removed, the same command prints 'OK: ... matches the API's declared shapes', the coverage line, and 'PASS ... is what the API builds now', exit 0. The same plant makes the API's own `test_the_exported_contract_is_not_stale` FAIL at tests/test_harness_contract.py:34 and pass again when removed - so the two arms agree, and this gate is the one that runs without a database. WIRING ARM: exit 0 when run on the commit being pushed, measured on 5cc68be9. WHY IT EXISTS: the exporter could not run at all - `_variants` called `.get` on a boolean schema node, `additionalProperties: true` being legal JSON Schema - so the committed artifact had not been regenerable and 14 routes had drifted while fixture-contract.test.ts compared fixtures to a document about a server that no longer existed. A committed snapshot plus a comparison test is two sources of truth, and the snapshot wins by default because it is the one on disk. THIRD ARM, THE INTERPRETER: on this box there is no Python that can import the app - python3 and python are 3.10 and die with 'ImportError: cannot import name UTC from datetime', and apps/api/.venv does not exist - so the gate prints each candidate with its own reason and then 'NOT RUN ... This is not a pass: the artifact is a snapshot until this runs', exit 2. The first version of this file printed FAIL for that, which is the defect it exists to catch: a FAIL that names the wrong cause. Run with PHARMAOS_PYTHON or --python pointing at a 3.12 interpreter, it is the PASS above.",
+    "ci": "NOT RUN in the static-register job (exit 2 there): the gate imports the Python API to read its declared shapes, and that job has no API environment. It runs in the API job. Counted as not-run, never as green."
+  },
+  "check:calc-spacing": {
+    "script": "node tools/design-rules/check-calc-spacing.mjs",
+    "plant": "PROVEN 2026-12-19, both arms. FINDING: reverted one of the four fixed sites to `calc(100vw-var(--page-margin)*2)` in packages/ui/src/popover.tsx and the gate printed the file, the line, the value and the operator, exit 1. CLEAN on the tree: `calc spacing: 180 file(s) scanned, 4 arbitrary value(s) containing calc(), 0 with an operator CSS will refuse`, exit 0. --self-test covers seven cases both ways, including the one that matters most: `var(--pos-bar-reserve)` with underscores is not a subtraction, and the same name without them is. Written from the POS lane's `lg:h-[calc(100%-var(--pos-bar-reserve))]`, which CSS dropped silently - found by a byte-identical frame, not by any instrument."
+  },
+  "check:frame-pairs": {
+    "script": "--self-test",
+    "plant": "PROVEN 2026-12-19 on 99448515, four arms on synthetic frames and one on the tree, no browser needed. (1) `--self-test` proves both relations on bytes: identical/identical holds, identical/differ breaks, and the mirror of each - 4 cases, exit 0. (2) A directory with `default-pos-narrow-light.png` and `ddi-blocked-pos-narrow-light.png` holding the SAME bytes -> exit 1, 'FAIL differ: \"(default)\" vs \"ddi-blocked\" - 57f5391065c0 / 57f5391065c0', which is the relation that says a state must not photograph as the resting cart. (3) The second file given a different byte -> exit 0, 'PASS 1 pair(s) hold ... population: 1 pair(s) evaluated of 2 declared'. (4) An empty directory -> exit 69 'NOT APPLICABLE  no frame on disk in ... - this machine has no run to compare', so the row abstains instead of passing over nothing. The determinism pair (\"\" vs \"\") resolves both sides to one file and is now printed VACUOUS rather than counted as a pair that held: it compared a file with itself and called that determinism. FIVE MORE ARMS ON TWO DIRECTORIES (`--dir-a`/`--dir-b`), 2026-12-20 on fd04aab1: the same default frame in both directories -> 'PASS 2 pair(s) hold, 0 vacuous ... population: 2 pair(s) evaluated', exit 0; the default frame changed in B -> the determinism pair FAILS, exit 1; one directory -> '1 pair(s) hold, 1 vacuous', exit 0; no frame -> exit 69; `--self-test` 4 cases, exit 0. Before the two-directory arm the determinism pair could not fail at all, because both sides resolved to one file."
+  },
+  "check:states-queue": {
+    "script": "--self-test",
+    "plant": "PROVEN 2026-12-19 on 80241d8e. Four arms. `node scripts/check-states-queue.mjs --self-test` proves three of them on synthetic sources in memory, touching no file: a state object written into the queue -> shape, an import with no spread -> spread, a page file nothing imports -> imported, exit 0. The fourth was planted on the tree: a state written into states.mjs ('QUEUEinline: { path: ... }') -> exit 1, 'shape: 25 non-blank line(s) but the shape accounts for 24' AND 'counted: the files declare 105 state(s) and STATES has 106'. The half-merge was planted too: `import { pharmacyStates }` with states/pharmacy.mjs present and no spread -> exit 1, 'spread: line 12 imports pharmacyStates and no \"  ...pharmacyStates,\" puts it in STATES'. Clean on the same tree: exit 0, '11 import(s), 11 spread(s), 25 line(s) by wc -l, 24 non-blank = 2 structural + 11 import(s) + 11 spread(s); 105 state(s) across 11 file(s), none colliding'."
+  },
+  "check:state-params": {
+    "script": "",
+    "plant": "PROVEN 2026-12-19 on 4bc3d2f1. It found the live defect on its first honest run: `ddi` in the selector list, no `&ddi=` arm in the URL template, exit 1 with 'travelled: a state can declare \"ddi\" and the URL template has no \"&ddi=\" arm'. The arm was added (entry.tsx:1194 already read `params.get('ddi') === 'alert'`), and the gate passes: '16 selector(s), 24 URL parameter(s), 18 env var(s), 3 declared exception(s)'. Two plants, both on disk: the ddi arm removed -> exit 1 with the same finding; a selector `'never'` added to the list with no arm -> exit 1 with 'a state can declare \"never\"'. Its first version parsed 2 of 24 parameters because a `[^`]+` regex stopped at the first NESTED template literal - a parser that quietly saw a tenth of its subject, caught by the denominator it prints."
+  },
+  "check:fixtures-queue": {
+    "script": "--self-test",
+    "plant": "PROVEN 2026-12-19 on 5e5960ec. `--self-test` proves three structural arms on synthetic sources, no file touched: a route written into the queue -> shape, an import with no spread -> spread, a family file nothing imports -> imported, exit 0. Planted on the tree: a route key written into fixtures.ts -> exit 1 'shape: line 32 is not an import, a spread, a brace or a comment'; `/api/v1/tills` added to inventory.ts while cashier.ts already declares it -> exit 1 'counted: route /api/v1/tills is declared in two family files' and '63 declaration(s) but 62 distinct route(s)'; a family file `orphan.ts` nothing imports -> exit 1 'imported: harness/fixtures/orphan.ts exists and is not imported'. Clean: 8 imports, 8 spreads, 62 routes, none duplicated, 56 untyped. THE SPLIT'S EQUALITY IS PROVED SEPARATELY: the registry's canonical hash (keys sorted, JSON) is 45ca8ebb25c7b978 before and after the split, 62 keys, via node --experimental-strip-types on both trees."
+  },
+  "check:date-inputs": {
+    "script": "",
+    "plant": "PROVEN 2026-12-19 on c7728f55. A native `<input type=\"date\" />` appended to src/components/parked-sales.tsx -> exit 1, 'FAIL: use @pharmaos/ui DateField (DD/MM/YYYY), which the app formats, instead of a native date input, which the browser does.'; removed -> exit 0, 'date-inputs: 0 native <input type=\"date\"> in 0 file(s) (ratchet 0)'. It was written, committed, and invoked by nothing until the manifest gate named it - which is the check-of-the-checks earning its row."
+  },
+  "check:coarse-frames": {
+    "script": "",
+    "plant": "PROVEN 2026-12-19 on c9eb88b8. Three arms, all on real packs from this harness. (1) `HARNESS_COARSE_POINTER=1 HARNESS_PACK=/tmp/packtest HARNESS_STATE=S3printer` -> 4 frames, 4 coarse -> PASS. (2) THE ACTUAL DEFECT: those same four packs with pointerRule set to \"fine\" under a directory named coarse -> exit 1, 'pack is named coarse and the frame records pointerRule \"fine\" - a mouse frame wearing a coarse name', 4 findings. (3) pointerRule removed -> exit 1, 'pointerRule is undefined - a frame must record which pointer produced it'. The A/B that found it: the same state shot with and without the flag prints 0 and 4 `coarse pointer ... \"coarse\":true` stamps respectively. ARMS ARM, 2026-12-20 on fd04aab1: a pack directory holding `pos-desktop-light` and `pos-narrow-light` pack files -> exit 1, '/tmp/pk/missing: covers desktop, narrow and omits required arm(s) mid - a pack that never shot mid cannot show a defect that only exists there'; the same directory with a `pos-mid-light` pack added -> exit 0, 'arms desktop/mid/narrow'. `harness/render.mjs` refuses the run before a frame exists: HARNESS_WIDTHS=1440:1000:desktop,390:844:narrow -> 'this run omits required arm(s) mid', and the default 1440:1000:desktop,1024:768:mid,390:844:narrow covered all three. TABLET ARM, 2026-12-20 on 28866932: 768 portrait became a required arm (`tablet`), and the same arms arm was re-proved both ways - a pack directory holding pos-desktop/mid/narrow-light pack files -> exit 1, 'covers desktop, mid, narrow and omits required arm(s) tablet - a pack that never shot tablet cannot show a defect that only exists there'; the same directory with pos-tablet-light added -> exit 0, 'arms desktop/mid/narrow/tablet'. The refusal arm was re-proved the same way: HARNESS_WIDTHS without tablet -> 'this run omits required arm(s) tablet - every pack covers desktop, mid, tablet, narrow (desktop=1440, mid=1024, tablet=768, narrow=390)'. And the arm shoots: HARNESS_PAGE=home at the new default wrote 8 frames including home-tablet-light/dark at viewport 768x1024 in both themes.",
+    "ci": "NOT RUN in the static-register job (exit 69 there): it needs a rendered pack directory, which the runner does not have. The 33 frame gates cover frames where packs exist. Not counted as green."
+  },
+  "check:pack-provenance": {
+    "script": "",
+    "plant": "PROVEN 2026-12-20 on f290f286 on synthetic packs, six arms, every one watched. (1) three packs agreeing on one tuple -> exit 0, 'provenance: 3 frame(s) bound to one tuple, 1 distinct tuple(s)'. (2) two build ids -> exit 1, 'the packs disagree: 2 distinct provenance tuples across 2 packs' with the tuples printed. (3) a pack with no provenance block -> exit 1, 'carries no complete provenance block - refusing to print a table'. (4) THE STALE-BUILD CASE: a pack declaring commit abc1234 whose frames carry def5678 -> exit 1, 'declares commit abc1234 and its frames carry def5678 - a pack of one tree filed under another'. (5) `--head deadbee` against a pack of abc1234 -> exit 1, 'the pack is of abc1234 and the report names deadbee - the frames are evidence about a tree the report does not claim'; `--head abc1234` -> exit 0. (6) no pack on the machine -> exit 69 NOT APPLICABLE. (7) `--branch-point deadbeef` -> exit 78 'NOT RUN  --branch-point deadbeef could not be resolved to a tree by git ... - the base tree is a field this script does not invent', so a base tree git cannot resolve is could-not-run and not a table with the field quietly missing."
+  },
+  "check:painted": {
+    "script": "node harness/check-painted.mjs --self-test",
+    "plant": "PROVEN 2026-12-20 on guards/opening-dialogs cb21e02a, taken onto the tip. --self-test covers three arms, exit 0: 'box with no pixels -> unpainted; coloured tile with no label -> unpainted; white button on a white card -> painted'. The middle arm is the one that matters - a control that IS drawn but carries no ink is invisible to every rect, clip and viewport test. Its own fixture was wrong in the safe direction first: a data: page without a viewport meta is laid out at 980px and scaled, so every rect missed the pixels it named and a white button passed as painted."
+  },
+  "check:x-scroll": {
+    "script": "node harness/check-x-scroll.mjs --self-test",
+    "plant": "PROVEN 2026-12-20 on guards/cell-arm d5b5db4c. THE RECT ARM ALONE WAS NOT A PLANT: it passed the pre-fix build, because it compared the scroller's scrollWidth with its clientWidth while the defect was text overflowing inside a cell whose own rect was clean. The cell arm measures every cell's scrollWidth against its own clientWidth, runs first and independently, and on the pre-fix build at 1024 it prints 'FAIL 1 scroller hiding content, 5 fitting of 6 measured', naming div.text-end.whitespace-nowrap>div.mb-1.max-w-72 (288 of 317px). A gate that passes the tree its defect lives on is not a gate, which is why this row says PROVEN only now. Its --self-test still covers three arms ('cart row -> hides; undeclared table -> hides; declared table -> intended'), and the fourth plant arm is a nowrap cell longer than its column inside a scroller whose children all sit inside it - the world the defect lives in."
+  },
+  "check:below-fold": {
+    "script": "node harness/check-below-fold.mjs --self-test",
+    "plant": "PROVEN 2026-12-20 on guards/opening-dialogs cb21e02a, taken onto the tip, --self-test over the declared fixture. It has FOUR outcomes and each has its own exit code: PASS 0, FAIL 1 (a fact undeclared below the fold or contradicting its declaration), STALE 3 (a declaration that no longer matches the page), and 2 NOT RUN when the page list is empty. Its first run on the tip: FAIL 3 fact(s) inside or declared, 6 undeclared, 0 stale, 0 missing, of 9 fact/width row(s) - home's three counting tiles are all below the fold at 320 and 390 and all inside at 1440."
+  },
+  "check:migration-immutability": {
+    "script": "node tools/design-rules/check-migration-immutability.mjs --plant",
+    "plant": "PROVEN 2026-12-20. --plant builds a REAL git repository in a temp directory, commits a migration file, then commits an edit to it, and requires exactly one edited file to be reported: 'SELF-TEST PASS  a file created then modified reports 1 modified file(s)'. A fixture that faked the log would prove the comparison and not the instrument. Clean run on the tip: 'migrations: 160 file(s) at HEAD, 11 edited after creation, 11 recorded as already edited before this gate existed'. Exits 3 STALE when a recorded count no longer matches, because a stale exception is a gate lying in the safe direction."
+  },
+  "check:pack-verifier": {
+    "script": "node harness/check-pack-verifier.mjs --plant",
+    "plant": "PROVEN 2026-12-20, two plants in one --plant run, both required. (1) A real pack in a temp directory with two frames carrying the same bytes under different names must be caught: 'two frames with the same bytes under different names: caught'. (2) A pack whose manifest declares state_fields and whose frame leaves its own measurement null must be caught: 'a frame whose own measurement is null: caught'. The second arm exists because the home r27 pack shipped four drawer-open frames showing the resting screen with drawer_unread and drawer_rows_44 null on all four - not byte-identical, so no other arm saw it. The rule reads the pack's own state_fields declaration rather than guessing: a first version flagged 53 legitimate nulls in the home pack, because a drawer measurement is null on every frame that is not a drawer. A pack that declares no state_fields is told so and cannot be checked for nulls. Clean run on the home r25 pack: 56 frames, 56 declared keys, 0 sidecars, 0 states with declared fields - and it fails, correctly, on the gate output it never shipped. PROSE ARMS, 2026-12-20 on c5606a98: three comparisons against the pack's own bytes, added after two packs in one hour shipped prose from the previous round (purchases d0d7f858 named a run directory from a commit that appears zero times in its manifest; admin cf40a458 claimed '13 keys on all 30' and '18 setup frames' against a measured 40 and 24). A planted pack.md naming commit 0123456789abcdef and '108 of 108 frames' is caught on both arms - 'names commit 0123456789abcdef and the pack carries neither it nor a sentence saying it is another tree's', 'claims 108 frame(s) and the manifest carries 2' - and removing the file returns the pack to its own verdicts. The second arm refuses a paragraph attributing a measurement to another tree with no artefact named in the pack."
+  },
+  "check:state-copy-literals": {
+    "script": "node tools/design-rules/check-state-copy-literals.mjs --plant",
+    "plant": "PROVEN 2026-12-22, AND IT HAD BEEN DEAD SINCE THE FLOOR LANDED. --plant writes a states file into a temp directory that pins a sentence the REAL dictionary owns and requires it to be caught: 'a state pinning a dictionary sentence is caught (pos.invoices_search)'. The dictionary is the real one because a planted dictionary would prove the comparison and not the instrument. WHAT WAS WRONG: the floor guard - the one that refuses to report a clean tree when the walk found no files - was applied to EVERY directory, so --plant, which writes one fixture file, hit 'floor is 15' and exited 78 instead of running. The self-test had not run since that guard landed, so any report citing 'SELF-TEST PASS' for this gate in that window was citing a run that did not happen. Found on 2026-12-22 while proving the kind rule; the floor now applies to the states directory only, and the plant runs and passes on the same tree it was found broken on. THE KIND RULE (2026-12-22): a literal is a pin when the harness will compare it to what the screen renders, which the gate now decides by the literal's POSITION - a selector (querySelector, getByLabel, locator, [aria-label=, css=, type=, text=, select=), an identifier (a bare ASCII token with no whitespace), or a pin. A first attempt asked the line instead (a pin whose own line compares it) and was measured and thrown away before it shipped: whole sentences fell from 201 to 93 against 192 recorded, because a pattern value is asserted by the harness on a line of its own with no comparison on it. The rule that shipped was proved the same way, by diffing the old and new inventories: it stops counting 65 literals and every one is an id or a selector, none an assertion. Recorded population on this tree: 23 state files, 1526 literals of 8+ characters, 133 whole sentences the product owns and 65 fragments of one - a ratchet that may only fall, with a run that measures fewer exiting 3 STALE so the record is lowered in the same commit, and --record rewriting it while printing every pin it adds."
+  },
+  "check:state-pages": {
+    "script": "node tools/design-rules/check-state-pages.mjs --plant",
+    "plant": "PROVEN 2026-12-20 on 9e094352. --plant asserts the join in both directions against the REAL registry: a state naming a page that exists passes, and a state with no page or with a page the harness does not have is caught. Its first real run found 22 of 169 states declaring no page (S1..S12 in harness/states/misc.mjs, where the page was implied by the file they came from) and 3 on rxprint; after the repair it reads '169 declared state(s) over 35 harness page(s); 169 name a page the harness has, 3 on a print-only page, 0 with no page, 0 naming a page the harness does not have, 0 naming a page no sweep reaches'. The pages are read out of harness/entry.tsx rather than from a second list, because a second list is how this happened: the harness had rxprint and the sweep page list did not."
+  },
+  "check:dynamic-keys": {
+    "script": "node tools/design-rules/check-dynamic-keys.mjs --plant",
+    "plant": "PROVEN 2026-12-20 on 3b4fd561. --plant writes a synthetic source holding `t(`errors.${code}`)` beside `t('roles.title')` and requires exactly the interpolated one to be caught ('plant caught - an interpolated key in t() is a finding, a literal key is not'). The real scan measures 88 interpolated keys in 33 of 159 files, recorded as a ratchet that may only fall: a new one exits 1, and a run that measures fewer exits 3 STALE so the record is lowered in the same commit. It exists because the failed-import screen read t(`errors.${code}`) and t() returns its own key, so the first API error code the build had not learned printed errors.E-CAT-999 in Latin inside an Arabic sentence."
+  },
+  "check:nested-interactive": {
+    "script": "node harness/check-nested-interactive.mjs --plant",
+    "plant": "PROVEN 2026-12-20 on c15968d9. The fixture BUILDS the nesting with createElement/appendChild rather than parsing markup, because an HTML parser closes a <button> before the next one - nested buttons are not representable in source, and a fixture written as markup would prove nothing about the DOM React produces. The plant requires the planted button in a button AND the details in an anchor to be caught, and the legitimate details>summary and label>input beside them to produce nothing: 'plant caught - button in button caught, details in a caught, legitimate details>summary and label>input not reported'. On the real bundle at ae888715 it found the live defect it was written for - pos @1440, 'button inside button: «المزيد2» in «المزيد»' - which is the shape c15968d9 fixes in packages/ui."
+  },
+  "check:hidden-facts": {
+    "script": "node tools/design-rules/check-hidden-facts.mjs --baseline tools/design-rules/hidden-facts.baseline.json",
+    "plant": "PROVEN 2026-12-20 on ece83d4a. `--plant` writes three rows into a temp directory and requires three arms: a `<td className=\"max-sm:hidden\">` whose row has no `sm:hidden` sibling is CAUGHT; the same row with the sibling is NOT charged; and a `flex` cell holding two buttons with no flex-wrap is CAUGHT. Output: 'PASS a hidden fact with no phone copy is caught / PASS the same row with a sm:hidden copy is not charged / PASS two actions in a flex cell with no wrap is caught / plant caught: 3 of 3 arms, the gate is not blind', exit 0. If any arm disagrees it exits 2 rather than claiming a pass it cannot prove. The clean run on the same tree: 'every hidden cell has a phone copy in its row: 33 hidden cell(s) and 17 hidden header(s) in 95 module(s)', exit 0. This entry said UNPROVEN for an hour before the plant existed - the gate was in check:all and in no GATES list, so it had run on nothing and had never been shown to fail."
+  },
+  "check:printed-equals-compared": {
+    "script": "node tools/design-rules/check-printed-equals-compared.mjs",
+    "plant": "PROVEN 2026-12-20 on f3a8afd9. `--plant` writes three gate files into a temp tree and requires: raw-vs-rounded (a value printed through a rounding call and compared raw) CAUGHT; rounded-once (rounded at the declaration, printed and compared) CLEARED; rounded-then-stored (rounded once into a variable, then printed and compared from it) CLEARED. Output: 'plant raw-vs-rounded: wanted 1 finding, got 1 - caught / plant rounded-once: wanted 0 findings, got 0 - caught / plant rounded-then-stored: wanted 0 findings, got 0 - caught / PLANT CAUGHT: every plant landed on its verdict', exit 0. The clean run on the same tree: 'printed-equals-compared: 79 gate file(s) scanned, 0 measurement(s) printed rounded but compared raw', exit 0; on 828b9050 the same gate reports 4. Its own stated limits, kept: it reads text, so it cannot follow a value through a helper or a property chain, and it does not judge whether the rounding precision is right - only that the print and the verdict agree."
+  },
+  "check:overflow": {
+    "script": "node harness/check-overflow.mjs --harness",
+    "plant": "PROVEN 2026-12-26 on e453e57f, re-run after the register's invocation changed to the harness arm. `node harness/check-overflow.mjs --harness --plant` prints \"overflow harness plan: 34 page(s) x 2 width(s) = 68 arm(s), on the bundle at /tmp/harness/dist\", then \"plant @390: reachable row -> ok (must not be charged); unreachable row -> clipped (must be charged)\" and \"PLANT PASS both arms classify correctly\", exit 0 read from node directly rather than from the end of a pipeline; about four seconds, no server, no cookie, no database - the fixture is a data URL. The plant runs WITH the register's own flag, which is the point: a plant that proved a different invocation would prove a different gate. The live-app form (a cookie header, a URL, a width) still exists for a lane that wants it, and is no longer what the register performs."
+  },
+  "check:perm-coverage": {
+    "script": "node tools/design-rules/check-perm-coverage.mjs",
+    "plant": "PROVEN 2026-12-20 on 5ddb76a0. Planted a permission code with no word by adding 'inventory.planted_probe': ['super_admin'] to PERMISSIONS in packages/shared/src/permissions.ts: the gate printed 'perm-coverage: 62 code(s) in the catalogue, 61 translated in both dictionaries, 17 group heading(s), 1 finding(s)', named the code and the consequence ('a role can be granted it and the roles screen prints the code'), exit 1; reverting the file returned 61/61/0 and exit 0. --self-test proves six arms in memory: equal sets pass, a code with no word fails, a word with no code fails, a code translated in one dictionary only fails, a group heading for a namespace with no codes fails, a heading for a live namespace passes. The gate REFUSES a verdict (exit 2) if the source of truth yields fewer than 40 codes or a computed key resolves to no constant, so a refactor cannot empty the population and read as coverage."
+  },
+  "check:error-chrome": {
+    "script": "node tools/design-rules/check-error-chrome.mjs",
+    "plant": "PROVEN 2026-12-20 on bcce721d, three modes each with its own exit code. Default exits 0 and prints the zero sentence followed by 'the plant ran in this invocation and both cases answered as declared (2), so the zero is a verdict about the population rather than a detector that read nothing'. --no-plant exits 2 and the row reads NOT MEASURED. --self-test exits 0 over six cases: a bare error return and a wrapped one are found, one that keeps the heading and an inline branch are not, a return in a tab component is cleared, and a bare return in the default export is still found. The broken-detector arm was planted for real: making bareErrorReturn return null turned the run into exit 1 with 'plant: a bare return in the default export: expected NoBranchState, got no finding - the detector is broken, so its zero is not a verdict'; restoring the file returned exit 0. The population is the 34 page files under apps/web/src/app/(app)/**, and after the ten-screen landing it holds zero whole-return branches, which is why the in-run plant is what makes the green mean anything."
+  },
+  "check:text-guards": {
+    "script": "node tools/design-rules/check-text-guards.mjs",
+    "plant": "PROVEN 2026-12-21 on d134d7b. `node scripts/guards/selftest.mjs` plants one violation per gate in a copy of scripts/guards/fixtures/clean and requires BOTH the exit code and the file:line, then requires the same gate to pass the clean tree: 29 of 29 checks, exit 0. The plants: a run of u-hex groups (the branch-name bug) in a seed, a mojibake value, an Arabic key holding Latin, an English key holding Arabic, a *_ar seed column holding Latin, an identical ar/en pair, an Arabic entry with no Arabic, a glued Arabic+Latin token, a Cyrillic lookalike inside a Latin word, a mixed-numeral CSV cell; plus five 'scanned nothing' arms, a reasonless allowlist entry, a ratchet pin that holds, a stale pin that is red, and four arms that must NOT fire (Arabic copy carrying a Latin brand, a single numeral-system drift, legitimate unicode escapes in TypeScript, an Arabic prefix glued to a Latin term). Proven on the real tree too: `--no-selftest` reports 5/5 green over 1,989 files, 3,784 ar keys, 28,358 seed rows and 163,302 values checked. Its first run on this tree found two real defects (the en dictionary holds Arabic for common.not_selected and common.loading_short) and four catalogue rows whose commercial_name_en is the Arabic name - all six pinned in scripts/guards/ratchet.json. It also flagged its own author's prose twice, a run of u-hex groups written as an example in a comment, which is the cheapest proof that the hex-run arm fires."
+  },
+  "check:states-import": {
+    "script": "node scripts/check-states-import.mjs",
+    "plant": "PROVEN 2026-12-22 in the same commit that added it. A file apps/web/harness/states/tmp-broken.mjs holding `export const BROKEN = window.say(\"x\");` makes it exit 1 with \"tmp-broken.mjs: window is not defined\" and \"FAIL 1 of 24 state module(s) cannot be imported in Node\"; with the file removed the same command exits 0 with \"23 state module(s) imported in Node, 0 failed\". The gate exists because that exact line in _shared.mjs took the JS job down at step 13 an hour earlier."
+  },
+  "check:fixtures-shadowed": {
+    "script": "node scripts/check-fixtures-shadowed.mjs --self-test",
+    "plant": "PROVEN 2026-12-22. --self-test runs two synthetic sources through the same classifier the gate uses: a static key on a path the harness computes (an exact match and a path under a computed family) is caught, and a static key on a path the harness does not compute is cleared - so a classifier that flagged everything, or nothing, fails here. WHAT IT MEASURED ON THE TREE, and why the population is three and not twenty-three: the first version treated every `path === '<route>'` comparison as a computed path and reported 23 shadowed fixtures. Those comparisons are conditional overrides that fall through to the static fixture for every other query, so the population was three times its subject - the defect this file exists to catch, sitting inside it. The rule now counts only the family form, `path.startsWith(...)`, which owns every path under it and returns before the fixtures lookup: that is /api/v1/reports/ today, and it shadows '/api/v1/reports/sales', '/profit-loss' and '/suppliers/performance' in harness/fixtures/reports.ts. Those three are pinned in scripts/fixtures-shadowed.baseline.json with their reason, a new shadowed key is a red, and a pinned key that stops being shadowed exits 3 STALE so the record is lowered in the same commit. NOT COVERED, and said so in the file: an exact-match branch that returns unconditionally. No route with a static fixture has that form today."
+  },
+  "check:rescued": {
+    "script": "node apps/web/scripts/check-rescued-guards.mjs",
+    "plant": "PROVEN 2026-12-22 by the rescue lane on a copy of the live tree: a clean run exits 0, and planting a console.log in apps/web/src/lib/format.ts makes it exit 1 naming the file and the line. The baseline is tools/design-rules/rescued-guards.baseline.json and may only fall. THIS ENTRY NO LONGER CARRIES THE COUNT, BECAUSE THE COUNT DRIFTED AND THE ENTRY DID NOT: it said \"28 suites, 479 known, 0 new\" with a breakdown (242 RTL/i18n, 87 raw colours, 51 unused i18n, 32 raw print, 18 spacing, 15 storage keys) that the baseline never held at that shape. On 30 Dec 2026 the baseline reports 28 suites and 355 findings across them (rtl-i18n 214, unused-i18n 50, api-logs 28, spacing 14, storage-keys 10, versions 13, migrations 7, a11y 5, print-styles 3, api-client 3, money-precision 3, client-security 2, internal-links 1, query-keys 1, env 1, the rest zero). The number a reader needs is printed by the gate itself - \"rescued guards: 28 suite(s) run, N known finding(s) in the baseline, R retired, 0 new\" - and it is read from the baseline file, so this note names the file and not a number that will be wrong from the next fix on."
+  },
+  "check:token-params-proves": {
+    "script": "node tools/design-rules/check-token-params.mjs --self-test",
+    "plant": "PROVEN BY CONSTRUCTION 2026-12-23 on 42ca0b06: this row IS the gate's own plant. It runs the seven fixture trees and exits 1 when any of them produces the wrong exit code or does not print the phrase it is asserted to print, so a gate that stops refusing the cashier instance fails this row on the next push. Measured: 'token params proves: 7 of 7 fixture(s) behaved (1 pass, 6 refusal)', exit 0. Delete the {count} from the refuse fixture and the row goes red."
+  },
+  "check:lock-matches-manifest": {
+    "script": "node tools/design-rules/check-lock-matches-manifest.mjs",
+    "plant": "PROVEN 2026-12-23 on feat/enterprise-transformation. Added `\"tabulate>=0.9.0\"` to apps/api/pyproject.toml's dependencies (line 33) and left the locks alone: exits 1 with \"1 disagreement(s) between the manifest and the lock: tabulate: declared in pyproject.toml, absent from requirements.lock\", and prints both regeneration commands. Reverted, exits 0 with \"16 runtime and 9 dev requirement(s) all present in their locks at the declared version\". A first plant attempt silently landed outside the dependencies array and the check correctly stayed green, which is the arm that matters: it reads the group, not the file's bytes."
+  },
+  "check:label-parentheticals": {
+    "script": "node tools/design-rules/check-label-parentheticals.mjs",
+    "plant": "PROVEN 2026-12-23 on feat/enterprise-transformation, both directions on the real dictionary. On the tree as found it exited 1 with 4 breakable labels (cashier.card_sales_net and reports.avg_invoice, ar and en); joining the parentheticals with non-breaking spaces took it to \"364 value(s) ... none stacked and none breakable in the label population\". Re-planted by reverting one label to ordinary spaces: \"1 finding(s) across 364 value(s) with a parenthetical: 0 stacked, 1 breakable\". Population: 56 label keys read from <Stat>/<KpiCard> label slots plus 11 seeded for screens not yet on the shared component."
+  },
+  "check:enum-in-dom": {
+    "script": "node tools/design-rules/check-enum-in-dom.mjs",
+    "plant": "PROVEN 2026-12-23 on feat/enterprise-transformation. Appended a line containing `{sale.status}` to apps/web/src/app/(app)/pos/page.tsx: exits 1, \"an enum value reaches the DOM without a word: apps/web/src/app/(app)/pos/page.tsx:7760 {sale.status}\", 1 new site and 0 already baselined. Reverted, exits 0: \"109 screen file(s), 0 baselined site(s), no new raw enum\". The pattern is a field of a known set interpolated straight into JSX with no enumLabel() around it."
+  },
+  "check:copy-register": {
+    "script": "node tools/design-rules/check-copy-register.mjs",
+    "plant": "PROVEN 2026-12-23 on feat/enterprise-transformation, both directions. As found: exit 1, \"12 finding(s)\" - eleven POS/analytics keys in Egyptian colloquial inside blocks the gate reads as formal. After the rewording: exit 0, \"3940 Arabic strings, none mixing voices, none giving an instruction twice. 67 colloquial string(s) recorded and waiting for their screen's review\". Re-planted by putting pos.below_cost_policy_title back to \"الفرع مش بيبيع بأقل من التكلفة\": exit 1, \"pos.below_cost_policy_title: new colloquial string (مش) - write it in فصحى\"."
+  },
+  "check:permission-callsites": {
+    "script": "node tools/design-rules/check-permission-callsites.mjs --plant",
+    "plant": "PROVEN 2026-12-23 on feat/enterprise-transformation. `node tools/design-rules/check-permission-callsites.mjs --plant` exits 1: the fabricated code planted.nonexistent.code is reported as \"a call site asks for a code the registry does not declare: (plant):0 require_permission('planted.nonexistent.code')\". Without --plant the same command exits 0 with \"65 registry code(s), 197 call site(s) over 472 file(s), 59 distinct code(s) at call sites, 0 unknown, 25 unreadable argument(s)\", so the zero is a verdict about the tree rather than a detector that read nothing. The plant is added in memory and never written to the tree."
+  },
+  "check:packaged-trust": {
+    "script": "node tools/check-packaged-trust.mjs",
+    "plant": "PROVEN 2026-12-30 on the installer build: the step \"vendor trust set gate\" ran in run 52753053508 and printed \"vendor trust set gate: kid=35a6ff5e, 1 key(s) baked\", so the zero is a verdict about the artifact rather than a reader that found nothing. THE RULE IS AN ALLOWLIST SINCE 30 DEC 2026: the trust set may carry VENDOR_KID and the kids declared in licensing/trust_policy.py ROTATION_KIDS, and nothing else. It was a denylist of HELD_KIDS until then, which passes any key nobody has thought of - including one generated inside a build job, which would have made a rehearsal artifact indistinguishable here from the artifact a pharmacy downloads. The gate carries its own --plant with seven cases: an empty map is refused, a baked kid passes, an unnamed set is refused, a declared rotation kid passes, a key we hold is refused, an invented kid is refused, and the same rotation file judged with nothing declared is refused. Those seven are the gate's own self-test; the installer build runs the gate without --plant."
+  },
+  "check:api-gate-fresh": {
+    "script": "node tools/design-rules/check-api-gate-fresh.mjs",
+    "plant": "PROVEN 2026-12-25 on feat/enterprise-transformation at 7ca56daf. The record the check reads is apps/api/scripts/gate-api-last-green.txt, which names the last commit the 34-minute container gate went green on. `node tools/design-rules/check-api-gate-fresh.mjs` on this tree prints \"FAIL  this tree is not gated: the API gate's last completed verdict is on dce4df6c19ac, certified 2026-12-25T08:47:50+02:00, and HEAD is 7ca56dafb092. A run on this commit has not completed yet.\" and exits 1 - the plant is the real state of the tree, not a fixture. The other direction is the child that says nothing: `PYTHON=/bin/true node tools/design-rules/check-api-gate-fresh.mjs` prints \"NOT RUN  the API gate's verdict script printed nothing (exit 0); an empty report is not a verdict, and this tree's gate state is unknown\" and exits 1, so a missing package or a moved path cannot read as a pass. It goes green only when a completed gate verdict names the commit under test, which is what it is for. SUPERSEDED 2026-12-28: the record the check reads is no longer a file in the tree. The gate writes one record per measured sha to the ref api-gate-record, the tree copy named above was deleted in the same commit, and the reader has no branch fallback - it refuses with the fetch command when the ref is not in the clone. The plant is re-proved by gate_last_green.py --self-test, which builds six arms in a throwaway repository on every run, including the one that matters: the ref empty for this sha WITH a stale branch copy present is RED, so a fallback cannot be re-introduced without a red."
+  },
+  "check:contrast-stability": {
+    "script": "node tools/design-rules/check-contrast-stability.mjs",
+    "plant": "PROVEN 2026-12-25 on feat/enterprise-transformation. node tools/design-rules/check-contrast-stability.mjs was run against four records and gave four different answers, each with its own exit code: no record at all prints NOT RUN and exits 78; a record whose verdict is green prints PASS and exits 0; the real 2-run record from 25 Dec prints FAIL naming the three rows and exits 1; an unstable record (2 sets over 5 runs) prints UNSTABLE with '3 of 5' and '2 of 5' and exits 75; and a record whose verdict is the word 'sort-of' prints NOT RUN and exits 78 rather than guessing. The unstable arm is the one that matters - it is the state the register could not express before tonight. COVERAGE ARM ADDED 2026-12-26, measured on this tree: a record that named an earlier sha used to leave the row NOT RUN on every commit after it, so the row could be green for exactly one commit and never on a tip we ship. The gate now covers a later commit when `git diff --name-only <record-sha>..HEAD` contains no path that can move a pixel. Measured both ways on the real record: at 885d5fb6 (six backend, migration and gate paths since 4a7a83d5) it prints 'PASS ... covering this tree: the 6 path(s) changed since then are none of them able to move a pixel' and exits 0; with one committed change to apps/web/src/lib/api.ts it prints 'NOT RUN ... This commit changes 1 path(s) that can move a pixel: apps/web/src/lib/api.ts' and exits 78. The record file itself is exempt, because a commit that only adds the record must not disqualify the record. SUPERSEDED 2026-12-28: the record moved from apps/web/harness/contrast-stability.json in the tree to the ref contrast-record, one file per measured sha, and the tree copy was deleted in the same commit. The row now asks one question - does the ref hold a verdict for THIS sha - and the sameTree/carried/covered dance is gone with the branch commit that made it necessary. Re-proved by the row's own --self-test, six arms in a throwaway repository, including: the ref empty for this sha with a stale tree copy present is refused, and a ref that is not fetched at all is refused naming the fetch command."
+  },
+  "check:fixture-subjects": {
+    "script": "node harness/check-fixture-subjects.mjs",
+    "plant": "PROVEN 2026-12-26 on this tree, both rules, bundle rebuilt for each run. RULE 2: the guard in harness/entry/variants.ts was changed from `asked.startsWith(page + '-')` to `['about','settings'].includes(page)` so any variant answers on either page; `node harness/check-fixture-subjects.mjs` then printed 10 FAIL lines and exited 1, each of the form 'about-grace: changed settings, a page it does not name - a fixture that answers two subjects reports on whichever one it was not asked about', with the population line '10 variant(s) ... 0 answer the page they name and no other, 10 do not'. RULE 1: the same fixture renamed to settings-grace with the guard untouched, `node harness/check-fixture-subjects.mjs --variants settings-grace` printed 'changed nothing on settings - the page it names renders identically with and without it' and exited 1. THE STALENESS ARM WAS LEARNED FROM A BAD PLANT: the first attempt ran against a 40-second-old bundle and reported 'changed nothing' about a variant that bundle had never heard of, so the gate now refuses a bundle whose build.json sourceCommit is not HEAD, exiting 78, unless --allow-stale is passed."
+  },
+  "check:secrets": {
+    "script": "python3 tools/guards/secret-scan.py",
+    "plant": "PROVEN 2026-12-26 on the batch tree, both arms, with the command and the exit code observed: `npm run check:secrets` (python3 tools/guards/secret-scan.py) with a tracked docs/zz-plant-leak.txt containing a GitHub-shaped token printed 'github_token: docs/zz-plant-leak.txt:1' and 'secret_assignment: docs/zz-plant-leak.txt:1' and exited with exit code 1; with a tracked docs/zz-plant-pem.txt containing a PEM private-key block it printed 'private_key_block: docs/zz-plant-pem.txt:1' and exited with exit code 1; with both removed it printed '0 finding(s) in the tree, 0 in the history' and exited 0. The .pem spelling is ignored by .gitignore, so the PEM arm needs a name that can enter the tree at all. The allowlist is policed by the scanner itself: an entry with no reason, or one whose file no longer exists, exits with exit code 2.",
+    "note": "Written 2026-12-26 for the secret-scanner item: the tree AND the history, 2961 tracked files and 1514 commits in 7s, with an allowlist whose every entry carries a reason, whose entries are matched against the working tree and the history spelling separately, and which exits 2 on an entry with no reason or an entry whose file no longer exists. First real run found no credential: every match was a test fixture, a negative, or a harness seed, plus one rehearsal cashier password in history (commit 742ec987) whose live script no longer sets it."
+  },
+  "check:license-status-copy": {
+    "script": "node apps/web/scripts/check-license-status-copy.mjs",
+    "plant": "PROVEN 2026-12-26 on the EDA/receivables tree (measured by the lander, not inherited from the authoring lane). The gate reads the mapping's four read-only sentences and asserts each state renders its own key. Deliberate break: making every read-only reason return st_read_only_expired makes `node apps/web/scripts/check-license-status-copy.mjs` exit 1 with 3 problems - device mismatch, newer-build record and unstated reason each 'rendered settings.software_license.st_read_only_expired, expected ...'. Restored, the same command exits 0 and prints 'license status copy OK - 10 states, each naming its own cause'. Without the plant the gate would only be able to say the mapping is self-consistent, which it would be even if every reason collapsed to expiry - the lie this gate exists to stop."
+  },
+  "check:app-serves": {
+    "script": "node apps/web/scripts/check-app-serves.mjs",
+    "plant": "PROVEN 2026-12-28 on feat/enterprise-transformation, exit 1: `PHARMAOS_SERVE_HOST=127.0.0.1 node apps/web/scripts/check-app-serves.mjs` prints 'FAIL (never mounted: 20000ms after load the input had no React root - the bundle loaded and did not attach)' and exits 1, because Next 16 serves the bundle at a dev origin it has not been told about and never hydrates it - the exact dead-page state the gate exists to catch, produced on demand. The green arm on the same tree, exit 0: `node apps/web/scripts/check-app-serves.mjs` prints 'OK (served /login in 2379ms, stylesheet 124419 bytes, mounted with 3 React root keys, direction rtl, dialled localhost)'. The host override exists for this plant and the stage never sets it."
+  },
+  "check:cash-movements": {
+    "script": "node harness/check-cash-movements.mjs",
+    "plant": "PROVEN 2026-12-28 on feat/enterprise-transformation. `node harness/check-cash-movements.mjs --plant` serves one more payment than the parts can explain, through the payload, and the gate must catch it on its own sum: it exits 0 printing 'CAUGHT  closed: terms sum to 20, the sentence prints 19', and exits 1 with 'FAIL  the plant was not caught: one extra payment changed nothing the gate reads' if the planted defect ever stops being detected. The unplanted arm on the same bundle: 'cash movements: the sentence adds up in both states, and each traceable term matches its badge', exit 0."
+  },
+  "check:error-subjects": {
+    "script": "node tools/design-rules/check-error-subjects.mjs",
+    "plant": "PROVEN 2026-12-30 on 121be66e+7277cbd. It arrived RED: `node tools/design-rules/check-error-subjects.mjs` printed \"FAIL: 2 failure message(s) name no subject\" for periods.close_failed and periods.reopen_failed and exited 1. After the two fixes it printed \"error-subjects gate OK: 199 failure message(s), every one names what failed\" and exited 0. Planted again on the real tree: replacing the new periods.load_failed copy with «تعذر إتمام العملية.» made it exit 1 naming that key and the sentence to write instead; restoring the file made it exit 0. The self-test arms inside the gate (--self-test) cover the field, subject, pointer and exemption verdicts."
+  },
+  "check:small-type-content": {
+    "script": "node scripts/check-small-type-content.mjs",
+    "plant": "PROVEN 2026-12-30 on 121be66e. It arrived RED: `node scripts/check-small-type-content.mjs` printed \"FAIL: 1 element(s) carry content at text-2xs\" naming apps/web/src/app/(app)/audit/page.tsx:947 and the formatMoney expression, exit 1. After the fix it prints \"115 source file(s) read, 0 element(s) carrying a figure or a name at text-2xs\", exit 0. Planted again: putting text-2xs back on that span made it exit 1 naming the same element; restoring it exits 0. A tree with no .tsx under src exits 2 (nothing measured) rather than reporting 0 elements."
+  },
+  "check:compliance-adapters": {
+    "script": "node tools/design-rules/check-compliance-adapters.mjs",
+    "plant": "PROVEN 2026-12-30 on 121be66e. Clean run: `node tools/design-rules/check-compliance-adapters.mjs` printed \"OK - no undeclared stub adapter. 11 compliance module(s), 24 class(es), 2 whose every method is a stub\" and exited 0 (the 2 are declared with their reason). With --plant it printed \"FAIL: 1 undeclared stub adapter(s)\" and exited 1."
+  },
+  "check:null-on-error": {
+    "script": "node tools/design-rules/check-null-on-error.mjs",
+    "plant": "PROVEN 2026-12-30 on 121be66e. Clean run: `node tools/design-rules/check-null-on-error.mjs` printed \"null-on-error: OK - no undeclared null-on-error return. 228 component file(s) scanned, 6 declared\" and exited 0. Plant run: `node tools/design-rules/check-null-on-error.mjs --plant` printed \"FAIL: 1 undeclared null-on-error return(s)\" and exited 1."
+  },
+  "check:numeric-isolation": {
+    "script": "node tools/design-rules/check-numeric-isolation.mjs",
+    "plant": "PROVEN 2026-12-30 on 121be66e, two ways. Detector self-test: `node tools/design-rules/check-numeric-isolation.mjs --self-test` ran 29 cases with 0 failed, exit 0. Real tree: with a new apps/web/src/components/__plant_numeric.tsx holding a spaced number pair inside Arabic text, `node tools/design-rules/check-numeric-isolation.mjs` exited 1 with \"1 unisolated numeric run(s) in 1 file(s)\" naming the file; deleting the plant returned \"every multi-part number in right-to-left text is isolated (824 files scanned)\", exit 0."
+  },
+  "check:ratchet-hygiene": {
+    "script": "node tools/design-rules/check-ratchet-hygiene.mjs",
+    "plant": "PROVEN 2026-12-30 on 121be66e. Clean run: `node tools/design-rules/check-ratchet-hygiene.mjs` printed \"ratchet-hygiene: OK - 20 ratchet file(s), 114 entries, 37 of them naming a path\" and exited 0. Plant run: `node tools/design-rules/check-ratchet-hygiene.mjs --plant` printed \"FAIL: 1 ratchet hygiene problem(s)\" naming apps/web/src/does-not-exist.tsx and exited 1."
+  },
+  "check:arabic-register": {
+    "script": "node tools/design-rules/check-register.mjs --ratchet tools/design-rules/register.ratchet.json",
+    "plant": "PROVEN 2026-12-30 on 5a09481, planted inside the gate's own subject and reverted. The command is `node tools/design-rules/check-register.mjs --ratchet tools/design-rules/register.ratchet.json`. about.license_na in apps/web/src/lib/i18n.ts was set to 'مش متاح' instead of 'غير متاح' and the gate printed 'register: NEW sentences in a non-MSA register (1) / apps/web/src/lib/i18n.ts:1981  about.license_na / markers: مش' and exited with exit code 1. Restored, the same command printed 'register: 30 sentence(s), all recorded (30 in tools/design-rules/register.ratchet.json)' and exited with exit code 0. Its --self-test carries the widening's proof: audit.subtitle's original sentence must fire on مين and its MSA rewrite must not fire - `node tools/design-rules/check-register.mjs --self-test` printed 'self-test: 21/21 pass', exit code 0.",
+    "exit_codes": {
+      "planted": 1,
+      "clean": 0
+    }
+  },
+  "check:holdout": {
+    "script": "node tools/design-rules/check-holdout-paths.mjs",
+    "plant": "PROVEN 2026-12-30 on d94e46e, three ways. (1) Against the tree as it was, with the six cases still in it: `node tools/design-rules/check-holdout-paths.mjs` printed \"FAIL holdout paths: 168 holdout path(s) in a tree of 3199, against 7 rule(s)\" and exited 1. (2) --plant, after the extraction commit: planted RED (exit 1, \"1 holdout path(s) in a tree of 3032\"), removed GREEN (exit 0, \"3031 path(s) read, 7 forbidden rule(s), 0 violations\"); the plant copies the index and leaves the real one untouched. (3) --self-test: 5 tree(s), 0 failed - a clean tree (0), a case at its old path (1), a renamed copy inside the namespace (1), a burned case filed under another directory (1), and a clean path whose content mentions a case name (0, which is the arm that proves it reads paths and not words)."
+  },
+  "check:no-explicit-any": {
+    "script": "node apps/web/scripts/check-no-explicit-any.mjs",
+    "plant": "PROVEN 2026-12-30 on d995308. `--self-test` runs nine in-memory arms in both directions and exits 0 (three `any` shapes, `any[]`, @ts-ignore refused; `unknown`, a string containing the word, a comment containing the word, and a line carrying `// allow-any: <reason>` cleared) - and it caught two real defects in its own first run: the suppression and the hatch were being matched against comment-stripped text, so neither could ever fire. On the real tree: appending `const planted: any = 1;` to apps/mobile/src/api/client.ts made it exit 1 naming `apps/mobile/src/api/client.ts` and the line, and restoring the file made it exit 0 over 272 files in 7 roots. That file is the arm that matters: apps/mobile has no lint script, so eslint has never read it."
+  },
+  "check:cli-output-reach": {
+    "script": "node apps/web/scripts/check-cli-output-reach.mjs",
+    "plant": "PROVEN 2026-12-30 on d995308 plus the cli_output patch. `--self-test` runs eight in-memory arms both directions and exits 0: an import in a routers/ module is refused twice (from-import and plain import), while a main(), a run_cli(), a cli.py, an apps/api/scripts/ module and an __main__ block are all cleared, and a file that imports only logging is cleared. On the real tree: appending `from pharmaos_api.cli_output import say` to apps/api/src/pharmaos_api/routers/alerts.py made it exit 1 with `apps/api/src/pharmaos_api/routers/alerts.py:240: imports pharmaos_api.cli_output, but this module is not a command entrypoint`, and restoring the file made it exit 0 over 908 python files, 4 command entrypoints allowed. It also exits 2 rather than 0 if nothing imports cli_output at all, because a guard over nothing bounds nothing."
+  }
+}

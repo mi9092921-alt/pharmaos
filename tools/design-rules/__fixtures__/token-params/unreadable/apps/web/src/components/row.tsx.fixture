@@ -1,0 +1,10 @@
+import { t } from '@/lib/i18n';
+
+export function Row({ labelKey, lines }: { labelKey: string; lines: number }) {
+  return (
+    <tr>
+      <td>{t('cart.stock_ok', { lines: String(lines) })}</td>
+      <td>{t(labelKey)}</td>
+    </tr>
+  );
+}

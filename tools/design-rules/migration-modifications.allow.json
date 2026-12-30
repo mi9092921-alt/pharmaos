@@ -1,0 +1,16 @@
+{
+  "why": "ALREADY EDITED BEFORE THIS GATE EXISTED - a triage list, not a permission. Every entry is a change that reached fresh installs and did not reach databases that applied the file before the edit, because the runner keys its ledger on the file stem. Each one needs the question the audit chain asked: does a database that applied the pre-edit version behave differently? 20261217001200_audit_chain_position_at_commit.sql is triaged - its current definitions ship again in 20261220000100_audit_chain_anchor_qualified.sql and check-upgrade-path proves the upgrade converges. Any TWELFTH edit fails; a count that no longer matches fails as stale.",
+  "files": {
+    "supabase/migrations/20260711003100_shelf_location_norm.sql": 1,
+    "supabase/migrations/20261031000200_stocktake.sql": 1,
+    "supabase/migrations/20261128000100_ddi_operational.sql": 1,
+    "supabase/migrations/20261128000400_ddi_catalog_reviewed.sql": 1,
+    "supabase/migrations/20261128000600_ddi_catalog_scientific_and_pattern_match.sql": 1,
+    "supabase/migrations/20261212001700_financial_update_guard.sql": 1,
+    "supabase/migrations/20261216000100_arabic_search_key.sql": 5,
+    "supabase/migrations/20261217001000_batch_held_quantity.sql": 1,
+    "supabase/migrations/20261217001200_audit_chain_position_at_commit.sql": 2,
+    "supabase/migrations/20261219000400_user_preferences.sql": 1,
+    "supabase/migrations/20261219000500_shortage_name_key.sql": 3
+  }
+}

@@ -68,6 +68,9 @@ for (const file of walk(srcDir, ['.ts', '.tsx'])) {
 // Also allow alert rule keys checked by check-i18n.mjs
 usedPrefixes.add('alerts.msg.');
 usedPrefixes.add('alerts.rule_');
+// Permission label keys are checked in both directions by
+// tools/design-rules/check-permission-strings.mjs and check-perm-coverage.mjs.
+usedPrefixes.add('perm.');
 
 const unused = [];
 for (const key of dictKeys) {

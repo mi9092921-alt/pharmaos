@@ -1,0 +1,6 @@
+{
+  "note": "Debt that may only fall. `dictionary` is pinned by KEY, not by count, because a count lets one key be fixed while another is added in the same commit and the total stays still. Measured on the tree named in the commit that wrote this file; every entry is a numeral written by hand where a formatter should have written it.",
+  "dictionary": [],
+  "mechanism": [],
+  "source": []
+}

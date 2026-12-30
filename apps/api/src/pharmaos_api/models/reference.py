@@ -1,8 +1,8 @@
 """Reference-table mirrors: currencies, tax profiles & countries.
 
-Currencies/countries use natural primary keys (ISO codes) per the Phase 0 DDL,
-so they do NOT use MandatoryColumnsMixin. tax_profiles is a UUID-keyed config
-table (it carries the mandatory columns), so it uses the mixin.
+Currencies/countries use natural primary keys (ISO codes), so they carry the
+mandatory audit columns through MandatoryAuditMixin rather than
+MandatoryColumnsMixin, which would add a surrogate `id` they do not have.
 """
 
 import uuid
@@ -12,10 +12,10 @@ from sqlalchemy import CHAR, ForeignKey, Numeric, SmallInteger, String, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from pharmaos_api.models.base import Base, MandatoryColumnsMixin
+from pharmaos_api.models.base import Base, MandatoryAuditMixin, MandatoryColumnsMixin
 
 
-class Currency(Base):
+class Currency(MandatoryAuditMixin, Base):
     __tablename__ = "currencies"
 
     code: Mapped[str] = mapped_column(CHAR(3), primary_key=True)  # ISO 4217
@@ -38,7 +38,7 @@ class TaxProfile(MandatoryColumnsMixin, Base):
     einvoice_system: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
-class Country(Base):
+class Country(MandatoryAuditMixin, Base):
     __tablename__ = "countries"
 
     code: Mapped[str] = mapped_column(CHAR(2), primary_key=True)  # ISO 3166-1

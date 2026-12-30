@@ -62,7 +62,7 @@ def split_inclusive(gross: Decimal, rate: Decimal) -> tuple[Decimal, Decimal]:
     """Split a VAT-INCLUSIVE gross amount into (net, vat) at `rate` percent.
     vat = gross * rate / (100 + rate), rounded to cents; net = gross - vat.
     rate <= 0 -> the whole amount is net and vat is zero (exempt)."""
-    gross = gross.quantize(_CENTS)
+    gross = gross.quantize(_CENTS, rounding=ROUND_HALF_UP)
     if rate <= 0:
         return gross, Decimal("0.00")
     vat = (gross * rate / (_HUNDRED + rate)).quantize(_CENTS, rounding=ROUND_HALF_UP)

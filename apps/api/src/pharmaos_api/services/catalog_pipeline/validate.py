@@ -12,7 +12,7 @@ Nothing here writes to the catalog. Validation is a statement about the batch.
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 from sqlalchemy import select, text
@@ -192,7 +192,7 @@ def _check_price(fact: CatalogBatchFact) -> list[Issue]:
         issues.append(
             Issue(code="price_out_of_range", message="Price is out of range.", field=fact.field)
         )
-    if amount != amount.quantize(Decimal("0.01")):
+    if amount != amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
         issues.append(
             Issue(
                 code="price_precision",

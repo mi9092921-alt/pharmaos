@@ -24,7 +24,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass, replace
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
@@ -162,7 +162,7 @@ def _validate_payment_lines(payments: list[PaymentLine], total: Decimal) -> list
     for line in payments:
         if line.amount is None:
             continue
-        amount = line.amount.quantize(_CENT)
+        amount = line.amount.quantize(_CENT, rounding=ROUND_HALF_UP)
         if amount <= 0:
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED, 422, message="Payment amount must be positive."
@@ -172,7 +172,7 @@ def _validate_payment_lines(payments: list[PaymentLine], total: Decimal) -> list
     resolved: list[ResolvedPayment] = []
     for line in payments:
         if line.amount is None:
-            rest = (total - fixed_sum).quantize(_CENT)
+            rest = (total - fixed_sum).quantize(_CENT, rounding=ROUND_HALF_UP)
             if rest <= 0:
                 raise ApiError(
                     ErrorCode.VALIDATION_FAILED, 422, message="Nothing is left for the open line."
@@ -244,7 +244,7 @@ def _sale_fingerprint(
         # different concession is a different sale and must conflict, not return
         # the first invoice. Normalised to cents so "5" and "5.00" are one value.
         "manual_discount": (
-            str(manual_discount.quantize(Decimal("0.01"))) if manual_discount is not None else None
+            str(manual_discount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)) if manual_discount is not None else None
         ),
     }
     if payments is not None:
@@ -447,12 +447,12 @@ def allocate_line_slices(
     for i, q in enumerate(slice_quantities):
         if i == last:
             # Explicit 3 dp: the DB column rounds anyway, so make the rounding visible.
-            disp = (line_quantity - alloc_q).quantize(Decimal("0.001"))
+            disp = (line_quantity - alloc_q).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
             tot, vat = line_total - alloc_t, line_vat - alloc_v
         else:
-            disp = (line_quantity * q / needed).quantize(Decimal("0.001"))
-            tot = (line_total * q / needed).quantize(Decimal("0.01"))
-            vat = (line_vat * q / needed).quantize(Decimal("0.01"))
+            disp = (line_quantity * q / needed).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+            tot = (line_total * q / needed).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            vat = (line_vat * q / needed).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             # A slice's VAT can never exceed its own total.
             vat = min(vat, tot)
         alloc_q += disp
@@ -480,11 +480,11 @@ def _apply_discount_to_items(items: list[InvoiceItem], discount: Decimal) -> Non
         if idx == last:
             share = discount - allocated
         else:
-            share = (discount * item.line_total / gross).quantize(Decimal("0.01"))
+            share = (discount * item.line_total / gross).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             allocated += share
         if share > item.line_total:
             share = item.line_total
-        item.line_total = (item.line_total - share).quantize(Decimal("0.01"))
+        item.line_total = (item.line_total - share).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         _, item.tax_amount = tax_service.split_inclusive(item.line_total, item.tax_rate)
 
 
@@ -643,7 +643,7 @@ async def create_sale(
         # column cannot hold would be stored rounded while the money was computed
         # from the raw value, and a quantity that rounds to 0.000 smallest units
         # would charge the customer for a line that never moves stock.
-        if line.quantity != line.quantity.quantize(_QTY):
+        if line.quantity != line.quantity.quantize(_QTY, rounding=ROUND_HALF_UP):
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED,
                 422,
@@ -654,7 +654,7 @@ async def create_sale(
             (str(scan.medication_id), str(scan.packaging_id), line.quantity)
         )
         factor = await catalog_service.smallest_unit_factor(session, scan.medication_id, scan.level)
-        needed = (line.quantity * factor).quantize(_QTY)
+        needed = (line.quantity * factor).quantize(_QTY, rounding=ROUND_HALF_UP)
         if needed <= 0:
             # The pack factor can shrink the line below the stored precision even
             # when the quantity itself was valid (a 0.0002 box of 5). Refuse it
@@ -722,7 +722,7 @@ async def create_sale(
             code = ErrorCode.BATCH_EXPIRED if blocked > 0 else ErrorCode.STOCK_INSUFFICIENT
             raise ApiError(code, 409)
 
-        line_total = (line.quantity * scan.selling_price).quantize(Decimal("0.01"))
+        line_total = (line.quantity * scan.selling_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         gross_total += line_total
         line_rate = tax_service.rate_for(tax_profile, is_medicine=scan.is_medicine)
         _, line_vat = tax_service.split_inclusive(line_total, line_rate)
@@ -857,7 +857,7 @@ async def create_sale(
         # than an open door.
         from pharmaos_api.services.config_service import get_settings as get_branch_settings
 
-        manual_amount = manual_discount.quantize(Decimal("0.01"))
+        manual_amount = manual_discount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if manual_amount > 0:
             # Two independent gates, both required: WHO may concede (the
             # sales.discount grant, from the permission matrix seeded out of
@@ -888,7 +888,7 @@ async def create_sale(
                 if branch_settings is not None
                 else Decimal("0.00")
             )
-            allowed = (gross_total * cap_percent / Decimal("100")).quantize(Decimal("0.01"))
+            allowed = (gross_total * cap_percent / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
             if manual_amount > allowed:
                 raise ApiError(
                     ErrorCode.DISCOUNT_LIMIT_EXCEEDED,
@@ -917,7 +917,7 @@ async def create_sale(
     vat_reducing_discount = manual_amount + (
         loyalty_discount if LOYALTY_REDEMPTION_IS_A_DISCOUNT else Decimal("0.00")
     )
-    total = (gross_total - discount_amount).quantize(Decimal("0.01"))
+    total = (gross_total - discount_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     # Allocate the discount across the lines and recompute each line's VAT from
     # its own rate, so the per-line snapshots (what the VAT return and the
@@ -925,10 +925,10 @@ async def create_sale(
     if vat_reducing_discount > 0:
         _apply_discount_to_items(pending_items, vat_reducing_discount)
         tax_amount = sum((item.tax_amount for item in pending_items), Decimal("0.00"))
-        net_subtotal = (gross_total - vat_reducing_discount - tax_amount).quantize(Decimal("0.01"))
+        net_subtotal = (gross_total - vat_reducing_discount - tax_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     else:
         tax_amount = tax_total
-        net_subtotal = (gross_total - tax_total).quantize(Decimal("0.01"))
+        net_subtotal = (gross_total - tax_total).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     # The price that was on the screen when the cashier took the money. Without
     # this a price that moved under a full cart posts silently (the request
@@ -937,7 +937,7 @@ async def create_sale(
     # already taken the cash, so the sale must not post at a different total than
     # the customer was told. 409 lets the client re-price and re-confirm.
     if expected_total is not None:
-        shown_total = expected_total.quantize(Decimal("0.01"))
+        shown_total = expected_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         if shown_total != total:
             raise ApiError(
                 ErrorCode.SYNC_CONFLICT,
@@ -952,11 +952,11 @@ async def create_sale(
     if exchange_credit_available is not None:
         # WAVE 2 / B19 — the exchange tender comes first and is capped at the
         # sale total; the caller's lines only have to cover what is left.
-        available = Decimal(exchange_credit_available).quantize(_CENT)
+        available = Decimal(exchange_credit_available).quantize(_CENT, rounding=ROUND_HALF_UP)
         if available <= 0:
             raise ApiError(ErrorCode.EXCHANGE_EMPTY, 422)
-        applied = min(available, total).quantize(_CENT)
-        remainder = (total - applied).quantize(_CENT)
+        applied = min(available, total).quantize(_CENT, rounding=ROUND_HALF_UP)
+        remainder = (total - applied).quantize(_CENT, rounding=ROUND_HALF_UP)
         if remainder > 0:
             if not payments:
                 raise ApiError(ErrorCode.EXCHANGE_DIFFERENCE_UNSETTLED, 422)
@@ -990,11 +990,11 @@ async def create_sale(
             raise ApiError(
                 ErrorCode.VALIDATION_FAILED, 422, message="Tendered applies to cash sales only."
             )
-        tendered_amount = tendered.quantize(Decimal("0.01"))
+        tendered_amount = tendered.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         # Change is owed on the CASH portion only (a card tender is exact).
         if tendered_amount < cash_due:
             raise ApiError(ErrorCode.VALIDATION_FAILED, 422, message="Tendered is below the total.")
-        change_amount = (tendered_amount - cash_due).quantize(Decimal("0.01"))
+        change_amount = (tendered_amount - cash_due).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     # M10 — attach the seller's open drawer session (if any) for the Z-report.
     open_session = await cashier_service.get_open_session(

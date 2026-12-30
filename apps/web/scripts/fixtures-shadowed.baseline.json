@@ -1,0 +1,14 @@
+{
+  "/api/v1/reports/suppliers/performance": {
+    "file": "reports.ts",
+    "reason": "the harness computes this family in entry.tsx and answers before the fixtures lookup, so the static entry is dead; it answers the old fixed 2026-12-01..16 payload and would come back silently if the branch were removed or reordered"
+  },
+  "/api/v1/reports/profit-loss": {
+    "file": "reports.ts",
+    "reason": "the harness computes this family in entry.tsx and answers before the fixtures lookup, so the static entry is dead; it answers the old fixed 2026-12-01..16 payload and would come back silently if the branch were removed or reordered"
+  },
+  "/api/v1/finance/periods": {
+    "file": "periods.ts",
+    "reason": "THE COMPUTED BRANCH ANSWERS ONLY THE REFUSAL. entry.tsx:227 answers 403 for a role that does not hold finance.expenses and falls through for one that does, so the static entry is still the answer for every permitted role - and the reading branch at entry.tsx:2814 reads its periods list as the source the close dialog signs. The check sees a computed prefix and calls it shadowed; deleting the entry would break both. Recorded with the reason rather than deleted, and the check's rule - 'a computed prefix means the static entry never answers' - is the thing that is wrong here, not the fixture."
+  }
+}
