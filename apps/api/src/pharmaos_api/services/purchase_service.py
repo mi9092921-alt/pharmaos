@@ -606,8 +606,8 @@ async def receive(
             expiry_date=line.expiry_date,
             quantity=(line.quantity * factor).quantize(Decimal("0.001"), rounding=ROUND_HALF_UP),
             purchase_price=(item.unit_cost / factor).quantize(
-                inventory_service.PURCHASE_PRICE_QUANT
-            , rounding=ROUND_HALF_UP),
+                inventory_service.PURCHASE_PRICE_QUANT, rounding=ROUND_HALF_UP
+            ),
             supplier_id=po.supplier_id,
             reference_type="purchase_order",
             reference_id=po.id,
